@@ -19,12 +19,17 @@ function global:ConvertTo-T80ListingCommand([string]$Line) {
         $resolved = $lookup.GetCommand($resolved.Definition, 'All')
     }
     if ($resolved.ImplementingType.FullName -ne 'Microsoft.PowerShell.Commands.GetChildItemCommand') { return $Line }
-    $Line.Insert($c.Extent.EndOffset, ' | Out-T80Listing')
+    # A plain listing can still offer the parent when there are no children.
+    $here = ' -Here'
+    for ($i = 1; $i -lt $c.CommandElements.Count; $i++) {
+        if ($c.CommandElements[$i].Extent.Text -notin '.', '.\', './', '-Force') { $here = ''; break }
+    }
+    $Line.Insert($c.Extent.EndOffset, " | Out-T80Listing$here")
 }
 
 function global:Out-T80Listing {
     [CmdletBinding()]
-    param([Parameter(ValueFromPipeline)] [object]$Entry)
+    param([Parameter(ValueFromPipeline)] [object]$Entry, [switch]$Here)
     begin {
         $paths = [Collections.Generic.List[string]]::new()
         $labels = [Collections.Generic.List[string]]::new()
@@ -39,6 +44,15 @@ function global:Out-T80Listing {
             $paths.Clear()
             $labels.Clear()
             $flags.Clear()
+        }
+        if ($Here -and $PWD.Provider.Name -eq 'FileSystem') {
+            $parent = ([IO.DirectoryInfo]$PWD.ProviderPath).Parent
+            if ($parent -and $PWD.Path -ne ($PWD.Drive.Name + ':\')) {
+                $paths.Add($parent.FullName)
+                $flags.Add($true)
+                $labels.Add('..')
+                if ($paths.Count -ge $batch) { Flush-T80Rows }
+            }
         }
     }
     process {
@@ -102,13 +116,24 @@ if (Test-Path Function:PSConsoleHostReadLine) {
         try {
             $entry = Receive-T80Selection
             if (!$entry -or $line.Length) { return }
-            $verb = if ($entry[0] -eq 'D') { 'Set-Location -LiteralPath' } else { 'view' }
-            $path = [Management.Automation.Language.CodeGeneration]::EscapeSingleQuotedStringContent($entry.Substring(1))
+            $path = $entry.Substring(1)
+            $quoted = [Management.Automation.Language.CodeGeneration]::EscapeSingleQuotedStringContent($path)
+            $command = if ($entry[0] -eq 'F') { "view '$quoted'" }
+            else {
+                $cwd = if ($PWD.Provider.Name -eq 'FileSystem') { [IO.DirectoryInfo]$PWD.ProviderPath }
+                $dir = [IO.DirectoryInfo]$path
+                # Shorten a command only if it still names the captured target.
+                if ($path -ceq $cwd.Parent.FullName) { 'cd ..' }
+                elseif ($cwd -and $dir.Parent.FullName -ceq $cwd.FullName -and
+                    $dir.Name -cmatch '^[a-zA-Z0-9_.][a-zA-Z0-9_.-]*$') { "cd $($dir.Name)" }
+                elseif ($path -match '[\[\]`]') { "cd -LiteralPath '$quoted'" }
+                else { "cd '$quoted'" }
+            }
             # PSReadLine 2.0 redraws through the OEM encoder.
             $saved = [Console]::OutputEncoding
             try {
                 [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
-                [Microsoft.PowerShell.PSConsoleReadLine]::Insert("$verb '$path'")
+                [Microsoft.PowerShell.PSConsoleReadLine]::Insert($command)
             } finally { [Console]::OutputEncoding = $saved }
         } catch { }
     }

@@ -15,7 +15,11 @@ internal sealed record Shell(string Executable, string[] Arguments)
         {
             using var source = typeof(Shell).Assembly.GetManifestResourceStream(name)!;
             using var reader = new StreamReader(source);
-            return reader.ReadToEnd();
+            // The encoded bootstrap shares the Windows command line with
+            // the startup path. Keep indentation in the sources only.
+            var code = new StringBuilder();
+            while (reader.ReadLine() is { } line) code.Append(line.TrimStart()).Append('\n');
+            return code.ToString();
         }
         var script = (Read("View.ps1") + "\n" + Read("Listing.ps1")).Replace("__PIPE__", pipeName);
         if (demo)

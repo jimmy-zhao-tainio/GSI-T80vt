@@ -30,7 +30,7 @@ Run `.\out\t80.exe` for a PowerShell prompt. The terminal loads its commands int
 
 | Input | Result |
 | --- | --- |
-| `dir`, `ls` | Click a name to put a command at the prompt. Edit it or press Enter to run it. |
+| `dir`, `ls` | Click a folder for `cd`, `..` for `cd ..` or a file for `view`. Press Enter to run the command. |
 | `view .\VI.md` | Read a formatted document in the transcript. |
 | `inspect .\samples\Trefoil.stl` | Open a model at window size. |
 | `vi .\VI.md` | Edit the file with the shell still running. |

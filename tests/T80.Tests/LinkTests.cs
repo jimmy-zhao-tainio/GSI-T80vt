@@ -69,11 +69,27 @@ public sealed class LinkTests
         try
         {
             var root = temp.CreateSubdirectory("root");
+            var empty = root.CreateSubdirectory("empty");
             var folder = root.CreateSubdirectory("odd [x] ' & $ ☁");
             var file = Path.Combine(folder.FullName, "a ' ; $(1+2) ’ [x].txt");
             File.WriteAllText(file, "sample");
+            using var canvas = new TerminalCanvas(new(816, 432), 1);
+            var screen = canvas.Screen;
+            ListingEntry? firstHit = null;
             var requests = Channel.CreateUnbounded<ViewRequest>();
-            using var pipe = new ViewPipe(req => requests.Writer.TryWrite(req));
+            using var pipe = new ViewPipe(req =>
+            {
+                if (req.Entries is { } rows)
+                {
+                    // Resolve the second dot on the actual PowerShell output.
+                    canvas.Transcript.AttachLinks(rows);
+                    canvas.Reflow();
+                    long first = screen.TopLine + screen.CursorY - rows.Length;
+                    var row = canvas.Transcript.Lines.FirstOrDefault(l => l.Index == first);
+                    firstHit = canvas.Transcript.LinkAt(new(canvas.Area.Left + canvas.Font.CellWidth, row.Y));
+                }
+                requests.Writer.TryWrite(req);
+            });
             var shell = Shell.PowerShell(pipe.Name, noProfile: true);
             string boot = Encoding.Unicode.GetString(Convert.FromBase64String(shell.Arguments[^1]));
             // Inspect the actual line editor without accepting the line. The
@@ -92,9 +108,8 @@ public sealed class LinkTests
                 }
                 """;
             shell.Arguments[^1] = Convert.ToBase64String(Encoding.Unicode.GetBytes(boot));
-            using var session = PtySession.Start(shell.Executable, shell.Arguments, root.FullName, 100, 26);
+            using var session = PtySession.Start(shell.Executable, shell.Arguments, root.FullName, screen.Columns, screen.Rows);
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
-            var screen = new Screen.TerminalScreen(100, 26, vgaCells: true);
             var drain = Task.Run(() =>
             {
                 using var output = new StreamReader(session.Output, Encoding.UTF8, leaveOpen: true);
@@ -112,6 +127,24 @@ public sealed class LinkTests
             }
             void Send(string value) => session.Write(Encoding.UTF8.GetBytes(value));
             string click = KeyEncoder.Encode(Keys.Control | Keys.Shift | Keys.F12, false)!;
+            void Click(ListingEntry entry)
+            {
+                Assert.True(pipe.Navigate(entry));
+                Send(click);
+            }
+            async Task<ListingEntry[]> Listing(string command, DirectoryInfo cwd, int children)
+            {
+                Send(command + "\r");
+                var response = await requests.Reader.ReadAsync(timeout.Token);
+                var rows = Assert.IsType<ListingEntry[]>(response.Entries);
+                Assert.Equal(children + 1, rows.Length);
+                Assert.Equal("..", rows[0].Label);
+                Assert.True(rows[0].Directory);
+                Assert.Equal(cwd.Parent!.FullName, rows[0].Path);
+                Assert.Same(rows[0], firstHit);
+                await Ready();
+                return rows;
+            }
             static string Literal(string path) => "'" + path.Replace("'", "''").Replace("’", "’’") + "'";
             async Task CheckPrompt(string cwd, string line, int? cursor = null)
             {
@@ -125,32 +158,24 @@ public sealed class LinkTests
                 Assert.False(requests.Reader.TryPeek(out _));
             }
             await Ready();
-            Send("dir\r");
-            var first = await requests.Reader.ReadAsync(timeout.Token);
-            var directory = Assert.Single(first.Entries!);
+            var first = await Listing("dir", root, 2);
+            var directory = Assert.Single(first, item => item.Path == folder.FullName);
             Assert.True(directory.Directory);
-            Assert.Equal(folder.FullName, directory.Path);
-            await Ready();
             Assert.False(pipe.Navigate(directory with { Path = directory.Path + "\r" }));
-            Assert.True(pipe.Navigate(directory));
-            Send(click);
-            await CheckPrompt(root.FullName, "Set-Location -LiteralPath " + Literal(directory.Path));
+            Click(directory);
+            await CheckPrompt(root.FullName, "cd -LiteralPath " + Literal(directory.Path));
             Send(click); // A keypress with no queued click cannot submit a staged command.
-            await CheckPrompt(root.FullName, "Set-Location -LiteralPath " + Literal(directory.Path));
-            Send("\rls\r");
-            var second = await requests.Reader.ReadAsync(timeout.Token);
-            var entry = Assert.Single(second.Entries!);
+            await CheckPrompt(root.FullName, "cd -LiteralPath " + Literal(directory.Path));
+            var second = await Listing("\rls", folder, 1);
+            var entry = second[1];
             Assert.False(entry.Directory);
             Assert.Equal(file, entry.Path);
-            await Ready();
             Send("draft" + KeyEncoder.Encode(Keys.Left, false));
-            Assert.True(pipe.Navigate(entry));
-            Send(click);
+            Click(entry);
             await CheckPrompt(folder.FullName, "draft", 4);
             Send(KeyEncoder.Encode(Keys.End, false) + new string('\x7f', 5) + click);
             await CheckPrompt(folder.FullName, "");
-            Assert.True(pipe.Navigate(entry));
-            Send(click);
+            Click(entry);
             await CheckPrompt(folder.FullName, "view " + Literal(file));
             Send(" -FullScreen");
             await CheckPrompt(folder.FullName, "view " + Literal(file) + " -FullScreen");
@@ -165,6 +190,21 @@ public sealed class LinkTests
             Assert.Null(gallery.Entries);
             Assert.Equal(file, Assert.Single(gallery.Paths));
             await Ready();
+
+            Click(second[0]);
+            await CheckPrompt(folder.FullName, "cd ..");
+            Send("\r");
+            await CheckPrompt(root.FullName, "");
+            Click(Assert.Single(first, item => item.Path == empty.FullName));
+            await CheckPrompt(root.FullName, "cd empty");
+            await Listing("\rls", empty, 0);
+            await Listing("dir", empty, 0);
+
+            // The parent of the original listing now differs from $PWD's parent.
+            Click(first[0]);
+            await CheckPrompt(empty.FullName, "cd " + Literal(temp.FullName));
+            Send("\r");
+            await CheckPrompt(temp.FullName, "");
             Send("exit 0\r");
             await Task.WhenAll(drain, session.ExitCode).WaitAsync(timeout.Token);
             Assert.Equal(0, await session.ExitCode);
