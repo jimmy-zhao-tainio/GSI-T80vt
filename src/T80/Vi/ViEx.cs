@@ -230,10 +230,10 @@ internal sealed partial class ViDesk
                 Directory: Path.TrimEndingDirectorySeparator(directory) + Path.DirectorySeparatorChar,
                 Editor: new ViContext(entireSource ? null : Text.ToString(), Doc.Id, Doc.Path, At, range.Lo, range.Hi,
                     selected != null, Count, interactive ? arg : "", Doc.Dirty, Pane.SoftWrap));
-        Pending = Evaluate(request, range);
+        Pending = Evaluate(request, range, action == "source" && entireSource ? Doc.RunKey : null);
     }
 
-    private async Task Evaluate(Request request, Range range)
+    private async Task Evaluate(Request request, Range range, object? runKey)
     {
         int generation = image.Generation;
         var doc = Doc;
@@ -245,7 +245,7 @@ internal sealed partial class ViDesk
             ApplyUpdate(update);
         if (answer.View != null)
         {
-            var result = new Result(image, generation, answer, request.Source.Split('\n', 2)[0]);
+            var result = new Result(image, generation, answer, request.Source.Split('\n', 2)[0]) { RunKey = runKey };
             if (same && DisplayResult != null) { Visible = false; DisplayResult(result); }
             else result.Dispose();
         }

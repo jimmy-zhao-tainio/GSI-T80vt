@@ -116,12 +116,13 @@ internal sealed class LispDesk(Transcript transcript, Action redraw) : IDisposab
         redraw();
     }
 
-    internal async Task Evaluate(bool all = true, bool outer = false, string? transform = null, bool inspect = false)
+    internal async Task<bool> Evaluate(bool all = true, bool outer = false, string? transform = null,
+        bool inspect = false, bool fromShell = false)
     {
-        if (busy) return;
+        if (busy) return false;
         var b = Editor.Buffer;
         var (at, count) = all ? (0, b.Text.Length) : b.Expression(outer);
-        if (!inspect && count == 0) { Editor.Message = "No expression."; redraw(); return; }
+        if (!inspect && count == 0) { Editor.Message = "No expression."; redraw(); return false; }
         string code = inspect ? "" : b.Text.Substring(at, count), before = b.Text;
         int originalAnchor = b.Anchor, originalCaret = b.Caret;
         string folder = (file == null ? Environment.CurrentDirectory : Path.GetDirectoryName(file)!) + Path.DirectorySeparatorChar;
@@ -136,7 +137,7 @@ internal sealed class LispDesk(Transcript transcript, Action redraw) : IDisposab
         try
         {
             var answer = await image.Ask(request);
-            if (closed) return;
+            if (closed) return false;
             bool same = b == Editor.Buffer && before == b.Text && b.Caret == originalCaret && originalAnchor == b.Anchor;
             if (answer.Bindings != null) bindings = answer.Bindings;
             if (answer.Error != null)
@@ -151,21 +152,24 @@ internal sealed class LispDesk(Transcript transcript, Action redraw) : IDisposab
                     Editor.Error(at + (form.Length == 0 ? offset : form.Start), answer.Error);
                 }
                 else Editor.Message = answer.Error;
-                return;
+                return false;
             }
             if (answer.Replacement is string replacement)
             {
-                if (!same) { Editor.Message = "Buffer changed during transform."; return; }
+                if (!same) { Editor.Message = "Buffer changed during transform."; return false; }
                 b.Select(at, at + count);
                 b.Insert(replacement);
                 b.Select(at, b.Caret);
                 Editor.Message = "";
-                return;
+                return true;
             }
             string caption = code.TrimStart().Split('\n', 2)[0];
-            var result = new Result(image, generation, answer, caption);
+            var result = new Result(image, generation, answer, caption)
+            {
+                RunKey = all && !inspect && same && Visible && answer.View != null ? b.RunKey : null
+            };
             Editor.Message = answer.Value;
-            if (transcript.Suspended) { result.Dispose(); return; }
+            if (transcript.Suspended) { result.Dispose(); return false; }
             var old = transcript.Focus;
             bool inspecting = transcript.Inspecting;
             last = transcript.InsertResult(result);
@@ -174,7 +178,8 @@ internal sealed class LispDesk(Transcript transcript, Action redraw) : IDisposab
                 if (old != null && !transcript.Contains(old)) old = null;
                 transcript.Select(old, inspecting);
             }
-            else if (result.Active) Visible = false;
+            else if (result.Active || fromShell) Visible = false;
+            return true;
         }
         finally { busy = false; if (!closed) redraw(); }
     }

@@ -63,26 +63,38 @@ public sealed class LinkTests
     }
 
     [Fact]
-    public async Task DirectoryNavigationRoundTripsLiteralNamesAndPreservesPipelines()
+    public async Task ListingClicksStageEditableLiteralCommandsAndLeaveDraftsAndPipelinesAlone()
     {
         var temp = Directory.CreateTempSubdirectory("GSI-links-");
         try
         {
-            var folder = temp.CreateSubdirectory("odd [x] ' & $ ☁");
-            var file = Path.Combine(folder.FullName, "a b.txt");
+            var root = temp.CreateSubdirectory("root");
+            var folder = root.CreateSubdirectory("odd [x] ' & $ ☁");
+            var file = Path.Combine(folder.FullName, "a ' ; $(1+2) ’ [x].txt");
             File.WriteAllText(file, "sample");
             var requests = Channel.CreateUnbounded<ViewRequest>();
             using var pipe = new ViewPipe(req => requests.Writer.TryWrite(req));
             var shell = Shell.PowerShell(pipe.Name, noProfile: true);
             string boot = Encoding.Unicode.GetString(Convert.FromBase64String(shell.Arguments[^1]));
-            boot += "\r\nSet-PSReadLineOption -HistorySaveStyle SaveNothing -ErrorAction Stop\r\n" +
-                "if ((Get-PSReadLineOption).HistorySaveStyle -ne 'SaveNothing') { exit 7 }\r\n";
+            // Inspect the actual line editor without accepting the line. The
+            // probe lives outside the listed tree and publishes atomically.
+            boot += """
+
+                Set-PSReadLineOption -HistorySaveStyle SaveNothing -ErrorAction Stop
+                if ((Get-PSReadLineOption).HistorySaveStyle -ne 'SaveNothing') { exit 7 }
+                $global:Probe = Join-Path (Split-Path -Parent $PWD.Path) 'probe'
+                Set-PSReadLineKeyHandler -Chord Ctrl+Shift+F11 -ScriptBlock {
+                    $line = ''
+                    $cursor = 0
+                    [Microsoft.PowerShell.PSConsoleReadLine]::GetBufferState([ref]$line, [ref]$cursor)
+                    [IO.File]::WriteAllLines("$global:Probe.tmp", [string[]]@($PWD.Path, $cursor, $line))
+                    [IO.File]::Move("$global:Probe.tmp", $global:Probe)
+                }
+                """;
             shell.Arguments[^1] = Convert.ToBase64String(Encoding.Unicode.GetBytes(boot));
-            using var session = PtySession.Start(shell.Executable, shell.Arguments, temp.FullName, 100, 26);
-            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(12));
+            using var session = PtySession.Start(shell.Executable, shell.Arguments, root.FullName, 100, 26);
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
             var screen = new Screen.TerminalScreen(100, 26, vgaCells: true);
-            var promptChanged = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            var log = new StringBuilder();
             var drain = Task.Run(() =>
             {
                 using var output = new StreamReader(session.Output, Encoding.UTF8, leaveOpen: true);
@@ -92,10 +104,6 @@ public sealed class LinkTests
                 {
                     screen.Feed(buf.AsSpan(0, n));
                     pipe.AfterOutput(screen);
-                    log.Append(buf, 0, n);
-                    var row = screen.GetLine(screen.TopLine + screen.CursorY);
-                    if (string.Concat(row.Select(cell => cell.Text)).Contains(folder.Name + ">"))
-                        promptChanged.TrySetResult();
                 }
             });
             async Task Ready()
@@ -103,6 +111,19 @@ public sealed class LinkTests
                 while (!pipe.Reading) await Task.Delay(20, timeout.Token);
             }
             void Send(string value) => session.Write(Encoding.UTF8.GetBytes(value));
+            string click = KeyEncoder.Encode(Keys.Control | Keys.Shift | Keys.F12, false)!;
+            static string Literal(string path) => "'" + path.Replace("'", "''").Replace("’", "’’") + "'";
+            async Task CheckPrompt(string cwd, string line, int? cursor = null)
+            {
+                string probe = Path.Combine(temp.FullName, "probe");
+                Send(KeyEncoder.Encode(Keys.Control | Keys.Shift | Keys.F11, false)!);
+                while (!File.Exists(probe)) await Task.Delay(20, timeout.Token);
+                string[] snapshot = File.ReadAllLines(probe);
+                File.Delete(probe);
+                Assert.Equal(new[] { cwd, (cursor ?? line.Length).ToString(), line }, snapshot);
+                Assert.True(pipe.Reading);
+                Assert.False(requests.Reader.TryPeek(out _));
+            }
             await Ready();
             Send("dir\r");
             var first = await requests.Reader.ReadAsync(timeout.Token);
@@ -110,15 +131,34 @@ public sealed class LinkTests
             Assert.True(directory.Directory);
             Assert.Equal(folder.FullName, directory.Path);
             await Ready();
-            Assert.True(pipe.Navigate(directory.Path));
-            Send(KeyEncoder.Encode(Keys.Control | Keys.Shift | Keys.F12, false)!);
-            try { await promptChanged.Task.WaitAsync(TimeSpan.FromSeconds(3)); }
-            catch (TimeoutException) { throw new Exception(log.ToString().Replace('\u001b', '@')); }
-            Send("ls\r");
+            Assert.False(pipe.Navigate(directory with { Path = directory.Path + "\r" }));
+            Assert.True(pipe.Navigate(directory));
+            Send(click);
+            await CheckPrompt(root.FullName, "Set-Location -LiteralPath " + Literal(directory.Path));
+            Send(click); // A keypress with no queued click cannot submit a staged command.
+            await CheckPrompt(root.FullName, "Set-Location -LiteralPath " + Literal(directory.Path));
+            Send("\rls\r");
             var second = await requests.Reader.ReadAsync(timeout.Token);
             var entry = Assert.Single(second.Entries!);
             Assert.False(entry.Directory);
             Assert.Equal(file, entry.Path);
+            await Ready();
+            Send("draft" + KeyEncoder.Encode(Keys.Left, false));
+            Assert.True(pipe.Navigate(entry));
+            Send(click);
+            await CheckPrompt(folder.FullName, "draft", 4);
+            Send(KeyEncoder.Encode(Keys.End, false) + new string('\x7f', 5) + click);
+            await CheckPrompt(folder.FullName, "");
+            Assert.True(pipe.Navigate(entry));
+            Send(click);
+            await CheckPrompt(folder.FullName, "view " + Literal(file));
+            Send(" -FullScreen");
+            await CheckPrompt(folder.FullName, "view " + Literal(file) + " -FullScreen");
+            Send("\r");
+            var opened = await requests.Reader.ReadAsync(timeout.Token);
+            Assert.True(opened.Inspect);
+            Assert.Null(opened.Entries);
+            Assert.Equal(file, Assert.Single(opened.Paths));
             await Ready();
             Send("Get-ChildItem *.txt | view\r");
             var gallery = await requests.Reader.ReadAsync(timeout.Token);

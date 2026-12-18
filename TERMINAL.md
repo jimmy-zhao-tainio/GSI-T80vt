@@ -19,9 +19,11 @@ The first command packs three independent models into a wrapping horizontal box.
 
 ### Directory listings
 
-Type `dir`, `ls`, `gci` or `Get-ChildItem` at the interactive PowerShell prompt. Each filesystem entry gets one line. A trailing `\` marks a directory. Click a directory with the command line empty to change location. Click a file to preview it inline. Drag across a name to select text. Long names may be shortened on screen. Clicks use the full path supplied by PowerShell.
+Type `dir`, `ls`, `gci` or `Get-ChildItem` at the interactive PowerShell prompt. Each filesystem entry gets one line. A trailing `\` marks a directory. Drag across a name to select text.
 
-The session uses PSReadLine to recognize simple, standalone listing commands and reserves Ctrl+Shift+F12 for directory navigation. PSReadLine recalls what you typed. PowerShell's `Get-History` includes the added `Out-T80Listing` pipeline stage. Scripts, redirected commands and pipelines such as `dir | Sort-Object Length` keep their usual behavior. Plain text, including `dir -Name`, has no click targets.
+With an empty prompt, click a directory to insert `Set-Location -LiteralPath '...'` or a file to insert `view '...'`. The command contains the full quoted path even when the display shortens the name. You can edit the command, for example by appending `-FullScreen` to a preview. Press Enter to run it. A click leaves an existing command line and its cursor alone.
+
+The session uses PSReadLine to recognize simple, standalone listing commands and reserves Ctrl+Shift+F12 for listing clicks. PSReadLine recalls what you typed. PowerShell's `Get-History` includes the added `Out-T80Listing` pipeline stage. Scripts, redirected commands and pipelines such as `dir | Sort-Object Length` keep their usual behavior. Plain text, including `dir -Name`, has no click targets.
 
 ### Controls
 

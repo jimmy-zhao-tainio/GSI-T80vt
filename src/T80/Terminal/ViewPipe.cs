@@ -7,7 +7,7 @@ namespace T80.Terminal;
 
 internal sealed record ListingEntry(string Path, string Label, bool Directory);
 internal sealed record ViewRequest(string[] Paths, bool Inspect, ListingEntry[]? Entries = null,
-    bool Edit = false, bool Scratch = false);
+    bool Edit = false, bool Scratch = false, bool RunLisp = false);
 
 // File access is never triggered by escape sequences in untrusted terminal
 // output. Only a client of this session's local, current-user pipe can ask.
@@ -15,37 +15,44 @@ internal sealed class ViewPipe : IDisposable
 {
     private readonly CancellationTokenSource stop = new();
     private readonly NamedPipeServerStream server;
-    private readonly Action<ViewRequest> display;
-    private sealed record Pending(string Marker, ViewRequest Request, TaskCompletionSource Acknowledged);
+    private readonly Func<ViewRequest, Task<bool>> display;
+    private sealed record Pending(string Marker, ViewRequest Request, TaskCompletionSource<Task<bool>> Started);
     private Pending? pending;
     private volatile bool reading;
-    private sealed record Navigation(string Path, long Until);
+    private sealed record Navigation(ListingEntry Entry, long Until);
     private Navigation? navigation;
     internal bool Reading => reading;
-    internal bool Navigate(string path)
+    internal bool Navigate(ListingEntry entry)
     {
-        if (!reading) return false;
-        Volatile.Write(ref navigation, new Navigation(path, Environment.TickCount64 + 1500));
+        if (!reading || entry.Path.Any(c => char.IsControl(c) || c is '\u2028' or '\u2029')) return false;
+        Volatile.Write(ref navigation, new Navigation(entry, Environment.TickCount64 + 1500));
         return true;
     }
 
-    // R/B delimit live PSReadLine input. D fetches the path for a click. A
-    // path is always data and is never embedded in a shell command string.
+    // R/B delimit live PSReadLine input. D consumes at most one click and
+    // returns its listing type and original path, independent of the label.
     private async Task HandlePrompt(byte kind, CancellationToken token)
     {
         var click = Interlocked.Exchange(ref navigation, null);
-        string path = "";
+        string selection = "";
         if (kind == 'R') reading = true;
         else if (kind == 'B') reading = false;
-        else if (reading && click != null && Environment.TickCount64 < click.Until) path = click.Path;
-        byte[] response = new byte[4 + Encoding.UTF8.GetByteCount(path)];
+        else if (reading && click != null && Environment.TickCount64 < click.Until)
+            selection = (click.Entry.Directory ? "D" : "F") + click.Entry.Path;
+        byte[] response = new byte[4 + Encoding.UTF8.GetByteCount(selection)];
         BinaryPrimitives.WriteInt32LittleEndian(response, response.Length - 4);
-        Encoding.UTF8.GetBytes(path, response.AsSpan(4));
+        Encoding.UTF8.GetBytes(selection, response.AsSpan(4));
         await server.WriteAsync(response, token).ConfigureAwait(false);
     }
     public string Name { get; } = $"gsi-t80-{Guid.NewGuid():N}";
 
-    internal ViewPipe(Action<ViewRequest> display)
+    internal ViewPipe(Action<ViewRequest> display) : this(request =>
+    {
+        display(request);
+        return Task.FromResult(true);
+    }) { }
+
+    internal ViewPipe(Func<ViewRequest, Task<bool>> display)
     {
         this.display = display;
         server = new NamedPipeServerStream(Name, PipeDirection.InOut, 1, PipeTransmissionMode.Byte,
@@ -69,10 +76,9 @@ internal sealed class ViewPipe : IDisposable
         {
             screen.Feed("\r\u001b[K");
             if (screen.AlternateScreen) throw new InvalidDataException("A viewer needs the main screen.");
-            display(item.Request);
-            item.Acknowledged.TrySetResult();
+            item.Started.TrySetResult(display(item.Request));
         }
-        catch (Exception ex) { item.Acknowledged.TrySetException(ex); }
+        catch (Exception ex) { item.Started.TrySetException(ex); }
     }
 
     private async Task Listen()
@@ -97,11 +103,16 @@ internal sealed class ViewPipe : IDisposable
                 var request = await ReadBody(server, kind[0], timeout.Token).ConfigureAwait(false);
                 // Fit even the minimum supported window at maximum font scale.
                 var marker = Guid.NewGuid().ToString("N")[..6];
-                var acknowledged = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-                Volatile.Write(ref pending, new Pending(marker, request, acknowledged));
+                var started = new TaskCompletionSource<Task<bool>>(TaskCreationOptions.RunContinuationsAsynchronously);
+                Volatile.Write(ref pending, new Pending(marker, request, started));
                 await server.WriteAsync(Encoding.ASCII.GetBytes(marker), timeout.Token).ConfigureAwait(false);
-                await acknowledged.Task.WaitAsync(timeout.Token).ConfigureAwait(false);
-                await server.WriteAsync(new byte[] { 1 }, timeout.Token).ConfigureAwait(false);
+                var completion = await started.Task.WaitAsync(timeout.Token).ConfigureAwait(false);
+                // Hold the shell at the insertion row while Lisp evaluates.
+                // The connection deadline must not become a program time limit.
+                timeout.CancelAfter(Timeout.Infinite);
+                bool accepted = await completion.WaitAsync(stop.Token).ConfigureAwait(false);
+                timeout.CancelAfter(TimeSpan.FromSeconds(10));
+                await server.WriteAsync(new byte[] { accepted ? (byte)1 : (byte)0 }, timeout.Token).ConfigureAwait(false);
                 // The client closes its end after reading the acknowledgement.
                 await server.ReadAsync(new byte[1], timeout.Token).ConfigureAwait(false);
             }
@@ -134,8 +145,9 @@ internal sealed class ViewPipe : IDisposable
         await source.ReadExactlyAsync(length, token);
         int count = BinaryPrimitives.ReadInt32LittleEndian(length);
         bool edit = kind is 69 or 78; // E = edit file, N = new buffer in directory
-        if ((!listing && !edit && kind > 1) || count < 1 || count > (listing ? 128 : 32) ||
-            (edit && count != 1))
+        bool runLisp = kind == 'F'; // Explicit Lisp file evaluation
+        if ((!listing && !edit && !runLisp && kind > 1) || count < 1 || count > (listing ? 128 : 32) ||
+            ((edit || runLisp) && count != 1))
             throw new InvalidDataException();
         var paths = new string[count];
         var entries = listing ? new ListingEntry[count] : null;
@@ -161,7 +173,7 @@ internal sealed class ViewPipe : IDisposable
                 entries[i] = new(paths[i], await ReadText(), directory);
             }
         }
-        return new ViewRequest(paths, kind == 1, entries, edit, kind == 'N');
+        return new ViewRequest(paths, kind == 1, entries, edit, kind == 'N', runLisp);
     }
 
     public void Dispose()

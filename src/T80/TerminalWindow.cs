@@ -171,25 +171,33 @@ internal sealed class TerminalWindow : Form
         Receive($"\r\n[exit {code}]");
     }
 
-    private void Open(ViewRequest request)
+    private async Task<bool> Open(ViewRequest request)
     {
         if (request.Entries != null)
         {
             canvas?.Transcript.AttachLinks(request.Entries);
-            return;
+            return true;
         }
-        if (canvas == null || canvas.Screen.AlternateScreen || request.Paths.Length is < 1 or > 32) return;
+        if (canvas == null || canvas.Screen.AlternateScreen || request.Paths.Length is < 1 or > 32)
+            return false;
+        if (request.RunLisp)
+        {
+            if (lisp == null || lisp.Busy || vi?.Visible == true) return false;
+            canvas.Deselect();
+            return lisp.Open(request.Paths[0]) && await lisp.Evaluate(fromShell: true);
+        }
         if (request.Edit)
         {
             if (lisp?.Visible == true) lisp.Toggle();
             if (request.Scratch) Editor.Open(directory: request.Paths[0]);
             else Editor.Open(request.Paths[0]);
-            return;
+            return true;
         }
         var gallery = canvas.Transcript.Insert(request);
         canvas.Deselect();
         Redraw();
         foreach (var tile in gallery.Tiles) LoadTile(tile);
+        return true;
     }
 
     private async void LoadTile(Tile tile)
@@ -694,9 +702,7 @@ internal sealed class TerminalWindow : Form
             !canvas.Selected && pipe?.Reading == true && canvas.Transcript.LinkAt(e.Location) == pressedEntry)
         {
             canvas.Deselect();
-            if (!pressedEntry.Directory)
-                Open(new ViewRequest([pressedEntry.Path], false));
-            else if (pipe.Navigate(pressedEntry.Path))
+            if (pipe.Navigate(pressedEntry))
                 Send(KeyEncoder.Encode(Keys.Control | Keys.Shift | Keys.F12, false)!);
         }
         pressedEntry = null;
@@ -729,7 +735,7 @@ internal sealed class TerminalWindow : Form
     protected override void OnDragDrop(DragEventArgs e)
     {
         if (e.Data?.GetData(DataFormats.FileDrop) is string[] files && files.Length > 0)
-            Open(new ViewRequest(files, false));
+            _ = Open(new ViewRequest(files, false));
     }
 
     protected override void OnFormClosing(FormClosingEventArgs e)

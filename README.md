@@ -30,10 +30,11 @@ Run `.\out\t80.exe` for a PowerShell prompt. The terminal loads its commands int
 
 | Input | Result |
 | --- | --- |
-| `dir` | Click a directory to enter it or a file to preview it. |
+| `dir`, `ls` | Click a name to put a command at the prompt. Edit it or press Enter to run it. |
 | `view .\VI.md` | Read a formatted document in the transcript. |
 | `inspect .\samples\Trefoil.stl` | Open a model at window size. |
 | `vi .\VI.md` | Edit the file with the shell still running. |
+| `lisp .\samples\scope.lisp` | Run the chronograph in this window. |
 | Ctrl+Shift+L | Enter the Common Lisp editor. |
 
 Images open fitted to the available space. The wheel changes magnification about the pixel under the pointer. Double-click switches between fit and 1:1. The upper magnification setting is 4096×.
@@ -75,7 +76,7 @@ The [comparison function](samples/vi-correlator.lisp) can be supplied in Lisp. T
 
 ## Common Lisp
 
-Each terminal window maintains a Lisp image. An evaluated form can return an interactive display. F6 switches between the display and its source.
+Each terminal window maintains a Lisp image. An evaluated form can return an interactive display. F6 switches between the display and its source. F5 in the source restarts the instrument in the same transcript block.
 
 ```powershell
 .\out\t80.exe -Run .\out\samples\orbit.lisp

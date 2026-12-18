@@ -5,6 +5,9 @@ namespace T80.Lisp;
 internal sealed class Result(LispSession image, int generation, Reply first, string source) : IDisposable
 {
     private readonly InstrumentView view = new();
+    // Identify a buffer's whole-program runs without retaining the buffer
+    // and its undo history in scrollback. Individual forms have no key.
+    internal object? RunKey { get; init; }
     private readonly TextViewport text = new(first.Value.ReplaceLineEndings("\n").Split('\n'));
     private Panel? frame = first.View;
     private string? fault;

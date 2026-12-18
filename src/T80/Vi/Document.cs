@@ -6,6 +6,7 @@ internal sealed partial class Document
 {
     private static int nextId;
     internal int Id { get; } = Interlocked.Increment(ref nextId);
+    internal object RunKey { get; } = new();
     internal string? Status { get; set; }
     private sealed record State(Rope Text, Rope? Endings = null);
     private readonly record struct Delta(State Before, State After, int Start, int Removed, int Inserted);

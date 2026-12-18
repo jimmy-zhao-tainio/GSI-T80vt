@@ -73,14 +73,14 @@ function global:Out-T80Listing {
     end { Flush-T80Rows }
 }
 
-function global:Receive-T80Directory([byte]$Kind = 68) {
+function global:Receive-T80Selection([byte]$Kind = 68) {
     $pipe = [IO.Pipes.NamedPipeClientStream]::new('.', '__PIPE__', [IO.Pipes.PipeDirection]::InOut)
     try {
         $pipe.Connect(500)
         $pipe.WriteByte($Kind)
         $r = [IO.BinaryReader]::new($pipe)
         $n = $r.ReadInt32()
-        if ($n -gt 0 -and $n -le 131072) { [Text.Encoding]::UTF8.GetString($r.ReadBytes($n)) }
+        if ($n -gt 0 -and $n -le 131073) { [Text.Encoding]::UTF8.GetString($r.ReadBytes($n)) }
     } finally { $pipe.Dispose() }
 }
 
@@ -89,9 +89,9 @@ if (Test-Path Function:PSConsoleHostReadLine) {
     $global:T80ReadLine = (Get-Item Function:PSConsoleHostReadLine).ScriptBlock
     function global:PSConsoleHostReadLine {
         Set-StrictMode -Off
-        try { $null = Receive-T80Directory 82 } catch { }
+        try { $null = Receive-T80Selection 82 } catch { }
         try { $line = & $global:T80ReadLine }
-        finally { try { $null = Receive-T80Directory 66 } catch { } }
+        finally { try { $null = Receive-T80Selection 66 } catch { } }
         if (!$line) { return $line }
         ConvertTo-T80ListingCommand $line
     }
@@ -100,18 +100,16 @@ if (Test-Path Function:PSConsoleHostReadLine) {
         $cursor = 0
         [Microsoft.PowerShell.PSConsoleReadLine]::GetBufferState([ref]$line, [ref]$cursor)
         try {
-            $path = Receive-T80Directory
-            if ($line.Length) { return }
-            if ($path -and (Test-Path -LiteralPath $path -PathType Container)) {
-                Microsoft.PowerShell.Management\Set-Location -LiteralPath $path -ErrorAction Stop
-                # PSReadLine 2.0 redraws through the OEM encoder and would
-                # replace the path with question marks before VGA sees it.
-                $saved = [Console]::OutputEncoding
-                try {
-                    [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
-                    [Microsoft.PowerShell.PSConsoleReadLine]::InvokePrompt()
-                } finally { [Console]::OutputEncoding = $saved }
-            }
+            $entry = Receive-T80Selection
+            if (!$entry -or $line.Length) { return }
+            $verb = if ($entry[0] -eq 'D') { 'Set-Location -LiteralPath' } else { 'view' }
+            $path = [Management.Automation.Language.CodeGeneration]::EscapeSingleQuotedStringContent($entry.Substring(1))
+            # PSReadLine 2.0 redraws through the OEM encoder.
+            $saved = [Console]::OutputEncoding
+            try {
+                [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
+                [Microsoft.PowerShell.PSConsoleReadLine]::Insert("$verb '$path'")
+            } finally { [Console]::OutputEncoding = $saved }
         } catch { }
     }
 }

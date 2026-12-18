@@ -237,7 +237,9 @@ Tree scans use ordinal depth-first order across common code, log, trace and text
 
 ## Lisp at the keyboard
 
-The [Lisp editor](LISP.md) and this editor share one image. Opening a buffer and ordinary editing require no worker. F5 evaluates the buffer in normal mode. Ctrl+Enter evaluates the selected text or current line. `:eval (+ 20 22)` prints `42`. `:source path` evaluates a trusted Lisp file. `:eval (text "alive")` opens an instrument. F6 switches between that focused result and this editor.
+The [Lisp editor](LISP.md) and this editor share one image. Opening a buffer and ordinary editing require no worker. F5 evaluates the buffer in normal mode. Ctrl+Enter evaluates the selected text or current line. `:eval (+ 20 22)` prints `42`. `:source path` evaluates a trusted Lisp file. `:eval (text "alive")` opens an instrument.
+
+F6 switches between a focused instrument and this editor while preserving the instrument's state. After an F5 run, press F6, edit the source and press F5 again. The new instrument replaces the previous one in the same transcript block.
 
 In normal mode, tap **Space** then **e** or use `:evalform` to evaluate the top-level Lisp form containing the cursor, including its reader prefixes. A visual selection takes precedence. This uses the Lisp editor's structural scanner with the standard readtable to identify a complete form. Only run code you trust. Evaluations have your account's permissions.
 

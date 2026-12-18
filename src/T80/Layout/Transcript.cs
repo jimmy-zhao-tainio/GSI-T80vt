@@ -77,8 +77,27 @@ internal sealed partial class Transcript(TerminalScreen screen) : IDisposable
         return Insert(new Gallery(before, request.Paths), request.Inspect);
     }
 
-    internal Tile InsertResult(Lisp.Result result) =>
-        Insert(new Gallery(screen.TopLine + screen.CursorY, result), result.Active).Tiles[0];
+    internal Tile InsertResult(Lisp.Result result)
+    {
+        long before = screen.TopLine + screen.CursorY;
+        if (result.RunKey is { } key)
+        {
+            // F6 keeps the original instrument selected behind the editor.
+            // Replace it at its existing text boundary, even after a resize.
+            int index = galleries.FindLastIndex(g => g.Tiles.Length == 1 && g.Tiles[0].Result?.RunKey == key &&
+                (g.Tiles[0] == Focus || g.BeforeLine == before));
+            if (index >= 0)
+            {
+                var previous = galleries[index];
+                var replacement = new Gallery(previous.BeforeLine, result);
+                galleries[index] = replacement;
+                previous.Dispose();
+                Select(replacement.Tiles[0], inspect: true);
+                return replacement.Tiles[0];
+            }
+        }
+        return Insert(new Gallery(before, result), result.Active).Tiles[0];
+    }
 
     private Gallery Insert(Gallery gallery, bool inspect)
     {

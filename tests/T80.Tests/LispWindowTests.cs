@@ -127,11 +127,12 @@ public sealed class LispWindowTests
             await desk.Evaluate();
             Assert.Equal("17", desk.Editor.Message);
             Replace("(+ 2 3)\n ; a comment\n  (error \"broken\")");
-            await desk.Evaluate();
+            Assert.False(await desk.Evaluate(fromShell: true));
+            Assert.True(desk.Visible);
             Assert.Equal("3,3   broken", desk.Editor.Message);
             Assert.Equal(buf.Text.IndexOf("(error", StringComparison.Ordinal), buf.Caret);
             Replace("(+ 6 7)");
-            await desk.Evaluate();
+            Assert.True(await desk.Evaluate());
             Assert.Equal("13", desk.Editor.Message);
             desk.Key(Keys.Control | Keys.S);
             Assert.Equal("(+ 6 7)", File.ReadAllText(file));

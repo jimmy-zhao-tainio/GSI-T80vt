@@ -5,6 +5,7 @@ namespace T80.Lisp;
 
 internal sealed class EditBuffer
 {
+    internal object RunKey { get; } = new();
     private readonly record struct Snapshot(string Text, int Anchor, int Caret);
     private readonly List<Snapshot> undo = [], redo = [];
     private Structure? structure;

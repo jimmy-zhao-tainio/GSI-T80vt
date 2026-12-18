@@ -18,7 +18,19 @@ Run these from the project directory after [publishing](README.md#build-and-test
 .\out\t80.exe -Run .\out\samples\orbit.lisp
 ```
 
-`-Lisp` opens an editor. The optional file is loaded as text. `-Run` explicitly evaluates a file and displays its result. A dropped or clicked Lisp file and the ordinary PowerShell `view` command only preview text. Ctrl+Shift+L opens the editor from the regular prompt. The terminal starts warming up the Lisp worker when you open the editor. Plain PowerShell sessions pay no Lisp startup cost.
+`-Lisp` opens an editor. The optional file is loaded as text. `-Run` explicitly evaluates a file and displays its result.
+
+At a T80 PowerShell prompt, `lisp` runs a file in the current window's Lisp image.
+
+```powershell
+lisp .\samples\scope.lisp
+```
+
+Supply one literal path. Relative paths start in the shell's working directory. If another command already owns `lisp`, use `Invoke-T80Lisp`. Press F6 on the instrument to edit its source. Save any changes in the Lisp editor before running another file.
+
+Clicking a file in a listing puts a `view` command at the prompt. Neither `view` nor dropping a file evaluates Lisp.
+
+Ctrl+Shift+L opens the editor from the regular prompt. The terminal starts warming up the Lisp worker when you open the editor. Plain PowerShell sessions pay no Lisp startup cost.
 
 Use `(beside-source "data.txt")` to resolve a path relative to the source file's directory.
 
@@ -40,7 +52,7 @@ In a blank editor paste the following and press F5.
 
 Right changes the two panels from 7 and 49 to 8 and 64. The form that constructed them has returned. Both closures still have the same cursor.
 
-Press F6. Change the body of `square` to `(* n n n)`. With the caret anywhere inside that definition and no selection, press Shift+Enter. F6 takes you back to the original instrument, now showing 8 and 512. F5 in the **editor** would build another pair at 7. A callback that calls a named function sees its new definition. A saved function object such as `#'square` keeps the definition it captured.
+Press F6. Change the body of `square` to `(* n n n)`. With the caret anywhere inside that definition and no selection, press Shift+Enter. F6 takes you back to the original instrument, now showing 8 and 512. F5 in the **editor** would replace the instrument in place and restart the counter at 7. A callback that calls a named function sees its new definition. A saved function object such as `#'square` keeps the definition it captured.
 
 ## Source and results
 
