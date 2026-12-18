@@ -194,6 +194,8 @@ internal sealed partial class ViPane
         SetTop(Shift(At(caret, extra), -(rowsAbove ?? Rows / 2), extra), extra);
     }
 
+    internal void HoldViewport() => manualTop = top;
+
     internal void Reveal()
     {
         aligned = false;

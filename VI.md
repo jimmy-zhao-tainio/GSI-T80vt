@@ -60,7 +60,11 @@ Keys are case sensitive. Counts go before a motion or an operator. `2d3w` delete
 | `u Ctrl+R .` | Undo, redo, repeat a change. Insert sessions undo as a unit. |
 | `qa … q`, `@a`, `@@` | Record into a, stop, replay a, replay the last macro. Macros run synchronous commands. |
 
-Click to focus a pane and position the cursor. A two-finger swipe or wheel scrolls the pane under the pointer without moving the cursor or changing focus. Swipe sideways or hold Shift while turning the wheel to pan across long lines. Typing brings the cursor back into view.
+Click to focus a pane and position the cursor. Drag across text to enter Visual mode. Both endpoint characters belong to the selection. Shift+click extends it. Double-click selects a word and dragging from a double-click selects whole words. Release the button to keep the selection, then use motions, `y`, `d`, `c` or any other Visual command. Use `"+y` to copy to the Windows clipboard.
+
+Hold the pointer beyond a pane edge while dragging to scroll. Moving farther out increases the speed. The wheel and trackpad also extend a drag. The selection stays in the original pane, even across a split.
+
+Outside a drag, a two-finger swipe or wheel scrolls the pane under the pointer without moving the cursor or changing focus. Swipe sideways or hold Shift while turning the wheel to pan across long lines. Typing brings the cursor back into view.
 
 Panes start with wrapping off. Use `:set wrap` to fit text to the pane and `:set nowrap` to pan sideways again. A new split inherits the setting and can then change it independently. Long words can break across rows. Wrapping leaves file contents and line numbers intact. Tabs keep eight-cell stops measured from the start of the file line.
 

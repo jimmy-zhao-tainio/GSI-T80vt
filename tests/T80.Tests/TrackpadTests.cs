@@ -59,6 +59,27 @@ public sealed class TrackpadTests
     }
 
     [Fact]
+    public Task WheelExtendsHeldSelectionAndOnlyScrollsAfterRelease() => InWindow((window, paint) =>
+    {
+        var vi = window.Editor;
+        var pane = vi.Panes.Current;
+        var cell = new Rectangle(pane.Bounds.Location, new Size(window.Display.Font.CellWidth, window.Display.Font.CellHeight));
+        int point = ((cell.Top + cell.Height / 2) << 16) | (ushort)(cell.Left + cell.Width / 2);
+        SendMessage(window.Handle, 0x0201, 1, point);
+        Wheel(window, cell, Vertical, -120);
+        Wheel(window, cell, Horizontal, 120);
+        paint();
+        Assert.Equal((3, 3, 3 * 161 + 3), (pane.Top, pane.Left, pane.Caret));
+        SendMessage(window.Handle, 0x0202, 0, point);
+        Wheel(window, cell, Vertical, -120);
+        paint();
+        Assert.Equal((6, 3, 3 * 161 + 3), (pane.Top, pane.Left, pane.Caret));
+        string before = pane.Document.Text.ToString();
+        vi.Type('d');
+        Assert.Equal(before[(3 * 161 + 4)..], pane.Document.Text.ToString());
+    });
+
+    [Fact]
     public Task VerticalPacketsAccumulateSignedDistanceAndStayScrolledAfterPaint() => InWindow((window, paint) =>
     {
         var pane = window.Editor.Panes.Current;

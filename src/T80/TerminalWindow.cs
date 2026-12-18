@@ -27,6 +27,7 @@ internal sealed class TerminalWindow : Form
     private readonly System.Windows.Forms.Timer blink = new() { Interval = 530 };
     private readonly System.Windows.Forms.Timer aiFrames = new() { Interval = ViStatus.FrameMs };
     private readonly System.Windows.Forms.Timer animation = new() { Interval = 15 };
+    private readonly System.Windows.Forms.Timer selectionScroll = new() { Interval = 45 };
     private readonly string[] args;
     private bool caret = true, finished, draggingScroll;
     private int scale = 1, scrollHandleOffset;
@@ -71,6 +72,11 @@ internal sealed class TerminalWindow : Form
             var strip = AiStrip();
             if (strip.IsEmpty) aiFrames.Stop();
             else Invalidate(strip);
+        };
+        selectionScroll.Tick += (_, _) =>
+        {
+            if (!Capture || lisp?.Visible == true || vi?.DragSelection(lastPointer, scroll: true) != true)
+                selectionScroll.Stop();
         };
         animation.Tick += (_, _) =>
         {
@@ -533,11 +539,14 @@ internal sealed class TerminalWindow : Form
         {
             if (vi.Correlating) { vi.MatrixScroll(point, horizontal, delta); return; }
             if (vi.Exploring) { vi.ScrollExplorer(horizontal ? 0 : wheel.Take(vi, false, delta, 3)); return; }
-            if (vi.Panes.Hit(point) is not { } pane) return;
+            bool selecting = Capture && vi.Selecting;
+            var pane = selecting ? vi.Panes.Current : vi.Panes.Hit(point);
+            if (pane == null) return;
             int amount = wheel.Take(pane, horizontal, delta, 3);
             if (amount == 0) return;
             if (horizontal) pane.ScrollHorizontal(amount);
             else pane.Scroll(amount);
+            if (selecting) ExtendSelection(point);
             if (pane.Markdown) Invalidate();
             else Invalidate(pane.Bounds);
             return;
@@ -603,8 +612,9 @@ internal sealed class TerminalWindow : Form
         {
             if (e.Button == MouseButtons.Left)
             {
-                vi.Pick(e.Location, e.Clicks >= 2);
-                if (vi.Correlating) Capture = true;
+                lastPointer = e.Location;
+                vi.Pick(e.Location, e.Clicks >= 2, ModifierKeys.HasFlag(Keys.Shift));
+                if (vi.Correlating || vi.Selecting) Capture = true;
             }
             return;
         }
@@ -653,6 +663,12 @@ internal sealed class TerminalWindow : Form
         flow.Seek((y - canvas.Area.Y - scrollHandleOffset) / (double)track);
     }
 
+    private void ExtendSelection(Point point)
+    {
+        lastPointer = point;
+        selectionScroll.Enabled = Editor.DragSelection(point);
+    }
+
     protected override void OnMouseMove(MouseEventArgs e)
     {
         if (canvas == null) return;
@@ -666,6 +682,12 @@ internal sealed class TerminalWindow : Form
         {
             if (vi.Correlating) { Cursor = Cursors.Cross; vi.MatrixMove(e.Location); return; }
             if (vi.Exploring) { Cursor = Cursors.Default; return; }
+            if (Capture && vi.Selecting)
+            {
+                Cursor = Cursors.IBeam;
+                ExtendSelection(e.Location);
+                return;
+            }
             var pane = vi.Panes.Hit(e.Location);
             Cursor = pane?.LinkAt(e.Location) != null ? Cursors.Hand :
                 pane == null || pane.Markdown ? Cursors.Default : Cursors.IBeam;
@@ -696,6 +718,10 @@ internal sealed class TerminalWindow : Form
 
     protected override void OnMouseUp(MouseEventArgs e)
     {
+        if (e.Button == MouseButtons.Left && Capture && vi?.Selecting == true && lastPointer != e.Location)
+            vi.DragSelection(e.Location);
+        selectionScroll.Stop();
+        vi?.ReleaseSelection();
         vi?.Matrix?.Release();
         selectingSource = false;
         if (pressedEntry != null && e.Button == MouseButtons.Left && canvas != null &&
@@ -717,6 +743,8 @@ internal sealed class TerminalWindow : Form
     {
         if (!Capture)
         {
+            selectionScroll.Stop();
+            vi?.ReleaseSelection();
             vi?.Matrix?.Release();
             selectingSource = false;
             pressedEntry = null;
@@ -757,6 +785,7 @@ internal sealed class TerminalWindow : Form
             aiFrames.Dispose();
             windowIcon.Dispose();
             animation.Dispose();
+            selectionScroll.Dispose();
             EndLink();
             pipe?.Dispose();
             session?.Dispose();

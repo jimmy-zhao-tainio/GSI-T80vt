@@ -104,8 +104,16 @@ internal sealed partial class ViDesk : IDisposable
         explorer?.Draw(font, area);
     }
 
-    internal void Pick(Point point, bool twice = false)
+    private sealed record DragOrigin(ViPane Pane, long Epoch, int First, int Last, bool Words);
+    private DragOrigin? drag;
+    internal bool Selecting => drag != null && drag.Epoch == epoch && drag.Pane == Pane && Visible &&
+        !Pane.Markdown && !Correlating && !Exploring && !Pane.Bounds.IsEmpty;
+
+    internal void ReleaseSelection() => drag = null;
+
+    internal void Pick(Point point, bool twice = false, bool extend = false)
     {
+        ReleaseSelection();
         if (Matrix is { } view)
         {
             if (!view.Camera.Bounds.Contains(point)) return;
@@ -120,12 +128,18 @@ internal sealed partial class ViDesk : IDisposable
             else redraw();
             return;
         }
-        if (Panes.Hit(point) == null)
+        var target = Panes.Hit(point);
+        bool source = target is { Markdown: false } && !Exploring;
+        if (target == null)
         {
             if (Panes.StatusAt(point) is not { } tab || tab == Pane || prompt != null || Message != null) return;
         }
         epoch++;
-        Normal();
+        int previous = anchor;
+        if (insert) Feed("<Esc>");
+        else Normal();
+        bool extending = source && extend && target == Pane;
+        int start = extending ? (previous >= 0 ? previous : At) : -1;
         Message = null;
         Panes.Pick(point);
         if (Pane.Markdown)
@@ -134,7 +148,42 @@ internal sealed partial class ViDesk : IDisposable
             else Message = Pane.LinkAt(point);
         }
         Clamp();
+        if (source)
+        {
+            lineVisual = extending && previous >= 0 && lineVisual;
+            anchor = start;
+            bool words = twice && !extending && At < End;
+            if (words)
+            {
+                anchor = At;
+                Object('w', false);
+            }
+            drag = new(Pane, epoch, Visual ? anchor : At, At, words);
+        }
         redraw();
+    }
+
+    // Both endpoints are inclusive, just like v followed by a motion.
+    // A stationary click only places the cursor. Crossing a split never
+    // changes the document underneath the first endpoint.
+    internal bool DragSelection(Point point, bool scroll = false)
+    {
+        if (!Selecting || drag is not { } origin) return false;
+        int old = At, oldAnchor = anchor;
+        bool outside = Panes.Drag(point, scroll);
+        Clamp();
+        if (origin.Words)
+        {
+            bool reverse = At < origin.First;
+            anchor = reverse ? origin.Last : origin.First;
+            if (At < End)
+                At = reverse ? Math.Max(Start, SpanStart(At, false)) : Back(Math.Min(End, SpanEnd(At, false)));
+        }
+        else if (At != origin.First) anchor = origin.First;
+        // A short row under the pointer must not reset a horizontal pan.
+        Pane.HoldViewport();
+        if (old != At || oldAnchor != anchor || scroll) redraw();
+        return outside;
     }
 
     internal void Type(char ch)

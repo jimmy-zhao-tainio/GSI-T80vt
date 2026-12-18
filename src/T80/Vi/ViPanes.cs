@@ -149,6 +149,22 @@ internal sealed class ViPanes : IDisposable
         pane.Pick((point.X - r.X) / cw, (point.Y - r.Y) / ch);
     }
 
+    internal bool Drag(Point point, bool scroll)
+    {
+        var r = Current.Bounds;
+        int x = Math.Clamp(point.X, r.Left, r.Right - 1);
+        int y = Math.Clamp(point.Y, r.Top, r.Bottom - 1);
+        int dx = Current.SoftWrap ? 0 : point.X - x, dy = point.Y - y;
+        // Advance on timer ticks, independent of how many mouse moves
+        // Windows delivers. Distance beyond the edge sets the speed.
+        static int Step(int distance, int cell) =>
+            Math.Sign(distance) * Math.Min(8, 1 + Math.Abs(distance) / (2 * cell));
+        if (scroll && dy != 0) Current.Scroll(Step(dy, ch));
+        if (scroll && dx != 0) Current.ScrollHorizontal(Step(dx, cw));
+        Current.Pick((x - r.X) / cw, (y - r.Y) / ch);
+        return dx != 0 || dy != 0;
+    }
+
     internal void Scroll(int rows) => Current.Scroll(rows);
 
     private void Arrange()
