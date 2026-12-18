@@ -1,0 +1,188 @@
+using Silk.NET.OpenGL;
+using T80.Stl;
+
+namespace T80.Lisp;
+
+// Each immutable segment array is a stream of instances. Camera changes,
+// animation and resizing affect uniforms only.
+internal sealed class ScopeGl : IDisposable
+{
+    private readonly WglContext context = new();
+    private readonly int viewport, transform, radius, intensity;
+    private readonly Dictionary<ScopeSegment[], (uint Array, uint Buffer)> geometry = new(ReferenceEqualityComparer.Instance);
+    private readonly HashSet<ScopeSegment[]> active = new(ReferenceEqualityComparer.Instance);
+    private Size frame;
+    private bool disposed;
+    internal int Uploads { get; private set; }
+
+    internal ScopeGl()
+    {
+        try
+        {
+            using var scope = context.Bind();
+            var gl = context.Api;
+            uint program = gl.CreateProgram();
+            void Compile(ShaderType kind, string source)
+            {
+                uint shader = gl.CreateShader(kind);
+                gl.ShaderSource(shader, source);
+                gl.CompileShader(shader);
+                gl.GetShader(shader, ShaderParameterName.CompileStatus, out int ok);
+                if (ok == 0) throw new InvalidOperationException(gl.GetShaderInfoLog(shader));
+                gl.AttachShader(program, shader);
+                gl.DeleteShader(shader);
+            }
+            Compile(ShaderType.VertexShader, Vertex);
+            Compile(ShaderType.FragmentShader, Fragment);
+            gl.LinkProgram(program);
+            gl.GetProgram(program, ProgramPropertyARB.LinkStatus, out int linked);
+            if (linked == 0) throw new InvalidOperationException(gl.GetProgramInfoLog(program));
+            gl.UseProgram(program);
+            viewport = gl.GetUniformLocation(program, "viewport");
+            transform = gl.GetUniformLocation(program, "transform");
+            radius = gl.GetUniformLocation(program, "radius");
+            intensity = gl.GetUniformLocation(program, "intensity");
+
+            gl.BindFramebuffer(FramebufferTarget.Framebuffer, gl.GenFramebuffer());
+            uint color = gl.GenRenderbuffer();
+            gl.BindRenderbuffer(RenderbufferTarget.Renderbuffer, color);
+            gl.FramebufferRenderbuffer(FramebufferTarget.Framebuffer, FramebufferAttachment.ColorAttachment0,
+                RenderbufferTarget.Renderbuffer, color);
+            gl.Disable(EnableCap.Dither);
+            gl.Enable(EnableCap.Blend);
+            gl.BlendEquation(GLEnum.Max);
+            gl.PixelStore(PixelStoreParameter.PackAlignment, 1);
+            Check();
+        }
+        catch { context.Dispose(); throw; }
+    }
+
+    private void Check()
+    {
+        var error = context.Api.GetError();
+        if (error != GLEnum.NoError) throw new InvalidOperationException("OpenGL: " + error);
+    }
+
+    private uint Instances(ScopeSegment[] segments)
+    {
+        if (geometry.TryGetValue(segments, out var cached)) return cached.Array;
+        var gl = context.Api;
+        uint array = gl.GenVertexArray(), buffer = gl.GenBuffer();
+        gl.BindVertexArray(array);
+        gl.BindBuffer(BufferTargetARB.ArrayBuffer, buffer);
+        gl.BufferData<ScopeSegment>(BufferTargetARB.ArrayBuffer, segments, BufferUsageARB.StaticDraw);
+        const uint stride = 5 * sizeof(float);
+        gl.EnableVertexAttribArray(0);
+        gl.EnableVertexAttribArray(1);
+        gl.VertexAttribPointer(0, 4, VertexAttribPointerType.Float, false, stride, 0);
+        gl.VertexAttribPointer(1, 1, VertexAttribPointerType.Float, false, stride, 4 * sizeof(float));
+        gl.VertexAttribDivisor(0, 1);
+        gl.VertexAttribDivisor(1, 1);
+        Check();
+        geometry.Add(segments, (array, buffer));
+        Uploads++;
+        return array;
+    }
+
+    internal void Draw(int width, int height, ScopeBatch[] layers, byte[] output)
+    {
+        ObjectDisposedException.ThrowIf(disposed, this);
+        if (width <= 0 || height <= 0) return;
+        if (output.Length < checked(width * height))
+            throw new ArgumentException("Insufficient surface area.", nameof(output));
+
+        using var scope = context.Bind();
+        var gl = context.Api;
+        active.Clear();
+        foreach (var layer in layers) active.Add(layer.Segments);
+        foreach (var (segments, item) in geometry)
+        {
+            if (active.Contains(segments)) continue;
+            gl.DeleteVertexArray(item.Array);
+            gl.DeleteBuffer(item.Buffer);
+            geometry.Remove(segments);
+        }
+
+        uint w = (uint)width, h = (uint)height;
+        if (frame.Width != width || frame.Height != height)
+        {
+            gl.RenderbufferStorage(RenderbufferTarget.Renderbuffer, InternalFormat.R8, w, h);
+            if (gl.CheckFramebufferStatus(FramebufferTarget.Framebuffer) != GLEnum.FramebufferComplete)
+                throw new InvalidOperationException("Incomplete scope framebuffer");
+            gl.Viewport(0, 0, w, h);
+            gl.Uniform2(viewport, (float)width, (float)height);
+            Check();
+            frame = new(width, height);
+        }
+        gl.Clear(ClearBufferMask.ColorBufferBit);
+        foreach (var layer in layers)
+        {
+            if (layer.Segments.Length == 0) continue;
+            gl.BindVertexArray(Instances(layer.Segments));
+            var m = layer.Transform;
+            // Matrix3x2's rows form the three columns of the GLSL matrix.
+            ReadOnlySpan<float> matrix = [m.M11, m.M12, m.M21, m.M22, m.M31, m.M32];
+            gl.UniformMatrix3x2(transform, false, matrix);
+            gl.Uniform1(radius, layer.Width * .5f);
+            gl.Uniform1(intensity, layer.Intensity);
+            gl.DrawArraysInstanced(PrimitiveType.TriangleStrip, 0, 4, (uint)layer.Segments.Length);
+        }
+        // Map screen y=0 to the first GL row so the readback is already top-down.
+        gl.ReadPixels(0, 0, w, h, Silk.NET.OpenGL.PixelFormat.Red, PixelType.UnsignedByte, output.AsSpan());
+        Check();
+    }
+
+    public void Dispose()
+    {
+        if (disposed) return;
+        disposed = true;
+        geometry.Clear();
+        active.Clear();
+        context.Dispose(); // The private context owns all remaining GL resources.
+    }
+
+    private const string Vertex = """
+        #version 330 core
+        layout(location=0) in vec4 endpoints;
+        layout(location=1) in float ink;
+        uniform mat3x2 transform;
+        uniform vec2 viewport;
+        uniform float radius, intensity;
+        flat out vec2 start, delta;
+        flat out float level;
+
+        void main() {
+            start = transform * vec3(endpoints.xy, 1.0);
+            vec2 finish = transform * vec3(endpoints.zw, 1.0);
+            delta = finish - start;
+            level = ink * intensity;
+
+            // A tight oriented quad avoids shading the entire bounding box of
+            // a diagonal trace. A dot uses the same strip with a fixed basis.
+            float span = length(delta);
+            vec2 axis = span > 0.0 ? delta / span : vec2(1.0, 0.0);
+            vec2 normal = vec2(-axis.y, axis.x);
+            bool last = (gl_VertexID & 1) != 0;
+            vec2 corner = (last ? axis : -axis) + ((gl_VertexID & 2) != 0 ? normal : -normal);
+            vec2 p = (last ? finish : start) + corner * (radius + 1.0);
+            gl_Position = vec4(p * (2.0 / viewport) - 1.0, 0.0, 1.0);
+        }
+        """;
+
+    private const string Fragment = """
+        #version 330 core
+        uniform float radius;
+        flat in vec2 start, delta;
+        flat in float level;
+        out float pixel;
+
+        void main() {
+            vec2 offset = gl_FragCoord.xy - start;
+            float t = clamp(dot(offset, delta) / max(dot(delta, delta), 1e-20), 0.0, 1.0);
+            float distancePx = length(offset - t * delta);
+            // A subpixel stroke cannot cover more than its own width.
+            float coverage = clamp(radius + 0.5 - distancePx, 0.0, min(1.0, 2.0 * radius));
+            pixel = pow(coverage, 1.0 / 2.2) * level;
+        }
+        """;
+}

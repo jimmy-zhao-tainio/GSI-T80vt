@@ -1,7 +1,7 @@
 namespace T80.Lisp;
 
 // A second operator can exercise the same callbacks without a window or
-// screen scraping. Report the logical surface, excluding the raster payload.
+// screen scraping. Report the logical surface, excluding pixels and paths.
 internal static class Batch
 {
     internal static int Run(string path, string[] events)
@@ -49,8 +49,8 @@ internal static class Batch
     {
         if (p.Lines != null)
             foreach (var line in p.Lines) Console.WriteLine($"{command}\t{address}\t{p.Kind}\t{line}");
-        if (p.Pixels != null)
-            Console.WriteLine($"{command}\t{address}\tplot\t{p.Name}\t{p.Width}\t{p.Height}");
+        if (p.Pixels != null || p.Layers != null)
+            Console.WriteLine($"{command}\t{address}\t{p.Kind}\t{p.Name}\t{p.Width}\t{p.Height}");
         if (p.Children != null)
             for (int i = 0; i < p.Children.Length; i++) EmitPanel(p.Children[i], command, $"{address}.{i}");
     }

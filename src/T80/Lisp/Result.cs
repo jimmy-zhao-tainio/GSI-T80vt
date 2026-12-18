@@ -9,6 +9,7 @@ internal sealed class Result(LispSession image, int generation, Reply first, str
     private Panel? frame = first.View;
     private string? fault;
     public bool Active => frame != null;
+    internal bool Animating => view.Animating;
     public bool Released { get; private set; }
     public int? Rows => frame is null ? text.LineCount + 1 : view.PreferredRows(frame);
     internal bool Wrap { get => text.Wrap; set => text.Wrap = value; }
@@ -65,6 +66,7 @@ internal sealed class Result(LispSession image, int generation, Reply first, str
 
     public void Dispose()
     {
+        view.Dispose();
         if (!Released && handle > 0 && image.Generation == generation)
             _ = image.Ask(new Request("drop", Handle: handle), generation);
         Released = true;

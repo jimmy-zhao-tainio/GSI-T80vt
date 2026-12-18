@@ -85,6 +85,14 @@ Each terminal window maintains a Lisp image. An evaluated form can return an int
 
 The [orbital transfer program](samples/orbit.lisp) integrates motion between circular orbits of radius 6,900 and 10,100 km. Space solves for departure time and velocity change. Select a point on the range trace to inspect both coordinate frames at that instant.
 
+The [vector scope](LISP.md#vector-scope) draws paths at the resolution of the display. The [chronograph](samples/scope.lisp) uses one fixed scale layer and three independently driven hands. The registers indicate minutes, seconds and hundredths of a second, from left to right.
+
+```powershell
+.\out\t80.exe -Run .\out\samples\scope.lisp
+```
+
+![Three registers of the elapsed-time chronograph](docs/images/scope.png)
+
 `-Lisp` opens a file as text. `-Run` evaluates it with the current Windows account's permissions. Run trusted source only.
 
 ## Operator interfaces

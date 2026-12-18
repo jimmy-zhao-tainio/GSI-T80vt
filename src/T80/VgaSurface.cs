@@ -85,6 +85,20 @@ internal sealed class VgaSurface : IDisposable
                 .CopyTo(pixels.AsSpan(y * Size.Width + clip.Left));
     }
 
+    // A scope renders directly at its fitted size. Expand its single intensity
+    // channel into the VGA backing store without filtering or resampling.
+    internal void Blit(Rectangle destination, byte[] intensity)
+    {
+        var clip = Rectangle.Intersect(destination, new Rectangle(Point.Empty, Size));
+        for (int y = clip.Top; y < clip.Bottom; y++)
+        {
+            int from = (y - destination.Top) * destination.Width + clip.Left - destination.Left;
+            int to = y * Size.Width + clip.Left;
+            for (int i = 0; i < clip.Width; i++)
+                pixels[to++] = Black | intensity[from++] * 0x010101;
+        }
+    }
+
     // When shrinking line work, each destination pixel receives the brightest
     // sample in its footprint. A one-pixel trajectory must not disappear.
     internal void Mono(Rectangle destination, byte[] pixels, int width, int height)

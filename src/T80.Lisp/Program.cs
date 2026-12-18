@@ -55,6 +55,7 @@ internal static class Program
         try
         {
             var host = new Image(writer);
+            var scopes = new ScopeWire();
             foreach (var (sequence, request) in queue.GetConsumingEnumerable())
             {
                 lock (gate) evaluating = sequence > cancelled;
@@ -68,7 +69,7 @@ internal static class Program
                         ConditionSystem.DiscardInterrupt();
                     }
                 }
-                wire.WriteLine(JsonSerializer.Serialize(reply));
+                wire.WriteLine(JsonSerializer.Serialize(scopes.Encode(reply)));
             }
         }
         catch (Exception ex)

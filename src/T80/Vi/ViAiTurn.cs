@@ -71,7 +71,12 @@ internal sealed class ViAiTurn(LispSession image, int generation, Rope snapshot,
             labelled comparison return a fenced t80-bars block in your final Markdown. Put units above the block.
             Each line MUST be a plain signed decimal, a space, then a short label. No units in the number, no header.
             For other plots or live instruments, return a native panel as the last form of a t80_lisp call.
-            T80 will display the last returned panel. (plot w h "name") makes a black raster, (line p x0 y0 x1 y1 ink)
+            T80 will display the last returned panel. For vector graphics use
+            (scope :width 640 :height 320 :name "trace" (layer :intensity 0.8 :width 1.25
+              (trajectory '(#C(10 100) #C(300 25) #C(600 150))) (circle #C(300 25) 4))).
+            Coordinates are floating point, stroke width in display pixels. Use (scope-line x0 y0 x1 y1 ink)
+            for segments and (point-cloud points) for dots inside a layer.
+            (plot w h "name") makes a black raster, (line p x0 y0 x1 y1 ink)
             and (dot p x y ink) mutate p, with ink 0..255. Origin top left. (text "line" ...) and (dim "line" ...)
             make labels. Combine panels with (stack a b) or (row a b). (live paint receive) takes a zero-argument
             function returning a panel and a callback (lambda (key x y part) ...) for :left, :right, :click etc.
@@ -160,6 +165,7 @@ internal sealed class ViAiTurn(LispSession image, int generation, Rope snapshot,
             if (panel.Lines != null)
                 foreach (string line in panel.Lines) output.AppendLine(line);
             if (panel.Kind == "plot") output.AppendLine($"Plot {panel.Name} {panel.Width}x{panel.Height}");
+            if (panel.Kind == "scope") output.AppendLine($"Scope {panel.Name} {panel.Width}x{panel.Height}");
             if (panel.Children != null) foreach (var child in panel.Children) Describe(child);
         }
     }

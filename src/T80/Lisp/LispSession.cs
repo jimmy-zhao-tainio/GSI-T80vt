@@ -10,6 +10,7 @@ internal sealed class LispSession : IDisposable
 {
     private readonly SemaphoreSlim turns = new(1), writes = new(1);
     private Process? process;
+    private ScopeWire scopes = new();
     private bool closed;
     internal int Generation { get; private set; }
     internal event Action<Reply>? Replied;
@@ -62,10 +63,11 @@ internal sealed class LispSession : IDisposable
             if (image != Generation) return new Reply(Error: "Lisp image was reset.");
             if (line == null) throw new IOException("Lisp worker exited.");
             var reply = JsonSerializer.Deserialize<Reply>(line) ?? throw new IOException("Invalid Lisp response.");
+            reply = scopes.Decode(reply);
             Replied?.Invoke(reply);
             return reply;
         }
-        catch (Exception ex) when (ex is IOException or InvalidOperationException or JsonException or System.ComponentModel.Win32Exception)
+        catch (Exception ex) when (ex is IOException or InvalidDataException or InvalidOperationException or JsonException or System.ComponentModel.Win32Exception)
         {
             if (Generation == image) Reset();
             return new Reply(Error: "Lisp image lost. " + ex.Message);
@@ -83,6 +85,7 @@ internal sealed class LispSession : IDisposable
     internal void Reset()
     {
         Generation++;
+        scopes = new ScopeWire();
         Resetting?.Invoke();
         if (process is not { } worker) return;
         process = null;

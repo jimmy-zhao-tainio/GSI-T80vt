@@ -3,10 +3,10 @@ using ScrollbarMode = UI.Structures.ScrollbarMode;
 
 namespace T80.Lisp;
 
-internal sealed class InstrumentView
+internal sealed class InstrumentView : IDisposable
 {
     // One box per snapshot node. Text fixes its row count. Only a branch
-    // containing a plot participates in the distribution of spare rows.
+    // containing graphics participates in the distribution of spare rows.
     private sealed class Node : Box
     {
         internal readonly Panel Panel;
@@ -17,7 +17,7 @@ internal sealed class InstrumentView
             Panel = panel;
             HorizontalScrollbar.Mode = VerticalScrollbar.Mode = ScrollbarMode.Hidden;
             Expand.Horizontal = true;
-            Expand.Vertical = panel.Kind == "plot";
+            Expand.Vertical = panel.Kind is "plot" or "scope";
             if (panel.Kind is "text" or "dim")
                 UserMinSize.Height = panel.Lines?.Length ?? 0;
             if (panel.Kind is not ("row" or "stack") || panel.Children == null) return;
@@ -41,6 +41,11 @@ internal sealed class InstrumentView
 
     private Node? tree;
     private Rectangle visible;
+    private readonly List<ScopeRenderer> scopes = [];
+    private readonly System.Diagnostics.Stopwatch clock = new();
+    private int used;
+    private double seconds;
+    internal bool Animating { get; private set; }
     private readonly List<(Rectangle Bounds, string Name, int Width, int Height)> hits = [];
 
     private Node Tree(Panel root)
@@ -62,6 +67,9 @@ internal sealed class InstrumentView
     internal void Draw(VgaSurface surface, Rectangle area, Panel root)
     {
         hits.Clear();
+        Animating = false;
+        used = 0;
+        seconds = clock.Elapsed.TotalSeconds;
         visible = Rectangle.Intersect(area, new Rectangle(Point.Empty, surface.Size));
         if (visible.Width <= 0 || visible.Height <= 0) return;
         surface.Fill(visible, VgaSurface.Black);
@@ -72,6 +80,22 @@ internal sealed class InstrumentView
         var node = Tree(root);
         if (!node.LayoutSize.Equals(columns, rows)) node.Layout(columns, rows);
         Paint(surface, node, new Rectangle(area.X, area.Y, columns * surface.CellWidth, rows * surface.CellHeight));
+        ReleaseUnused();
+    }
+
+    private void ReleaseUnused()
+    {
+        while (scopes.Count > used)
+        {
+            scopes[^1].Dispose();
+            scopes.RemoveAt(scopes.Count - 1);
+        }
+    }
+
+    public void Dispose()
+    {
+        used = 0;
+        ReleaseUnused();
     }
 
     private void Paint(VgaSurface surface, Node node, Rectangle bounds)
@@ -90,6 +114,17 @@ internal sealed class InstrumentView
                     part.LayoutSize.Width * cw, part.LayoutSize.Height * ch);
                 Paint(surface, part, Rectangle.Intersect(bounds, rect));
             }
+        }
+        else if (panel.Kind == "scope" && panel.Layers != null && panel.Width > 0 && panel.Height > 0)
+        {
+            var fitted = Fit(bounds, panel.Width, panel.Height);
+            if (!fitted.IntersectsWith(visible)) return;
+            if (!clock.IsRunning) clock.Start();
+            if (used == scopes.Count) scopes.Add(new ScopeRenderer());
+            var renderer = scopes[used++];
+            surface.Blit(fitted, renderer.Render(panel, fitted.Size, seconds));
+            Animating |= renderer.Animated;
+            hits.Add((fitted, panel.Name, panel.Width, panel.Height));
         }
         else if (panel.Kind == "plot" && panel.Pixels is { } pixels &&
                  panel.Width > 0 && panel.Height > 0 && (long)panel.Width * panel.Height == pixels.Length)

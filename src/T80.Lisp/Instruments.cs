@@ -13,6 +13,7 @@ internal static class Instruments
     public static void Register()
     {
         RegisterDrawing();
+        Scopes.RegisterDrawing();
         DotclHost.Register("%text", a => new Panel((string)a[0]!, a.Skip(1).Cast<string>().ToArray()));
         DotclHost.Register("%box", a => new Box((string)a[0]!, a[1..]));
         DotclHost.Register("%live", a => new Live(a[0]!, a[1]));
@@ -29,6 +30,10 @@ internal static class Instruments
     private static Panel Freeze(Panel p) => p with
     {
         Pixels = p.Pixels?.ToArray(),
+        Layers = p.Layers?.Select(layer => layer with
+        {
+            Commands = layer.Commands.ToArray(), Transform = layer.Transform?.ToArray()
+        }).ToArray(),
         Children = p.Children?.Select(Freeze).ToArray()
     };
 
@@ -48,6 +53,7 @@ internal static class Instruments
     public static Panel Render(object? value)
     {
         int count = 0, bytes = 0;
+        var scopes = new Scopes.Budget();
         Panel Visit(object? o, int depth)
         {
             if (++count > 512 || depth >= 20) throw new InvalidOperationException("Instrument exceeds layout limit.");
@@ -58,10 +64,11 @@ internal static class Instruments
                     return new Panel(box.Kind, Children: box.Parts.Select(v => Visit(v, depth + 1)).ToArray());
                 case Panel p:
                     bytes = checked(bytes + (p.Pixels?.Length ?? 0) + (p.Lines?.Sum(s => s.Length) ?? 0));
+                    if (p.Layers != null) bytes = checked(bytes + scopes.Measure(p.Layers));
                     if (bytes > 4_194_304) throw new InvalidOperationException("Instrument exceeds frame limit.");
                     return p with { Children = p.Children?.Select(v => Visit(v, depth + 1)).ToArray() };
                 case string s: return Visit(new Panel("text", [s]), depth + 1);
-                default: throw new ArgumentException("Expected a text, plot, box or live instrument.");
+                default: throw new ArgumentException("Expected a text, plot, scope, box or live instrument.");
             }
         }
         return Visit(value, 0);

@@ -136,6 +136,77 @@
 (defun dot (plot x y &optional (ink 255))
   (%dot plot (round x) (round y) ink))
 
+;; Draw into the innermost scope, layer or geometry. Special bindings unwind
+;; on errors and let an ordinary function contribute to the current drawing.
+(defvar *scope-target* nil)
+(defvar *scope-width* 640)
+(defvar *scope-height* 360)
+
+(defun %drawing-form (function forms)
+  (let (options)
+    (loop while (keywordp (car forms)) do
+      (push (pop forms) options)
+      (unless forms (error "Missing drawing option value"))
+      (push (pop forms) options))
+    `(,function (lambda () ,@forms) ,@(nreverse options))))
+
+(defun %paint-scope (paint &key (width 640) (height 360) (name "scope"))
+  (let ((*scope-target* (%scope width height name))
+        (*scope-width* width) (*scope-height* height))
+    (funcall paint)
+    (%scope-finish *scope-target*)))
+
+(defmacro scope (&rest forms)
+  "Record a vector panel. Leading options are :width, :height and :name."
+  (%drawing-form '%paint-scope forms))
+
+(defun %paint-layer (paint &key (intensity 1) (width 1.25) transform (spin 0) (pivot 0) geometry)
+  (let ((*scope-target* (%layer *scope-target* intensity width transform spin pivot geometry)))
+    (funcall paint)))
+
+(defmacro layer (&rest forms)
+  "Set this layer's intensity, stroke width in pixels, affine transform and spin."
+  (%drawing-form '%paint-layer forms))
+
+(defmacro geometry (&body forms)
+  "Record a reusable path for one or more layers with different settings."
+  `(let ((*scope-target* (%geometry)))
+     ,@forms
+     (%geometry-finish *scope-target*)))
+
+(defun scope-line (x0 y0 x1 y1 &optional (ink 255))
+  (%scope-line *scope-target* x0 y0 x1 y1 ink))
+(defun scope-dot (x y &optional (ink 255)) (%scope-dot *scope-target* x y ink))
+(defun segment (a b &optional (ink 255)) (%segment *scope-target* a b ink))
+(defun point (p &optional (ink 255)) (%point *scope-target* p ink))
+(defun arc (center radius start sweep &optional (ink 255))
+  (%arc *scope-target* center radius start sweep ink))
+(defun circle (center radius &optional (ink 255)) (arc center radius 0 (* 2 pi) ink))
+(defun cubic (a b c d &optional (ink 255)) (%cubic *scope-target* a b c d ink))
+(defun polyline (points &optional (ink 255)) (%scope-path *scope-target* points ink nil))
+(defun trajectory (points &optional (ink 255)) (polyline points ink))
+(defun path (points &optional (ink 255)) (polyline points ink))
+(defun point-cloud (points &optional (ink 255)) (%scope-path *scope-target* points ink t))
+(defun crosshair (position &optional (radius 5) (ink 255))
+  (%crosshair *scope-target* position radius ink))
+
+(defun grid (kind &key (center (complex (/ *scope-width* 2) (/ *scope-height* 2)))
+                       (radius (/ (min *scope-width* *scope-height*) 2))
+                       (rings 4) (spokes 12) (step 32) (ink 255))
+  (ecase kind
+    (:polar
+     (check-type rings (integer 0 4096))
+     (check-type spokes (integer 0 4096))
+     (check-type radius (real 0 10000000))
+     (let ((c (if (numberp center) center
+                  (complex (elt center 0) (elt center 1)))))
+       (dotimes (i rings) (circle c (* radius (/ (1+ i) rings)) ink))
+       (dotimes (i spokes) (segment c (+ c (* radius (cis (/ (* i 2 pi) spokes)))) ink))))
+    (:cartesian
+     (check-type step (real (0)))
+     (loop for x from 0 below *scope-width* by step do (scope-line x 0 x *scope-height* ink))
+     (loop for y from 0 below *scope-height* by step do (scope-line 0 y *scope-width* y ink)))))
+
 (defun live (paint &optional receive)
   (%live paint (when receive
                  (lambda (key x y part)

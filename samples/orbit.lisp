@@ -108,50 +108,37 @@
 
 ;; The left plane is inertial. The upper right plane follows the station:
 ;; along-track to the right, radial outwards up. The strip spans 90 minutes.
-(defun orb-stroke (p a b ink)
-  (line p (realpart a) (imagpart a) (realpart b) (imagpart b) ink))
-
-(defun orb-ring (p center radius ink &optional (segments 96))
-  (let ((last (+ center radius)))
-    (dotimes (i segments)
-      (let ((next (+ center (* radius (cis (* 2 pi (/ (1+ i) segments)))))))
-        (orb-stroke p last next ink)
-        (setf last next)))))
-
-(defun orb-earth (p center radius)
-  (let ((axis (cis -0.39d0)))
+(defun orb-earth (center radius)
+  (let* ((axis (cis -0.39d0))
+         (north (* axis (complex 0 (- radius)))))
     (loop for y from -84 to 84 by 2 do
       (let* ((x (sqrt (- (* radius radius) (* y y))))
              (c (+ center (* axis (complex 0 y)))))
-        (orb-stroke p (- c (* x axis)) (+ c (* x axis)) 34)
-        (orb-stroke p (+ c (* 0.38d0 x axis)) (+ c (* x axis)) 81)))
+        (segment (- c (* x axis)) (+ c (* x axis)) 34)
+        (segment (+ c (* 0.38d0 x axis)) (+ c (* x axis)) 81)))
     (loop for lat from -75 to 75 by 15 do
       (let* ((angle (* pi (/ lat 180)))
              (half (* radius (cos angle) axis))
              (c (+ center (* axis (complex 0 (* radius (sin angle)))))))
-        (orb-stroke p (- c half) (+ c half) 66)))
+        (segment (- c half) (+ c half) 66)))
+    ;; Two quarter-ellipse cubics per projected meridian.
     (loop for meridian from -75 to 75 by 15 do
-      (let ((last (- center (* axis (complex 0 radius))))
-            (width (* radius (sin (* pi (/ meridian 180))))))
-        (loop for lat from -80 to 90 by 10 do
-          (let* ((a (* pi (/ lat 180)))
-                 (next (+ center (* axis (complex (* width (cos a)) (* radius (sin a)))))))
-            (orb-stroke p last next 71)
-            (setf last next)))))
-    (orb-ring p center radius 135)))
+      (let* ((east (* axis radius (sin (* pi (/ meridian 180)))))
+             (middle (+ center east))
+             (k 0.5522847498307936d0)
+             (pole (+ center (* k east))))
+        (cubic (+ center north) (+ pole north) (+ middle (* k north)) middle 71)
+        (cubic middle (- middle (* k north)) (- pole north) (- center north) 71)))
+    (circle center radius 135)))
 
-(defun orb-cross (p z size ink)
-  (orb-stroke p (- z size) (+ z size) ink)
-  (let ((dy (complex 0 size)))
-    (orb-stroke p (- z dy) (+ z dy) ink)))
-
-(defun orb-path (p points project cursor)
+(defun orb-path (points project cursor)
   (let ((last nil))
     (loop for state across points for i from 0 do
       (let* ((z (funcall project state))
              (ink (if (<= (orb-point-seconds state) cursor) 255 146)))
-        (when (and z last) (orb-stroke p last z ink))
-        (when (and z (zerop (mod i 15))) (orb-cross p z (if (zerop (mod i 45)) 2 1) 240))
+        ;; A NIL projection breaks the trace at the edge of the local plane.
+        (when (and z last) (segment last z ink))
+        (when (and z (zerop (mod i 15))) (crosshair z (if (zerop (mod i 45)) 2 1) 240))
         (setf last z)))))
 
 (defun orb-world (r)
@@ -166,10 +153,29 @@
     (when (and (< (abs (realpart q)) 153) (< (abs (imagpart q)) 100))
       (+ #C(504 106) q))))
 
-(defun orb-chart (points near cursor)
-  (let* ((p (plot 672 324 "orbit"))
-         (center (orb-world 0))
-         (station #C(504 106))
+(defun orb-graticule ()
+  (let ((center (orb-world 0)) (station #C(504 106)))
+    (geometry
+      (orb-earth center (* 6371 0.0134d0))
+      (circle center (* 0.0134d0 *orb-start*) 92)
+      (circle center (* 0.0134d0 *orb-goal*) 118)
+      (dotimes (i 60)
+        (let ((d (cis (* 2 pi (/ i 60)))))
+          (segment (+ center (* d 141)) (+ center (* d (if (zerop (mod i 5)) 146 142))) 96)))
+      (scope-line 350 106 658 106 58)
+      (scope-line 504 6 504 206 58)
+      (circle station 46 76)
+      (circle station 92 102)
+      (dotimes (i 24)
+        (let ((d (cis (* 2 pi (/ i 24)))))
+          (segment (+ station (* d 89)) (+ station (* d 95)) 154)))
+      (loop for i from 0 to 18 do
+        (let ((x (+ 350 (* i 17))))
+          (scope-line x (if (zerop (mod i 3)) 230 307) x 311 56)))
+      (scope-line 350 307 656 307 94))))
+
+(defun orb-chart (points near cursor graticule)
+  (let* ((station #C(504 106))
          (radius (orb-scope near))
          (now (orb-point-seconds cursor))
          (ship (orb-world (orb-point-ship cursor)))
@@ -178,46 +184,31 @@
          (far (loop for state across points maximize (orb-miss state))))
     (flet ((elapsed (s) (+ 350 (* 306 (/ (orb-point-seconds s) *orb-span*))))
            (height (s) (- 307 (* 74 (/ (orb-miss s) far)))))
-      (orb-earth p center (* 6371 0.0134d0))
-      (orb-ring p center (* 0.0134d0 *orb-start*) 92)
-      (orb-ring p center (* 0.0134d0 *orb-goal*) 118 160)
-      (dotimes (i 60)
-        (let ((d (cis (* 2 pi (/ i 60)))))
-          (orb-stroke p (+ center (* d 141)) (+ center (* d (if (zerop (mod i 5)) 146 142))) 96)))
-      (orb-path p points (lambda (s) (orb-world (orb-point-ship s))) now)
-      (orb-ring p (orb-world (orb-point-ship (aref points 0))) 4 246 16)
-      (orb-stroke p ship goal 158)
-      (orb-ring p ship 5 255 20)
-      (orb-cross p goal 6 255)
-      (orb-cross p ship 1 255)
-
-      (line p 350 106 658 106 58)
-      (line p 504 6 504 206 58)
-      (orb-ring p station 46 76)
-      (orb-ring p station 92 102)
-      (dotimes (i 24)
-        (let ((d (cis (* 2 pi (/ i 24)))))
-          (orb-stroke p (+ station (* d 89)) (+ station (* d 95)) 154)))
-      (orb-cross p station 6 255)
-      (orb-path p points (lambda (s) (orb-local s radius)) now)
-      (orb-stroke p station (orb-local near radius) 155)
-      (when local
-        (orb-ring p local 5 255 20)
-        (orb-cross p local 1 255))
-
-      (loop for i from 0 to 18 do
-        (let ((x (+ 350 (* i 17))))
-          (line p x (if (zerop (mod i 3)) 230 307) x 311 56)))
-      (line p 350 307 656 307 94)
-      (loop for i from 0 below (length points) by 3
-            for state = (aref points i) do
-              (line p (elapsed state) (height state) (elapsed state) 306 68))
-      (orb-path p points (lambda (s) (complex (elapsed s) (height s))) now)
-      (loop for y from 230 to 310 by 6 do
-        (line p (elapsed near) y (elapsed near) (+ y 2) 153))
-      (line p (elapsed cursor) 230 (elapsed cursor) 311 214)
-      (orb-ring p (complex (elapsed cursor) (height cursor)) 4 255 16))
-    p))
+      (scope :width 672 :height 324 :name "orbit"
+        (layer :geometry graticule :width 1)
+        (layer :width 1
+          (segment ship goal 158)
+          (segment station (orb-local near radius) 155)
+          (loop for i from 0 below (length points) by 3
+                for state = (aref points i) do
+                  (scope-line (elapsed state) (height state) (elapsed state) 306 68))
+          (loop for y from 230 to 310 by 6 do
+            (scope-line (elapsed near) y (elapsed near) (+ y 2) 153)))
+        (layer :width 1.35
+          (orb-path points (lambda (s) (orb-world (orb-point-ship s))) now)
+          (orb-path points (lambda (s) (orb-local s radius)) now)
+          (orb-path points (lambda (s) (complex (elapsed s) (height s))) now))
+        (layer :width 1.6
+          (circle (orb-world (orb-point-ship (aref points 0))) 4 246)
+          (circle ship 5)
+          (crosshair goal 6)
+          (crosshair ship 1)
+          (crosshair station 6)
+          (when local
+            (circle local 5)
+            (crosshair local 1))
+          (scope-line (elapsed cursor) 230 (elapsed cursor) 311 214)
+          (circle (complex (elapsed cursor) (height cursor)) 4))))))
 
 (defun orb-pick (points near x y)
   (let ((radius (orb-scope near)) (closest nil) (best 15))
@@ -238,7 +229,7 @@
   (if (< (abs km) 0.005d0) 0d0 km))
 
 (defun orbit ()
-  (let ((burn 640d0) (delay 630d0) points near cursor)
+  (let ((burn 640d0) (delay 630d0) (graticule (orb-graticule)) points near cursor)
     (labels ((plan ()
                (setf points (orb-track burn delay)
                      near (orb-closest points delay)
@@ -249,7 +240,7 @@
                (stack
                  (text (format nil " Burn ~7,2f m/s    Delay ~6,1f s    Closest ~6,1f s    Miss ~8,3f km"
                                burn delay (orb-point-seconds near) (orb-miss near)))
-                 (orb-chart points near cursor)
+                 (orb-chart points near cursor graticule)
                  (text (format nil " T+~6,1f s    Range ~8,3f km    Relative ~7,2f m/s    Ring ~4d km"
                                (orb-point-seconds cursor) (orb-miss cursor)
                                (* 1000 (abs (orb-drift cursor))) (orb-scope near)))

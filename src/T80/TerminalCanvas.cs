@@ -133,17 +133,24 @@ internal sealed class TerminalCanvas : IDisposable
         if (!Transcript.ScrollThumb.IsEmpty) g.FillRectangle(Brushes.Gray, Transcript.ScrollThumb);
     }
 
-    // A zoom frame covers the focused tile completely. The rest of the
-    // transcript, including the dimming outside the tile, is unchanged.
-    internal bool RepaintImage(Graphics g, Rectangle damage)
+    // When just one visible instrument or zoomed image changes, keep the
+    // surrounding VGA cells, other galleries and selection intact.
+    internal bool RepaintAnimation(Graphics g, Rectangle damage)
     {
-        if (Transcript.Focus is not { IsImage: true } image) return false;
         foreach (var p in Transcript.Placements)
         {
-            if (p.Tile != image || damage != Rectangle.Intersect(Area, p.Body)) continue;
+            if (damage != Rectangle.Intersect(Area, p.Body)) continue;
+            if (Transcript.Focus != null && p.Tile != Transcript.Focus) return false;
+            bool scope = p.Tile.Result?.Animating == true;
+            if (!scope && !(p.Tile.IsImage && p.Tile == Transcript.Focus)) return false;
             var before = g.Save();
             g.SetClip(damage, System.Drawing.Drawing2D.CombineMode.Intersect);
-            image.Draw(g, p.Body);
+            if (scope)
+            {
+                p.Tile.DrawText(Font, p.Body);
+                Font.Present(g);
+            }
+            else p.Tile.Draw(g, p.Body);
             g.Restore(before);
             return true;
         }

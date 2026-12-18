@@ -110,6 +110,57 @@ The native vocabulary lives in [instrument.lisp](src/T80.Lisp/instrument.lisp) i
 
 The inspector itself is [written in Lisp](src/T80.Lisp/instrument.lisp). Try `(browse '((alpha 3) (beta 7)))`. Move up and down, right into a value, left back out. The current item is available as `*point*`. Ctrl+I inspects the last result without re-evaluating the source. It can also browse vectors and hash-table entries. A Lisp printer may itself have behavior.
 
+## Vector scope
+
+Run `.\out\t80.exe -Run .\out\samples\scope.lisp` to start the [chronograph](samples/scope.lisp). The first display starts the clock. The left hand turns once per hour, the central hand once per minute and the right hand once per second. The right scale has 100 divisions. The display samples elapsed time at each repaint.
+
+The following instrument sweeps a radial line once every six seconds. The grid and target remain fixed.
+
+```lisp
+(let ((origin #C(200 200)))
+  (scope :width 400 :height 400 :name "range"
+    (layer :intensity 0.25
+      (grid :polar :center origin :radius 180 :rings 6 :spokes 24))
+    (layer :intensity 0.65 :width 1.5 :pivot origin :spin (/ pi 3)
+      (segment origin #C(200 20)))
+    (layer :width 1.5
+      (crosshair #C(283.5 104.25) 8))))
+```
+
+A scope defaults to 640 × 360 logical units and the name `"scope"`. X increases to the right, Y down. A point can be a complex number, a pair such as `'(4 7)` or a vector such as `#(4 7)`. A real number alone lies on the X axis. Fractional coordinates survive the trip to the renderer. The display preserves the aspect ratio. A click reports the scope name and integer coordinates in the original rectangle, before any layer transforms.
+
+| Drawing form | Result |
+| --- | --- |
+| `(segment a b)` or `(scope-line x0 y0 x1 y1)` | A straight stroke with round ends |
+| `(point p)` or `(scope-dot x y)` | A spot with the current stroke diameter |
+| `(circle center radius)`, `(arc center radius start sweep)` | Angles in radians, clockwise from positive X. A negative sweep reverses direction. |
+| `(cubic a b c d)` | A cubic Bézier from A to D through control points B and C |
+| `(path points)`, `(polyline points)`, `(trajectory points)` | Connected vertices from a list or vector |
+| `(point-cloud points)` | Independent spots |
+| `(crosshair p radius)` | Two perpendicular strokes. Radius defaults to 5. |
+| `(grid :cartesian :step 32)`, `(grid :polar :rings 4 :spokes 12)` | A rectangular or polar grid. Polar grids accept `:center` and `:radius`. |
+
+The last optional argument of each primitive is ink, from 0 to 255. Grids take `:ink`. A layer multiplies ink by `:intensity` (0 to 1, default 1). Stroke `:width` stays in display pixels, from 0.125 to 128, default 1.25. Where strokes overlap, the brightest contribution wins. Put VGA readouts above or beside the scope with `stack`, `row`, `text` and `dim`.
+
+Use `:transform '(a b c d tx ty)` to map local coordinates to `(a*x + c*y + tx, b*x + d*y + ty)`. The display then applies `:spin` in radians per second about `:pivot` in scope coordinates. The default pivot is the origin. Layers share the elapsed time of the displayed instrument. Animation runs in the window without invoking Lisp.
+
+Record a path once with `geometry`. This example changes a layer's intensity with the arrow keys while keeping the original points.
+
+```lisp
+(let ((trace (geometry (cubic #C(0 90) #C(90 0) #C(230 180) #C(320 90))))
+      (level 0.5))
+  (live (lambda ()
+          (scope :width 320 :height 180
+            (layer :geometry trace :intensity level :width 2)))
+        (lambda (key x y part)
+          (declare (ignore x y part))
+          (case key
+            (:up   (setf level (min 1 (+ level 0.1))))
+            (:down (setf level (max 0 (- level 0.1))))))))
+```
+
+Scope snapshots copy the paths and settings, including spin. Consecutive replies for one instrument reuse unchanged paths. The display retains geometry between paints and refines curves as magnification increases. OpenGL 3.3 combines the layers in one monochrome buffer. The window reads that buffer for composition with VGA text. The software renderer uses the same stroke geometry and coverage calculation.
+
 ## Orbital rendezvous
 
 [orbit.lisp](samples/orbit.lisp) integrates a planar two-body transfer between circular orbits of radius 6,900 and 10,100 km. It is an idealized numerical experiment. The left plot is inertial. The circle marks the ship and the cross the station. The right plot rotates with the station, along-track to the right and radial outward at the top. The strip below it spans 90 minutes of relative range.
@@ -118,14 +169,14 @@ Up and Down change the injection burn by 10 m/s. The wheel changes it by 1 m/s. 
 
 ## Operate without a window
 
-The same worker can execute a file and deliver a series of events to its returned instrument. This operator receives logical text and plot dimensions without having to locate pixels in a screenshot.
+The same worker can execute a file and deliver a series of events to its returned instrument. It reports text and the logical dimensions of plots and scopes.
 
 ```powershell
 $machine = '.\out\lisp\t80-lisp.exe'
 & $machine --run .\out\samples\orbit.lisp space left end
 ```
 
-An event is a key name or `click,part,x,y`. Words following `--` populate the Lisp list `*arguments*`. The runner emits the initial state and one state per event in order. Each panel line gives the event, child-index path, kind and text or plot metadata separated by tabs. Paths describe that frame only. A program's own printed output may also appear. Exit 2 indicates a runner or evaluation error. Each invocation gets a fresh image.
+An event is a key name or `click,part,x,y`. Words following `--` populate the Lisp list `*arguments*`. The runner emits the initial state and one state per event in order. Each panel line gives the event, child-index path, kind and text or graphics metadata separated by tabs. Paths describe that frame only. A program's own printed output may also appear. Exit 2 indicates a runner or evaluation error. Each invocation gets a fresh image.
 
 ## Lifetime and limits
 
@@ -133,4 +184,6 @@ The [runtime comparison](LISP-RUNTIMES.md) explains the choice of DotCL. The wor
 
 The transcript retains up to 32 tiles. Removing a result releases its worker handle. Definitions, explicit Lisp references and recent result variables can still keep objects alive. The window does not persist the Lisp heap. Save any data you need before closing the window.
 
-A rendered tree allows 512 nodes and a depth of 20 including dynamic wrappers, with a combined budget of 4,194,304 raster samples and text characters. An individual plot can be at most 4,096 pixels on either axis. Text can clip at small sizes. Printed results are bounded. The worker and window exchange completed results over a private process connection. A retained function is local to that process. There is no remote execution service, background application scheduler or privilege separation in this build.
+A rendered tree allows 512 nodes and a depth of 20 including dynamic wrappers. The frame budget is 4,194,304 units. A raster sample or text character costs one unit and each vector command field costs four. A frame supports up to 64 vector layers and 131,072 primitives. A plot or scope can specify up to 4,096 units on either axis. Text can clip at small sizes. Printed results are bounded.
+
+The worker and window exchange completed results over a private process connection. A retained function is local to that process. Lisp runs with the operator's privileges. The window schedules display updates, and application code runs when the operator evaluates a form or sends an event.

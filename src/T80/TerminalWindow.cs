@@ -26,7 +26,7 @@ internal sealed class TerminalWindow : Form
     private bool selectingSource;
     private readonly System.Windows.Forms.Timer blink = new() { Interval = 530 };
     private readonly System.Windows.Forms.Timer aiFrames = new() { Interval = ViStatus.FrameMs };
-    private readonly System.Windows.Forms.Timer zoom = new() { Interval = 15 };
+    private readonly System.Windows.Forms.Timer animation = new() { Interval = 15 };
     private readonly string[] args;
     private bool caret = true, finished, draggingScroll;
     private int scale = 1, scrollHandleOffset;
@@ -72,15 +72,15 @@ internal sealed class TerminalWindow : Form
             if (strip.IsEmpty) aiFrames.Stop();
             else Invalidate(strip);
         };
-        zoom.Tick += (_, _) =>
+        animation.Tick += (_, _) =>
         {
             if (canvas == null || WindowState == FormWindowState.Minimized)
             {
-                zoom.Stop();
+                animation.Stop();
                 return;
             }
             foreach (var p in canvas.Transcript.Placements)
-                if (p.Tile.Zooming) Invalidate(Rectangle.Intersect(canvas.Area, p.Body));
+                if (p.Tile.Animating) Invalidate(Rectangle.Intersect(canvas.Area, p.Body));
         };
     }
 
@@ -267,12 +267,12 @@ internal sealed class TerminalWindow : Form
         if (canvas == null) e.Graphics.Clear(Color.Black);
         else if (lisp?.Visible == true)
         {
-            zoom.Stop();
+            animation.Stop();
             canvas.Paint(e.Graphics, Focused, lisp.Editor);
         }
         else if (vi?.Visible == true)
         {
-            zoom.Stop();
+            animation.Stop();
             canvas.Paint(e.Graphics, Focused, vi: vi);
             aiFrames.Enabled = !AiStrip().IsEmpty;
         }
@@ -280,9 +280,9 @@ internal sealed class TerminalWindow : Form
             canvas.RepaintCaret(e.Graphics, Focused && caret && !finished);
         else
         {
-            if (!canvas.RepaintImage(e.Graphics, e.ClipRectangle))
+            if (!canvas.RepaintAnimation(e.Graphics, e.ClipRectangle))
                 canvas.Paint(e.Graphics, Focused && caret && !finished);
-            zoom.Enabled = canvas.Transcript.Placements.Any(p => p.Tile.Zooming);
+            animation.Enabled = canvas.Transcript.Placements.Any(p => p.Tile.Animating);
         }
     }
 
@@ -750,7 +750,7 @@ internal sealed class TerminalWindow : Form
             blink.Dispose();
             aiFrames.Dispose();
             windowIcon.Dispose();
-            zoom.Dispose();
+            animation.Dispose();
             EndLink();
             pipe?.Dispose();
             session?.Dispose();

@@ -13,7 +13,7 @@ internal sealed class Tile(string path) : IDisposable
     private bool wrap;
     private bool disposed;
     internal int? TriangleCount => model?.TriangleCount;
-    internal bool Zooming => image?.Animating == true;
+    internal bool Animating => image?.Animating == true || Result?.Animating == true;
     internal bool IsImage => image != null;
     internal bool IsModel => model != null;
     internal Lisp.Result? Result { get; init; }
