@@ -18,6 +18,65 @@ public sealed class BlockLayoutTests : IDisposable
         return path;
     }
 
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public async Task InlineTextHasOneEmptyRowOnEachSideWithoutAddingShellLines(int scale)
+    {
+        string file = Path.Combine(folder.FullName, "three.txt");
+        File.WriteAllText(file, "A\nB\nC");
+        using var c = new TerminalCanvas(new(656 * scale, 208 * scale), scale);
+        c.Screen.Feed("PS> view three.txt\r\n");
+        var flow = c.Transcript;
+        var tile = Assert.Single(flow.Insert(new([file], false)).Tiles);
+        c.Screen.Feed("PS> ");
+        await tile.Load();
+        c.Reflow();
+
+        int row = c.Font.CellHeight;
+        var body = Assert.Single(flow.Placements).Body;
+        Assert.Equal(c.Area.Top, flow.Lines.Single(l => l.Index == 0).Y);
+        Assert.Equal(c.Area.Top + 2 * row, body.Top);
+        Assert.Equal(3 * row, body.Height);
+        Assert.Equal(body.Bottom + row, flow.Lines.Single(l => l.Index == 1).Y);
+        Assert.Equal(1, c.Screen.CursorY);
+        foreach (int y in new[] { body.Top - 1, body.Bottom })
+        {
+            var point = new Point(body.Left, y);
+            Assert.Null(flow.Hit(point));
+            Assert.Null(flow.CellAt(point));
+        }
+
+        flow.Select(tile, inspect: true);
+        c.Reflow();
+        Assert.Equal(c.Area, Assert.Single(flow.Placements).Body);
+        Assert.True(flow.TryLeaveViewer(Keys.Q));
+        c.Reflow();
+        Assert.Equal(body, Assert.Single(flow.Placements).Body);
+    }
+
+    [Theory]
+    [InlineData(2, 0, 0)]
+    [InlineData(3, 0, 0)]
+    [InlineData(4, 1, 0)]
+    [InlineData(5, 1, 1)]
+    public async Task ShortWindowsKeepThePreviewAndPromptBeforeAddingSpace(int rows, int above, int below)
+    {
+        using var c = new TerminalCanvas(new(656, 16 * (rows + 1)), 1);
+        c.Screen.Feed("PS> view tall.png\r\n");
+        var tile = Assert.Single(c.Transcript.Insert(new([Picture(30, 200)], false)).Tiles);
+        c.Screen.Feed("PS> ");
+        await tile.Load();
+        c.Reflow();
+
+        var body = Assert.Single(c.Transcript.Placements).Body;
+        int prompt = c.Transcript.Lines.Single(l => l.Index == 1).Y;
+        Assert.Equal(c.Area.Bottom - 16, prompt);
+        Assert.Equal(16, body.Height);
+        Assert.Equal(prompt - below * 16, body.Bottom);
+        Assert.Equal(c.Area.Top + ((rows > 2 ? 1 : 0) + above) * 16, body.Top);
+    }
+
     [Fact]
     public async Task TallImageFillsAvailableRowsBetweenCommandAndPrompt()
     {
@@ -33,10 +92,10 @@ public sealed class BlockLayoutTests : IDisposable
             c.Reflow();
             int row = 16 * unit;
             var body = Assert.Single(c.Transcript.Placements).Body;
-            Assert.Equal(c.Area.Top + row, body.Top);
-            Assert.Equal(c.Area.Height - 2 * row, body.Height);
-            Assert.Equal(body.Bottom, c.Transcript.Lines.Single(l => l.Index == 1).Y);
-            Assert.Equal(c.Area.Bottom - row, body.Bottom);
+            Assert.Equal(c.Area.Top + 2 * row, body.Top);
+            Assert.Equal(c.Area.Height - 4 * row, body.Height);
+            Assert.Equal(body.Bottom + row, c.Transcript.Lines.Single(l => l.Index == 1).Y);
+            Assert.Equal(c.Area.Bottom - 2 * row, body.Bottom);
         }
     }
 
@@ -48,7 +107,7 @@ public sealed class BlockLayoutTests : IDisposable
         await gallery.Tiles[0].Load();
         gallery.Arrange(960, 608, 1);
         Assert.Equal(53, Assert.Single(gallery.Children).Body.Height);
-        Assert.Equal(64, gallery.Height);
+        Assert.Equal(16 + 64 + 16, gallery.Height);
     }
 
     [Fact]
@@ -63,9 +122,9 @@ public sealed class BlockLayoutTests : IDisposable
         using var model = new Gallery(0, [Path.Combine(AppContext.BaseDirectory, "samples", "Trefoil.stl")]);
         await model.Tiles[0].Load();
         model.Arrange(648, 480, 1);
-        Assert.Equal(448, Assert.Single(model.Children).Body.Height);
+        Assert.Equal(480 - 4 * 16, Assert.Single(model.Children).Body.Height);
         model.Arrange(648, 256, 1);
-        Assert.Equal(224, Assert.Single(model.Children).Body.Height);
+        Assert.Equal(256 - 4 * 16, Assert.Single(model.Children).Body.Height);
     }
 
     [Fact]
@@ -76,19 +135,20 @@ public sealed class BlockLayoutTests : IDisposable
         await Task.WhenAll(gallery.Tiles.Select(t => t.Load()));
         gallery.Arrange(720, 608, 1);
         Assert.Equal(576, gallery.Height);
-        Assert.Equal(480, gallery.Children[0].Body.Height);
-        Assert.Equal(480, gallery.Children[1].Body.Height);
+        Assert.Equal(464, gallery.Children[0].Body.Height);
+        Assert.Equal(464, gallery.Children[1].Body.Height);
+        Assert.Equal(16, gallery.Children[2].Body.Top - gallery.Children[0].Body.Bottom);
         Assert.Equal(496, gallery.Children[2].Body.Top);
         Assert.Equal(53, gallery.Children[2].Body.Height);
         gallery.Arrange(960, 608, 1);
-        Assert.Equal(560, gallery.Children[0].Body.Height);
-        Assert.Equal(0, gallery.Children[2].Body.Top);
+        Assert.Equal(544, gallery.Children[0].Body.Height);
+        Assert.Equal(16, gallery.Children[2].Body.Top);
         Assert.Equal(53, gallery.Children[2].Body.Height);
         gallery.Arrange(608, 608, 1);
-        Assert.Equal(272, gallery.Children[0].Body.Height);
+        Assert.Equal(256, gallery.Children[0].Body.Height);
         Assert.Equal(288, gallery.Children[1].Body.Top);
-        Assert.Equal(576, gallery.Children[2].Body.Top);
-        Assert.Equal(656, gallery.Height);
+        Assert.Equal(560, gallery.Children[2].Body.Top);
+        Assert.Equal(640, gallery.Height);
     }
 
     [Theory]

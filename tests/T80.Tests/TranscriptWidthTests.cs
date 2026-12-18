@@ -46,7 +46,7 @@ public sealed class TranscriptWidthTests
         Assert.Equal(2, first.BeforeLine);
         Assert.Equal(3, second.BeforeLine);
         var last = flow.Placements.Single(p => p.Tile == second.Tiles[0]);
-        Assert.Equal(last.Body.Bottom, flow.Lines.Single(l => l.Index == 3).Y);
+        Assert.Equal(last.Body.Bottom + canvas.Font.CellHeight, flow.Lines.Single(l => l.Index == 3).Y);
         Assert.True(last.Body.Bottom < flow.Lines.Single(l => l.Index == 4).Y);
 
         Repaint(canvas, 16, prelude, view, view, vi, "PS> ");

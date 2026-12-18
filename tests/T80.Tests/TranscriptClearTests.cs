@@ -60,8 +60,8 @@ public sealed class TranscriptClearTests
         screen.Feed("\e[?1049h\e[2J\e[?1049l");
         canvas.Reflow();
         Assert.Same(tile, Assert.Single(flow.Placements).Tile);
-        Assert.Equal(canvas.Area.Y + 16, flow.Placements[0].Body.Top);
-        Assert.True(flow.Lines.Single(l => l.Index == 1).Y >= flow.Placements[0].Body.Bottom);
+        Assert.Equal(canvas.Area.Y + 32, flow.Placements[0].Body.Top);
+        Assert.Equal(flow.Placements[0].Body.Bottom + 16, flow.Lines.Single(l => l.Index == 1).Y);
     }
 
     [Fact]

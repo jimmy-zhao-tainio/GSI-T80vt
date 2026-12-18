@@ -59,9 +59,9 @@ public sealed class TranscriptHeightTests
             int row = canvas.Font.CellHeight;
             var placement = Assert.Single(flow.Placements);
             Assert.Same(tile, placement.Tile);
-            Assert.Equal(canvas.Area.Top, placement.Body.Top);
-            Assert.Equal(48 * row, placement.Body.Height);
-            Assert.Equal(placement.Body.Bottom, Assert.Single(flow.Lines, l => l.Index == 36).Y);
+            Assert.Equal(canvas.Area.Top + row, placement.Body.Top);
+            Assert.Equal(46 * row, placement.Body.Height);
+            Assert.Equal(placement.Body.Bottom + row, Assert.Single(flow.Lines, l => l.Index == 36).Y);
             Assert.Equal(canvas.Area.Bottom - row, Assert.Single(flow.Lines, l => l.Index == 37).Y);
         }
         finally { File.Delete(file); }

@@ -15,19 +15,19 @@ public class TranscriptTests
         Assert.NotSame(g.Tiles[0], g.Tiles[1]);
         var first = g.Children[0];
         Assert.Equal(304, first.Body.Width);
-        Assert.Equal(0, first.Body.Top);
+        Assert.Equal(16, first.Body.Top);
         Assert.Equal(328, g.Children[1].Body.X);
         Assert.Equal(648, g.Children[2].Body.X);
-        int height = g.Height;
-        Assert.Equal(first.Body.Height + 16, height);
+        int lineHeight = first.Body.Height + 16;
+        Assert.Equal(16 + lineHeight, g.Height);
         g.Arrange(959, 608, 1);
-        Assert.Equal(height, g.Children[2].Body.Top);
-        Assert.Equal(2 * height, g.Height);
+        Assert.Equal(16 + lineHeight, g.Children[2].Body.Top);
+        Assert.Equal(16 + 2 * lineHeight, g.Height);
         Assert.Equal(first.Tile, g.Children[0].Tile);
         Assert.True(g.Children[1].Body.Width > first.Body.Width);
         Assert.Equal(943, g.Children[2].Body.Width);
         g.Arrange(319, 608, 1);
-        Assert.Equal(3 * height, g.Height);
+        Assert.Equal(16 + 3 * lineHeight, g.Height);
     }
 
     [Fact]
@@ -41,7 +41,7 @@ public class TranscriptTests
         canvas.Reflow();
         Assert.Equal(1, canvas.Screen.CursorY);
         Assert.Equal(2, flow.Placements.Count);
-        Assert.Equal(24, flow.Placements[0].Body.Top);
+        Assert.Equal(40, flow.Placements[0].Body.Top);
         Assert.Equal(24 + gallery.Height, flow.Lines.Single(l => l.Index == 1).Y);
         flow.Select(gallery.Tiles[0], true);
         canvas.Reflow();
@@ -79,7 +79,7 @@ public class TranscriptTests
         Assert.Same(tile, Assert.Single(c.Transcript.Placements).Tile);
         c.Screen.Feed("another line\r\n");
         c.Reflow();
-        Assert.Equal(24, c.Transcript.Placements[0].Body.Y);
+        Assert.Equal(40, c.Transcript.Placements[0].Body.Y);
         c.Transcript.Follow();
         c.Reflow();
         Assert.Empty(c.Transcript.Placements);

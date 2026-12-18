@@ -36,8 +36,13 @@ internal sealed class Gallery(long beforeLine, string[] paths) : IDisposable
         previous = Tiles.All(t => t.Loaded) ? request : null;
 
         int row = 16 * unit;
-        int available = Math.Max(1, height / row - 2); // command and prompt
-        int gap = Tiles.Length > 1 && available > 1 ? 1 : 0;
+        // Keep the command and prompt on the grid. Leave one row above the
+        // gallery and one after each packed line, sharing the gap at wraps.
+        // On short screens keep at least one row of content.
+        int capacity = Math.Max(1, height / row - 2);
+        int leading = capacity > 1 ? 1 : 0;
+        int available = capacity - leading;
+        int gap = available > 1 ? 1 : 0;
         int limit = available - gap;
         // Keep tall previews usable when more than two lines wrap. Additional
         // lines stay in scrollback instead of shrinking every pane to a strip.
@@ -65,7 +70,7 @@ internal sealed class Gallery(long beforeLine, string[] paths) : IDisposable
         }
 
         root.Layout(width, available);
-        Height = root.ContentSize.Height * row;
+        Height = (leading + root.ContentSize.Height) * row;
         Children = new Placement[Tiles.Length];
         for (int i = 0; i < Tiles.Length; i++)
         {
@@ -77,7 +82,7 @@ internal sealed class Gallery(long beforeLine, string[] paths) : IDisposable
             if (Tiles[i].ImageHeight is int pixels) h = Math.Min(h, Math.Max(row, pixels));
             Children[i] = new(Tiles[i], new Rectangle(
                 parent.LayoutPosition.X + body.LayoutPosition.X + 8 * unit,
-                (parent.LayoutPosition.Y + body.LayoutPosition.Y) * row,
+                (leading + parent.LayoutPosition.Y + body.LayoutPosition.Y) * row,
                 Math.Max(1, body.LayoutSize.Width - 16 * unit), h));
         }
     }
