@@ -152,17 +152,6 @@
 
 (defstruct (cursor (:constructor cursor (value))) value)
 
-(defun study (path &optional (reference "main"))
-  (%study path reference))
-
-(defun pin (study) (%pin study))
-(defun subjects (study) (%subjects study))
-(defun confirmations (study watch) (%steps study watch nil))
-(defun onsets (study watch) (%steps study watch t))
-(defun rule (study watch) (%rule study watch))
-(defun readings (study subject signal &optional (start 0) (count 120))
-  (%readings study subject signal start count))
-
 ;; The inspector is an ordinary instrument. It retains objects, not their
 ;; printed representation. A point can be used as input to the next form.
 (defvar *point* nil)

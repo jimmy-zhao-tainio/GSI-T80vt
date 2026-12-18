@@ -1,8 +1,0 @@
-<dml version="1" name="qualification">
-  <signal name="duration" unit="ms"/>
-  <signal name="reference" unit="ms"/>
-  <signal name="pending" unit="jobs"/>
-  <watch name="slow" left="duration" op="gt" right="reference" factor="1.2" offset="10" consecutive="3"/>
-  <watch name="timeout" left="duration" op="ge" offset="250"/>
-  <watch name="backlog" left="pending" op="ge" offset="128" consecutive="4"/>
-</dml>

@@ -40,7 +40,7 @@ Treat every program as privileged, including generated code. The worker runs wit
 
 The original gallery started with a list of file paths. That works well for meshes. A pair of independently authored views of one selection would have needed a file format, an application-specific viewer and another set of input shortcuts. Instead, the transcript can own a result with an ordinary Box Layout tree and a private handle to its Lisp value. A single Lisp function can construct a panel, the same panel can be embedded in a larger expression and the existing scrollback owns its lifetime. Only the worker calls Lisp.
 
-The warning study exposed a second distinction. Both panels need the same selection, but their thresholds and drawings differ. The shared state consists of three Lisp cells for subject, sample and response interval. Each panel keeps its own observation and caches the field for the current interval. Moving the selection draws on a snapshot. The orbital experiment then needed no new C# terminal commands. The solver, event handling and coordinate transformations all live in [the application](samples/orbit.lisp).
+The [orbital planner](samples/orbit.lisp) needed no new C# terminal commands. Its solver, event handling and coordinate transformations all live in Lisp.
 
 The original text-only result claimed 576 pixels in a 38-row transcript even when it contained a single number. The renderer now asks the box tree for its minimum height. A one-line instrument occupies 16 pixels at standard scale. A plot requests the spare rows. Resizing changes the allocation without re-running Lisp. The logical plot coordinates also allow the [batch runner](src/T80.Lisp/Batch.cs) to deliver the same event without a screen.
 
@@ -48,12 +48,12 @@ The original text-only result claimed 576 pixels in a 38-row transcript even whe
 
 A Windows STA harness started the actual Type 80 window session, PowerShell and Lisp worker, drew the production VGA surface, operated each result, changed the window size and returned to the shell. These runs used the application's session and input methods without injecting desktop keystrokes.
 
-| Local Release observation | Warning study | Orbital planner |
-| --- | ---: | ---: |
-| Time through first sampled application frame, two follow-up runs | 4.4 to 4.9 s | 5.4 to 5.9 s |
-| Median alternating Left and Right event round trip, 16 events per run | 22 to 47 ms | 19 to 28 ms |
-| Solve command | n/a | 99 to 139 ms |
+| Local Release observation | Orbital planner |
+| --- | ---: |
+| Time through first sampled application frame, two follow-up runs | 5.4 to 5.9 s |
+| Median alternating Left and Right event round trip, 16 events per run | 19 to 28 ms |
+| Solve command | 99 to 139 ms |
 
-The event measurement includes callback, production of the new panel tree, transfer and reflow. It excludes the next paint and physical display latency. First use varied considerably. An early orbital run took 13 s. The editor now starts the worker while the operator reads or types. The original warning study rebuilt both fields on each movement and measured 75 ms median in one run. Caching removed redundant work, but machine load also varied. These are exploratory timings, not throughput guarantees.
+The event measurement includes callback, production of the new panel tree, transfer and reflow. It excludes the next paint and physical display latency. First use varied considerably. An early orbital run took 13 s. The editor now starts the worker while the operator reads or types. Timings vary with machine load.
 
-The complete installed Lisp folder for the x64 build measured about 20.7 MB, including the SQLite bridge and contributed libraries. Neither cold startup nor large frame transfer is free. A further improvement would allow the worker to refer to unchanged parts of the previous tree, with measurements of bandwidth and latency before adopting that added complexity.
+A further improvement would allow the worker to refer to unchanged parts of the previous tree, with measurements of bandwidth and latency before adopting that added complexity.

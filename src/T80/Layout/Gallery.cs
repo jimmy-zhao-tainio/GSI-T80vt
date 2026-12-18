@@ -16,10 +16,10 @@ internal readonly record struct Placement(Tile Tile, Rectangle Body)
 
 // Pack horizontally in pixels and vertically in terminal rows. The box engine
 // distributes the available rows between wrapped lines using their requests.
-internal sealed class Gallery(long beforeLine, string[] paths, string? address = null) : IDisposable
+internal sealed class Gallery(long beforeLine, string[] paths) : IDisposable
 {
     internal long BeforeLine { get; set; } = beforeLine;
-    internal Tile[] Tiles { get; } = paths.Select(path => new Tile(path, address)).ToArray();
+    internal Tile[] Tiles { get; } = paths.Select(path => new Tile(path)).ToArray();
     internal Gallery(long beforeLine, Lisp.Result result) : this(beforeLine, Array.Empty<string>()) =>
         Tiles = [new Tile("") { Result = result }];
     internal int Height { get; private set; }

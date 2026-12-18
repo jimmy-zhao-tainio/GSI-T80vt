@@ -10,6 +10,31 @@ namespace T80.Tests;
 public sealed class ShellIntegrationTests
 {
     [Fact]
+    public async Task OpenInspectsOneLiteralFileAtStartup()
+    {
+        var directory = Directory.CreateTempSubdirectory("T80 open ");
+        try
+        {
+            string path = Path.Combine(directory.FullName, "entry [1] & 'map' $(1+2).md");
+            File.WriteAllText(path, "# Map");
+            var requests = new ConcurrentQueue<ViewRequest>();
+            using var pipe = new ViewPipe(requests.Enqueue);
+            var shell = Program.Command(["-Open", path], pipe.Name);
+            var screen = new TerminalScreen(100, 30);
+            await RunShell(shell, directory.FullName, pipe, screen, "\r\nexit 17");
+
+            var request = Assert.Single(requests);
+            Assert.True(request.Inspect);
+            Assert.False(request.Edit);
+            Assert.Equal(path, Assert.Single(request.Paths));
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
     public async Task PowerShellGroupsPipelineFilesThenInspectsOneInTheSameSession()
     {
         var directory = Directory.CreateTempSubdirectory("T80 view ");
@@ -28,9 +53,7 @@ public sealed class ShellIntegrationTests
                 requests.Enqueue(request);
             });
             var shell = Shell.PowerShell(pipe.Name, noProfile: true);
-            // Extend the real bootstrap. Never submit input to the user's command history.
-            string script = Encoding.Unicode.GetString(Convert.FromBase64String(shell.Arguments[^1]));
-            script += """
+            await RunShell(shell, directory.FullName, pipe, screen, """
 
                 $ErrorActionPreference = 'Stop'
                 if (Get-Command Set-PSReadLineOption -ErrorAction SilentlyContinue) {
@@ -41,26 +64,7 @@ public sealed class ShellIntegrationTests
                 Write-Host 'one file'
                 inspect 'b blå.txt'
                 exit 17
-                """;
-            shell.Arguments[^1] = Convert.ToBase64String(Encoding.Unicode.GetBytes(script));
-            using var session = PtySession.Start(shell.Executable, shell.Arguments, directory.FullName, 100, 30);
-            async Task Drain()
-            {
-                // Simulate a busy UI receiving the pipe message before it has
-                // consumed even the first line of terminal output.
-                await Task.Delay(1500);
-                using var reader = new StreamReader(session.Output, Encoding.UTF8, leaveOpen: true);
-                char[] buffer = new char[29];
-                int n;
-                while ((n = await reader.ReadAsync(buffer)) > 0)
-                {
-                    screen.Feed(buffer.AsSpan(0, n));
-                    pipe.AfterOutput(screen);
-                }
-            }
-            var output = Drain();
-            await Task.WhenAll(output, session.ExitCode).WaitAsync(TimeSpan.FromSeconds(20));
-            Assert.Equal(17, await session.ExitCode);
+                """, delay: 1500);
             Assert.Equal(new[] { (1, 0), (2, 0) }, anchors);
 
             Assert.Collection(requests,
@@ -79,5 +83,29 @@ public sealed class ShellIntegrationTests
         {
             directory.Delete(recursive: true);
         }
+    }
+
+    private static async Task RunShell(Shell shell, string directory, ViewPipe pipe, TerminalScreen screen,
+        string commands, int delay = 0)
+    {
+        // Extend the real bootstrap. Never submit input to the user's command history.
+        string script = Encoding.Unicode.GetString(Convert.FromBase64String(shell.Arguments[^1]));
+        shell.Arguments[^1] = Convert.ToBase64String(Encoding.Unicode.GetBytes(script + commands));
+        using var session = PtySession.Start(shell.Executable, shell.Arguments, directory, 100, 30);
+        async Task Drain()
+        {
+            // A busy UI may receive the pipe message before reading any terminal output.
+            await Task.Delay(delay);
+            using var reader = new StreamReader(session.Output, Encoding.UTF8, leaveOpen: true);
+            char[] buffer = new char[29];
+            int n;
+            while ((n = await reader.ReadAsync(buffer)) > 0)
+            {
+                screen.Feed(buffer.AsSpan(0, n));
+                pipe.AfterOutput(screen);
+            }
+        }
+        await Task.WhenAll(Drain(), session.ExitCode).WaitAsync(TimeSpan.FromSeconds(20));
+        Assert.Equal(17, await session.ExitCode);
     }
 }

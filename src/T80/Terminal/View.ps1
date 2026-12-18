@@ -1,18 +1,14 @@
 # Session-local commands. The client sends resolved paths over the private
 # pipe and waits for the terminal to anchor this batch before the next prompt.
 function global:Send-T80View {
-    param([string[]]$Files, [bool]$Inspect, [switch]$Listing, [string[]]$Names, [bool[]]$Directories, [string]$At, [byte]$Edit)
+    param([string[]]$Files, [bool]$Inspect, [switch]$Listing, [string[]]$Names, [bool[]]$Directories, [byte]$Edit)
     if (!$Files.Count) { return }
-    if ($At -and ($Files.Count -ne 1 -or [IO.Path]::GetExtension($Files[0]) -ne '.gsi')) {
-        throw 'An address needs one GSI workspace.'
-    }
     $pipe = [IO.Pipes.NamedPipeClientStream]::new('.', '__PIPE__', [IO.Pipes.PipeDirection]::InOut)
     try {
         $pipe.Connect(3000)
         $writer = [IO.BinaryWriter]::new($pipe, [Text.Encoding]::UTF8, $true)
         if ($Edit) { $writer.Write($Edit) }
         elseif ($Listing) { $writer.Write([byte]76) }
-        elseif ($At) { $writer.Write([byte](80 + [int]$Inspect)) }
         else { $writer.Write($Inspect) }
         $writer.Write([int]$Files.Count)
         for ($i=0; $i -lt $Files.Count; $i++) {
@@ -25,11 +21,6 @@ function global:Send-T80View {
                 $writer.Write([int]$bytes.Length)
                 $writer.Write($bytes)
             }
-        }
-        if ($At) {
-            $bytes = [Text.Encoding]::UTF8.GetBytes($At)
-            $writer.Write([int]$bytes.Length)
-            $writer.Write($bytes)
         }
         $writer.Flush()
         # The window may still be draining earlier output. Mark the exact
@@ -59,7 +50,7 @@ function global:view {
     param(
         [Parameter(Mandatory, Position=0, ValueFromPipeline, ValueFromRemainingArguments)]
         [object[]]$Path,
-        [switch]$FullScreen, [string]$At
+        [switch]$FullScreen
     )
     begin { $files = [Collections.Generic.List[string]]::new() }
     process {
@@ -74,13 +65,13 @@ function global:view {
             }
         }
     }
-    end { Send-T80View -Files $files.ToArray() -Inspect $FullScreen.IsPresent -At $At }
+    end { Send-T80View -Files $files.ToArray() -Inspect $FullScreen.IsPresent }
 }
 
 function global:inspect {
     [CmdletBinding()]
     param([Parameter(Mandatory, Position=0, ValueFromPipeline, ValueFromRemainingArguments)]
-        [object[]]$Path, [string]$At)
+        [object[]]$Path)
     begin { $batch = [Collections.Generic.List[object]]::new() }
     process {
         foreach ($p in $Path) {
@@ -88,5 +79,5 @@ function global:inspect {
             $batch.Add($p)
         }
     }
-    end { if ($batch.Count) { view -Path $batch.ToArray() -FullScreen -At $At } }
+    end { if ($batch.Count) { view -Path $batch.ToArray() -FullScreen } }
 }

@@ -1,10 +1,9 @@
 using T80.Stl;
-using T80.Study;
 
 namespace T80.Views;
 
 // Each occurrence in the transcript has its own camera, even for the same file.
-internal sealed class Tile(string path, string? address = null) : IDisposable
+internal sealed class Tile(string path) : IDisposable
 {
     private static readonly SemaphoreSlim Decoders = new(2);
     private StlView? model;
@@ -17,9 +16,8 @@ internal sealed class Tile(string path, string? address = null) : IDisposable
     internal bool Zooming => image?.Animating == true;
     internal bool IsImage => image != null;
     internal bool IsModel => model != null;
-    internal OperatorView? Operator { get; private set; }
     internal Lisp.Result? Result { get; init; }
-    internal bool Loaded => image != null || model != null || text != null || Operator != null || Result != null;
+    internal bool Loaded => image != null || model != null || text != null || Result != null;
     internal int? ImageHeight => image?.NaturalHeight;
     internal int? TextRows => markdown?.PreferredRows ?? text?.LineCount ?? Result?.Rows;
     public bool IsText => text != null;
@@ -52,7 +50,7 @@ internal sealed class Tile(string path, string? address = null) : IDisposable
         try
         {
             if (disposed) return;
-            var content = await Task.Run(() => Decode(path, address));
+            var content = await Task.Run(() => Decode(path));
             if (disposed)
             {
                 (content as IDisposable)?.Dispose();
@@ -60,9 +58,6 @@ internal sealed class Tile(string path, string? address = null) : IDisposable
             }
             switch (content)
             {
-                case OperatorView workspace:
-                    Operator = workspace;
-                    break;
                 case StlView mesh:
                     model = mesh;
                     break;
@@ -81,7 +76,7 @@ internal sealed class Tile(string path, string? address = null) : IDisposable
             }
         }
         catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException
-            or ArgumentException or Microsoft.Data.Sqlite.SqliteException
+            or ArgumentException
             or System.Runtime.InteropServices.ExternalException or OutOfMemoryException)
         {
             markdown = null;
@@ -90,12 +85,11 @@ internal sealed class Tile(string path, string? address = null) : IDisposable
         finally { Decoders.Release(); }
     }
 
-    private static object Decode(string path, string? address)
+    private static object Decode(string path)
     {
         string extension = Path.GetExtension(path).ToLowerInvariant();
         switch (extension)
         {
-            case ".gsi": return new OperatorView(path, address);
             case ".stl": return StlView.Load(path);
             case ".png": case ".bmp": case ".jpg": case ".jpeg": case ".gif":
                 return ImageView.Load(path);
@@ -116,7 +110,6 @@ internal sealed class Tile(string path, string? address = null) : IDisposable
     {
         text?.Reset();
         markdown?.Reset();
-        Operator?.Reset();
         image?.Reset();
         model?.Reset();
     }
@@ -125,7 +118,6 @@ internal sealed class Tile(string path, string? address = null) : IDisposable
     {
         image?.Zoom(bounds, cursor, notches);
         model?.Zoom(notches);
-        Operator?.Move(0, -(int)Math.Round(notches));
         ScrollText(bounds, 0, -(int)Math.Round(notches * 3), cellHeight);
     }
 
@@ -149,7 +141,6 @@ internal sealed class Tile(string path, string? address = null) : IDisposable
     internal void DrawText(VgaSurface surface, Rectangle area)
     {
         Result?.Draw(surface, area);
-        Operator?.Draw(surface, area);
         if (text == null || area.Width < surface.CellWidth || area.Height < surface.CellHeight) return;
         if (PlaceText(area, surface.CellHeight, 0) is { } layout)
             layout.Page.Draw(surface, area, layout.Top);

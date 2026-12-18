@@ -6,7 +6,7 @@ namespace T80.Terminal;
 
 internal sealed record Shell(string Executable, string[] Arguments)
 {
-    internal static Shell PowerShell(string pipeName, bool noProfile, bool demo = false, string? open = null, string? at = null)
+    internal static Shell PowerShell(string pipeName, bool noProfile, bool demo = false, string? open = null)
     {
         var core = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
             "PowerShell", "7", "pwsh.exe");
@@ -27,7 +27,7 @@ internal sealed record Shell(string Executable, string[] Arguments)
         {
             static string Literal(string value) =>
                 $"([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('{Convert.ToBase64String(Encoding.UTF8.GetBytes(value))}')))";
-            script += $"\r\ninspect -Path (Get-Item -LiteralPath {Literal(open)}) -At {Literal(at ?? "")}\r\n";
+            script += $"\r\ninspect -Path (Get-Item -LiteralPath {Literal(open)})\r\n";
         }
         var command = Convert.ToBase64String(Encoding.Unicode.GetBytes(script));
         string[] flags = noProfile ? ["-NoProfile"] : [];

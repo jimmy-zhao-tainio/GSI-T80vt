@@ -119,7 +119,6 @@ internal sealed class Image
         Instruments.Register();
         Register("%vi-editor", args => (editor ?? throw new InvalidOperationException(
             "This function needs an active Vi invocation.")).Call(args));
-        Signals.Register();
         Register("%bounds", a =>
         {
             start = Convert.ToInt32(a[0]);

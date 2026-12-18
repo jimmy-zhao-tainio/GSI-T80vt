@@ -61,7 +61,6 @@ public sealed class ViShellTests
                 Assert.Equal(scratch, message.Scratch);
                 Assert.False(message.Inspect);
                 Assert.Null(message.Entries);
-                Assert.Null(message.Address);
                 Assert.Equal(path, Assert.Single(message.Paths));
             }
             Assert.Collection(requests,

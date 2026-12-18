@@ -10,16 +10,17 @@ Wrap a zero-argument function in [`vi-interactive`](VI.md#interactive-lisp-comma
 
 ## First session
 
-Run these from the project directory after [publishing](README.md#build-and-test). For the warning comparison, [prepare the sample data](#warning-time) first.
+Run these from the project directory after [publishing](README.md#build-and-test).
 
 ```powershell
 .\out\t80.exe -Lisp
 .\out\t80.exe -Lisp .\out\samples\keys.lisp
 .\out\t80.exe -Run .\out\samples\orbit.lisp
-.\out\t80.exe -Run .\out\samples\warning.lisp
 ```
 
 `-Lisp` opens an editor. The optional file is loaded as text. `-Run` explicitly evaluates a file and displays its result. A dropped or clicked Lisp file and the ordinary PowerShell `view` command only preview text. Ctrl+Shift+L opens the editor from the regular prompt. The terminal starts warming up the Lisp worker when you open the editor. Plain PowerShell sessions pay no Lisp startup cost.
+
+Use `(beside-source "data.txt")` to resolve a path relative to the source file's directory.
 
 In a blank editor paste the following and press F5.
 
@@ -109,33 +110,7 @@ The native vocabulary lives in [instrument.lisp](src/T80.Lisp/instrument.lisp) i
 
 The inspector itself is [written in Lisp](src/T80.Lisp/instrument.lisp). Try `(browse '((alpha 3) (beta 7)))`. Move up and down, right into a value, left back out. The current item is available as `*point*`. Ctrl+I inspects the last result without re-evaluating the source. It can also browse vectors and hash-table entries. A Lisp printer may itself have behavior.
 
-### Reading observations
-
-```lisp
-(let* ((s (study "out/qualification.gsi" "tight@2"))
-       (ids (subjects s))
-       (when-slow (confirmations s "slow")))
-  (list (pin s)
-        (length ids)
-        (aref when-slow (position "q00506" ids :test #'equal))
-        (readings s "q00506" "duration" 57 4)))
-```
-
-Run from the repository root. Expect `tight@2`, 10,000 subjects, step 60 and readings 102, 124, 124, 124. `study` fixes the input revision. `subjects`, `confirmations` and `onsets` return aligned vectors. A missing confirmation is `nil`. `readings` returns a vector starting at the requested step, with `nil` for gaps or missing values. Its default interval is 120 steps from 0. `rule` returns the left signal, comparison, right signal, factor, offset and consecutive count. `beside-source` resolves a file relative to the source directory.
-
-The display holds the revision selected when it opened. To read newly recorded observations, run the query again with a reference that follows the head.
-
-## The applications
-
-### Warning time
-
-[Generate the sample workspace](OPERATOR.md#prepare-the-sample-workspace) from the repository root, then run `.\out\t80.exe -Run .\out\samples\warning.lisp`. The [program](samples/warning.lisp) reads `out\qualification.gsi`. To use another workspace, pass its path to `warning-desk` or use the command-line form below.
-
-The two policies share one subject, one sample and one required response interval. The field orders the 1,429 queues with recorded backlogs by subject. A square means enough warning, a cross means late and a dot means no confirmed warning. Click a case in either field. Left and Right jump between queues where the two warning times differ. Up, Down and the wheel adjust the response interval. Home returns to q00056 at five steps.
-
-The lower plots show duration and the dashed threshold for steps 0 through 119. A solid vertical marker identifies backlog onset, a broken marker the warning, and the movable crosshair the selected measurement. Click a plot or use Page Up and Page Down to move the measurement cursor. Missing observations break the trace. The screen counts recorded outcomes. It cannot establish the effect of acting on a warning.
-
-### Orbital rendezvous
+## Orbital rendezvous
 
 [orbit.lisp](samples/orbit.lisp) integrates a planar two-body transfer between circular orbits of radius 6,900 and 10,100 km. It is an idealized numerical experiment. The left plot is inertial. The circle marks the ship and the cross the station. The right plot rotates with the station, along-track to the right and radial outward at the top. The strip below it spans 90 minutes of relative range.
 
@@ -148,8 +123,6 @@ The same worker can execute a file and deliver a series of events to its returne
 ```powershell
 $machine = '.\out\lisp\t80-lisp.exe'
 & $machine --run .\out\samples\orbit.lisp space left end
-& $machine --run .\out\samples\warning.lisp up up home right 'click,steps,10,10' -- .\out\qualification.gsi
-.\tools\Qualification\VerifyLisp.ps1
 ```
 
 An event is a key name or `click,part,x,y`. Words following `--` populate the Lisp list `*arguments*`. The runner emits the initial state and one state per event in order. Each panel line gives the event, child-index path, kind and text or plot metadata separated by tabs. Paths describe that frame only. A program's own printed output may also appear. Exit 2 indicates a runner or evaluation error. Each invocation gets a fresh image.
@@ -158,6 +131,6 @@ An event is a key name or `click,part,x,y`. Words following `--` populate the Li
 
 The [runtime comparison](LISP-RUNTIMES.md) explains the choice of DotCL. The worker serializes user evaluation and callbacks. The window retains the last complete frame. Scrolling, resizing, ordinary repaint and cursor blinking never run application code. A slow handler can delay the next operation in the image. At most eight result gestures can be outstanding, after which additional input is dropped.
 
-The transcript retains up to 32 tiles. Removing a result releases its worker handle. Definitions, explicit Lisp references and recent result variables can still keep objects alive. The window does not persist the Lisp heap. Keep durable facts in a workspace or other explicit store.
+The transcript retains up to 32 tiles. Removing a result releases its worker handle. Definitions, explicit Lisp references and recent result variables can still keep objects alive. The window does not persist the Lisp heap. Save any data you need before closing the window.
 
 A rendered tree allows 512 nodes and a depth of 20 including dynamic wrappers, with a combined budget of 4,194,304 raster samples and text characters. An individual plot can be at most 4,096 pixels on either axis. Text can clip at small sizes. Printed results are bounded. The worker and window exchange completed results over a private process connection. A retained function is local to that process. There is no remote execution service, background application scheduler or privilege separation in this build.

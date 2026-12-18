@@ -88,16 +88,6 @@ The [orbital transfer program](samples/orbit.lisp) integrates motion between cir
 
 `-Lisp` opens a file as text. `-Run` evaluates it with the current Windows account's permissions. Run trusted source only.
 
-## Warning time analysis
-
-The [warning time program](samples/warning.lisp) compares two rules against the same observations from 10,000 synthetic queues. Select a queue in either field to inspect both thresholds at the same instant.
-
-![Two warning policies evaluated on the same queues. The selected queue crosses the two thresholds at different times.](docs/images/warning.png)
-
-Each field contains the same 1,429 queues with a recorded backlog. For queue `q06076`, the backlog began at step 56. The rule on the left issued its warning at step 58. The rule on the right issued it at step 50.
-
-See the [Common Lisp manual](LISP.md#warning-time) for the sample data and controls.
-
 ## Operator interfaces
 
 The [shell link](LINK.md) attaches to a running session. The operator and the local keyboard share the same shell, working directory and foreground process.

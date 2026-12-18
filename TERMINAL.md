@@ -4,6 +4,8 @@
 
 Open `out\t80.exe` for the plain prompt. Run `.\out\t80.exe -Demo` to open a live three-model gallery in a no-profile session. The demo starts in the executable directory and leaves PowerShell ready for input.
 
+Use `.\out\t80.exe -Open .\samples\Trefoil.stl` to inspect one file at startup. Q or Esc returns to the PowerShell prompt.
+
 With the working directory set to either the repository root or `out`, try these commands in the terminal.
 
 ```powershell

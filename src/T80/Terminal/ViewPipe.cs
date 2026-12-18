@@ -7,7 +7,7 @@ namespace T80.Terminal;
 
 internal sealed record ListingEntry(string Path, string Label, bool Directory);
 internal sealed record ViewRequest(string[] Paths, bool Inspect, ListingEntry[]? Entries = null,
-    string? Address = null, bool Edit = false, bool Scratch = false);
+    bool Edit = false, bool Scratch = false);
 
 // File access is never triggered by escape sequences in untrusted terminal
 // output. Only a client of this session's local, current-user pipe can ask.
@@ -133,10 +133,9 @@ internal sealed class ViewPipe : IDisposable
         var length = new byte[4];
         await source.ReadExactlyAsync(length, token);
         int count = BinaryPrimitives.ReadInt32LittleEndian(length);
-        bool addressed = kind is 80 or 81;
         bool edit = kind is 69 or 78; // E = edit file, N = new buffer in directory
-        if ((!listing && !addressed && !edit && kind > 1) || count < 1 || count > (listing ? 128 : 32) ||
-            ((addressed || edit) && count != 1))
+        if ((!listing && !edit && kind > 1) || count < 1 || count > (listing ? 128 : 32) ||
+            (edit && count != 1))
             throw new InvalidDataException();
         var paths = new string[count];
         var entries = listing ? new ListingEntry[count] : null;
@@ -162,9 +161,7 @@ internal sealed class ViewPipe : IDisposable
                 entries[i] = new(paths[i], await ReadText(), directory);
             }
         }
-        if (addressed && !Path.GetExtension(paths[0]).Equals(".gsi", StringComparison.OrdinalIgnoreCase))
-            throw new InvalidDataException();
-        return new ViewRequest(paths, kind is 1 or 81, entries, addressed ? await ReadText() : null, edit, kind == 'N');
+        return new ViewRequest(paths, kind == 1, entries, edit, kind == 'N');
     }
 
     public void Dispose()

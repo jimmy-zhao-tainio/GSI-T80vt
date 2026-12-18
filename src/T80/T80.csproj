@@ -32,12 +32,10 @@
     <None Update="Terminal/ai.ps1" TargetPath="link/ai.ps1" CopyToOutputDirectory="PreserveNewest"
           CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
     <None Include="../../samples/*.stl" Link="samples/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
-    <None Include="../../samples/*.dml" Link="samples/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
     <None Include="../../samples/*.lisp" Link="samples/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
     <None Include="../../samples/Calibration.md" Link="samples/Calibration.md" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
   </ItemGroup>
   <ItemGroup>
-    <ProjectReference Include="..\T80.Dml\T80.Dml.csproj" />
     <ProjectReference Include="../T80.Lisp/T80.Lisp.csproj" ReferenceOutputAssembly="false" Private="false"
                       GlobalPropertiesToRemove="RuntimeIdentifier;PublishSingleFile;SelfContained" />
     <ProjectReference Include="../T80.Link/T80.Link.csproj" ReferenceOutputAssembly="false" Private="false"

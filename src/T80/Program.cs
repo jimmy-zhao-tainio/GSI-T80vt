@@ -26,8 +26,8 @@ internal static class Program
         if (args is []) return Shell.PowerShell(pipe, false);
         if (Lisp(args) || Vi(args)) return Shell.PowerShell(pipe, noProfile: true);
         if (Demo(args)) return Shell.PowerShell(pipe, noProfile: true, demo: true);
-        if (args.Length is 2 or 3 && args[0].Equals("-Open", StringComparison.OrdinalIgnoreCase))
-            return Shell.PowerShell(pipe, noProfile: true, open: Path.GetFullPath(args[1]), at: args.ElementAtOrDefault(2));
+        if (args.Length == 2 && args[0].Equals("-Open", StringComparison.OrdinalIgnoreCase))
+            return Shell.PowerShell(pipe, noProfile: true, open: Path.GetFullPath(args[1]));
         if (args is [var flag] && string.Equals(flag, "-NoProfile", StringComparison.OrdinalIgnoreCase))
             return Shell.PowerShell(pipe, true);
         if (args is ["--", var application, .. var parameters])

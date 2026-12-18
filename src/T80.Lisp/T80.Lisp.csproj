@@ -9,7 +9,6 @@
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="DotCL.Runtime" Version="0.1.38" />
-    <ProjectReference Include="../T80.Dml/T80.Dml.csproj" />
     <Compile Include="../T80/Lisp/Protocol.cs" Link="Protocol.cs" />
     <Compile Include="../T80/Correlation/Recipe.cs" Link="Recipe.cs" />
     <Compile Include="../T80/Vi/Rope.cs" Link="Rope.cs" />

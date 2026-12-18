@@ -413,19 +413,6 @@ internal sealed class TerminalWindow : Form
                 });
                 return true;
             }
-            if (tile.Operator is { } panel)
-            {
-                switch (key)
-                {
-                    case Keys.B: case Keys.F5: case Keys.D: ReadWorkspace(panel, key); return true;
-                    case Keys.W: panel.Cycle(keys.HasFlag(Keys.Shift) ? -1 : 1); Invalidate(); return true;
-                    case Keys.Left: case Keys.Right: panel.Move(key == Keys.Left ? -1 : 1, 0); Invalidate(); return true;
-                    case Keys.C when keys.HasFlag(Keys.Control):
-                        try { if (panel.Address is string address) Clipboard.SetText(address); }
-                        catch (ExternalException) { }
-                        return true;
-                }
-            }
             switch (key)
             {
                 case Keys.Enter: flow.Select(tile, !flow.Inspecting); break;
@@ -488,12 +475,6 @@ internal sealed class TerminalWindow : Form
             return true;
         }
         return base.ProcessCmdKey(ref msg, keys);
-    }
-
-    private async void ReadWorkspace(Study.OperatorView panel, Keys key)
-    {
-        await panel.Read(key);
-        if (!IsDisposed) Invalidate();
     }
 
     protected override void OnKeyPress(KeyPressEventArgs e)
@@ -574,7 +555,6 @@ internal sealed class TerminalWindow : Form
                 int dx = horizontal ? amount : 0, dy = horizontal ? 0 : amount;
                 if (tile.IsText) tile.ScrollText(placement.Body, dx, dy, canvas.Font.CellHeight);
                 else if (tile.Result is { Active: false } value) value.Scroll(dx, dy);
-                else if (tile.Operator is { } panel) panel.Move(dx, dy);
                 else if (tile.Result is { } result && !horizontal)
                 {
                     for (int n = 0; n < Math.Abs(dy); n++)
@@ -631,8 +611,6 @@ internal sealed class TerminalWindow : Form
             flow.Press(placement.Tile, e.Button, e.Clicks);
             if (placement.Tile.Result is { } r && e.Button == MouseButtons.Left && e.Clicks == 1)
                 _ = lisp!.Event(r, "CLICK", e.Location);
-            if (e.Button == MouseButtons.Left && e.Clicks == 1)
-                placement.Tile.Operator?.Pick(placement.Body, e.Location, canvas.Font.Scale);
             dragging = placement.Tile;
             clickOrigin = lastPointer = e.Location;
             rightButton = e.Button == MouseButtons.Right;

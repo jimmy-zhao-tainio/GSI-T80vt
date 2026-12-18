@@ -74,7 +74,7 @@ internal sealed partial class Transcript(TerminalScreen screen) : IDisposable
     internal Gallery Insert(ViewRequest request)
     {
         long before = screen.TopLine + screen.CursorY;
-        return Insert(new Gallery(before, request.Paths, request.Address), request.Inspect);
+        return Insert(new Gallery(before, request.Paths), request.Inspect);
     }
 
     internal Tile InsertResult(Lisp.Result result) =>
