@@ -1,0 +1,257 @@
+using System.Runtime.InteropServices;
+using T80.Lisp;
+
+namespace T80.Vi;
+
+// A desk shares the window's Lisp image. Normal commands need neither a
+// worker nor a round trip. Only an explicit evaluation or a bound closure
+// leaves the UI thread.
+internal sealed partial class ViDesk : IDisposable
+{
+    private readonly LispSession image;
+    private readonly ViMap map = new();
+    private readonly Action redraw;
+    private readonly List<Document> buffers = [];
+    private readonly Dictionary<Document, string> folders = [];
+    private readonly Dictionary<Document, int> positions = [];
+    private long epoch;
+    private bool disposed;
+    private bool shifted, ignoreCase, insert, lineVisual, preferredVisual;
+    private bool statusLine = true;
+    private int anchor = -1, preferred = -1;
+    private string? prompt;
+    private int highlight = -1, highlightEnd = -1;
+
+    internal ViDesk(LispSession image, Action redraw)
+    {
+        this.image = image;
+        this.redraw = redraw;
+        Panes = new ViPanes(Add(new Document(), Environment.CurrentDirectory));
+        image.Replied += map.Apply;
+        image.Resetting += ResetImage;
+    }
+
+    internal ViPanes Panes { get; private set; }
+    internal Action? ReturnToShell { get; set; }
+    internal bool Visible { get; private set; }
+    internal bool Dirty => buffers.Any(b => b.Dirty);
+    internal bool Inserting => insert;
+    internal string? Message { get; private set; }
+    internal Task Pending { get; private set; } = Task.CompletedTask;
+    private ViPane Pane => Panes.Current;
+    private Document Doc => Pane.Document;
+    private string Folder => Path.GetDirectoryName(Doc.Path) ?? folders[Doc];
+    private Rope Text => Doc.Text;
+    private int At { get => Pane.Caret; set => Pane.Caret = value; }
+    private int Line => Text.LineAt(At);
+    private int Start => Text.Start(Line);
+    private int End => Text.End(Line);
+    private int Last => Text.Lines - (Text.Length > 0 && Text[Text.Length - 1] == '\n' ? 2 : 1);
+    private bool Visual => anchor >= 0;
+
+    private void ResetImage()
+    {
+        aiRequest?.Cancel();
+        map.Reset();
+        foreach (var buffer in buffers) buffer.Status = null;
+        epoch++;
+        if (Visible) Message = "Lisp image ended";
+    }
+
+    internal void Open(string? path = null, string? directory = null)
+    {
+        epoch++;
+        Correlating = false;
+        Visible = true;
+        Normal();
+        Message = null;
+        try
+        {
+            string root = directory ?? Environment.CurrentDirectory;
+            Document doc = path == null ? Add(new Document(), root) : Get(Path.GetFullPath(path, root));
+            var previous = Doc;
+            Show(doc);
+            if (previous != doc && previous.Path == null && !previous.Dirty && previous.Text.Length == 0 &&
+                Panes.All.All(p => p.Document != previous)) Forget(previous);
+        }
+        catch (Exception ex) when (FileError(ex)) { Message = ex.Message; }
+        redraw();
+    }
+
+    internal void Toggle()
+    {
+        epoch++;
+        Visible = !Visible;
+        redraw();
+    }
+
+    internal void WarnUnsaved()
+    {
+        epoch++;
+        Correlating = false;
+        Visible = true;
+        Message = "Unsaved changes";
+        redraw();
+    }
+
+    internal void Draw(VgaSurface font, Rectangle area, bool cursor)
+    {
+        if (Matrix is { } view) { view.Draw(font, area, Message); return; }
+        var (lo, hi) = Visual ? Selection() : (highlight, highlightEnd);
+        string mode = insert ? "INSERT" : Visual ? (lineVisual ? "V-LINE" : "VISUAL") : "NORMAL";
+        ViStatus? status = statusLine ? new ViStatus(mode, recorder, !Pending.IsCompleted, AiStatus, ScanStatus) : null;
+        Panes.Draw(font, area, cursor, insert, prompt, Message, lo, hi, status, promptCaret);
+        explorer?.Draw(font, area);
+    }
+
+    internal void Pick(Point point, bool twice = false)
+    {
+        if (Matrix is { } view)
+        {
+            if (!view.Camera.Bounds.Contains(point)) return;
+            view.Press(point);
+            if (twice) Input("<CR>");
+            else { epoch++; Message = null; redraw(); }
+            return;
+        }
+        if (explorer != null && explorer.Pick(point, out bool selected))
+        {
+            if (twice && selected) Input("<CR>");
+            else redraw();
+            return;
+        }
+        if (Panes.Hit(point) == null)
+        {
+            if (Panes.StatusAt(point) is not { } tab || tab == Pane || prompt != null || Message != null) return;
+        }
+        epoch++;
+        Normal();
+        Message = null;
+        Panes.Pick(point);
+        if (Pane.Markdown)
+        {
+            if (twice && Pane.Bounds.Contains(point)) Pane.ShowSource(reveal: true);
+            else Message = Pane.LinkAt(point);
+        }
+        Clamp();
+        redraw();
+    }
+
+    internal void Type(char ch)
+    {
+        if (!char.IsControl(ch)) Input(ch.ToString());
+    }
+
+    internal void Paste(string text)
+    {
+        if (text.Length != 0) Input("\0" + text.Replace("\r\n", "\n").Replace('\r', '\n'));
+    }
+
+    internal bool Key(Keys keys)
+    {
+        if (keys == (Keys.Alt | Keys.Z))
+        {
+            if (Pane.Markdown || Correlating) return true;
+            epoch++;
+            preferred = -1;
+            Pane.SoftWrap = !Pane.SoftWrap;
+            redraw();
+            return true;
+        }
+        if (keys is (Keys.Control | Keys.Shift | Keys.V) or (Keys.Shift | Keys.Insert) or (Keys.Control | Keys.V))
+        {
+            try { if (Clipboard.ContainsText()) Paste(Clipboard.GetText()); }
+            catch (ExternalException ex) { Message = ex.Message; redraw(); }
+            return true;
+        }
+        var code = keys & Keys.KeyCode;
+        if ((keys & Keys.Alt) != 0) return false; // including AltGr
+        string? token = keys switch
+        {
+            Keys.Shift | Keys.Tab when Exploring => "<S-Tab>",
+            Keys.Control | Keys.OemOpenBrackets or Keys.Control | Keys.C => "<Esc>",
+            Keys.Control | Keys.Enter => "<C-Enter>",
+            _ => code switch
+            {
+                Keys.Escape => "<Esc>", Keys.Enter => "<CR>", Keys.Back => "<BS>",
+                Keys.Tab => "<Tab>", Keys.Delete => "<Del>",
+                Keys.Left => "<Left>", Keys.Right => "<Right>", Keys.Up => "<Up>", Keys.Down => "<Down>",
+                Keys.Home => "<Home>", Keys.End => "<End>", Keys.PageUp => "<PageUp>", Keys.PageDown => "<PageDown>",
+                >= Keys.F1 and <= Keys.F12 => "<" + code + ">",
+                >= Keys.A and <= Keys.Z when (keys & Keys.Control) != 0 => $"<C-{(char)('a' + (code - Keys.A))}>",
+                _ => null
+            }
+        };
+        if (token == null) return false;
+        Input(token);
+        return true;
+    }
+
+    private void Input(string token)
+    {
+        epoch++;
+        Message = null;
+        try { DispatchKey(token); }
+        catch (Exception ex) when (FileError(ex) || ex is ExternalException)
+        {
+            Normal();
+            Message = ex.Message;
+        }
+        redraw();
+    }
+
+    private void DispatchKey(string token)
+    {
+        if (Correlating) { MatrixKey(token); return; }
+        highlight = highlightEnd = -1;
+        playbackBudget = 100_000;
+        bool inPrompt = prompt != null;
+        bool reading = Pane.Markdown;
+        Feed(token);
+        // Reading a command or changing a display option must leave a
+        // manually scrolled view alone. Motions and searches set Caret.
+        if (Visible && !inPrompt && prompt == null && !reading && !Pane.Markdown) Pane.Reveal();
+    }
+
+    private static bool FileError(Exception ex) =>
+        ex is IOException or InvalidDataException or ArgumentException or UnauthorizedAccessException or NotSupportedException;
+
+    private void Normal()
+    {
+        highlight = highlightEnd = -1;
+        if (insert && At > Start) At = Back(At);
+        insert = false;
+        prompt = null;
+        explorer = null;
+        browsing = null;
+        anchor = preferred = -1;
+        Clamp();
+        EndCommand();
+    }
+
+    private void Clamp()
+    {
+        if (insert) return;
+        int line = Math.Min(Last, Line);
+        int next = Math.Min(At, Math.Max(Text.Start(line), Back(Text.End(line))));
+        if (next > 0 && next < Text.Length && char.IsSurrogatePair(Text[next - 1], Text[next])) next--;
+        if (next != At) At = next;
+    }
+
+    private (int Start, int End) Selection()
+    {
+        int lo = Math.Min(anchor, At), hi = Math.Max(anchor, At);
+        if (!lineVisual) return (lo, Forward(hi));
+        return Lines(Text.LineAt(lo), Text.LineAt(hi));
+    }
+
+    public void Dispose()
+    {
+        disposed = true;
+        StopScan();
+        ResetAi();
+        image.Replied -= map.Apply;
+        image.Resetting -= ResetImage;
+        Panes.Dispose();
+    }
+}

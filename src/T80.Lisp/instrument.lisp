@@ -1,0 +1,219 @@
+(in-package :cl-user)
+
+(defvar *source-directory* "")
+(defvar *arguments* nil)
+(defvar *editor-keys* (make-hash-table :test 'equal))
+
+(defun beside-source (file)
+  (concatenate 'string *source-directory* file))
+
+(defun bind-editor (key transform)
+  (let ((name (string-upcase (string key))))
+    (unless (member name '("F1" "F2" "F3" "F4" "F7" "F8" "F9")
+                    :test #'equal)
+      (error "No programmable key ~A" name))
+    (if transform
+        (setf (gethash name *editor-keys*) transform)
+        (remhash name *editor-keys*))
+    (%editor-key name (not (null transform)))
+    key))
+
+(defun %transform (name source)
+  (let ((result (funcall (gethash name *editor-keys*) source)))
+    (check-type result string)
+    result))
+
+(defun vi-bind (keys &optional (action nil supplied-p))
+  "Look up KEYS or bind them to a native action or text transform. NIL unbinds."
+  (if supplied-p (%vi-bind keys action) (%vi-bind keys)))
+
+(defun vi-command (name &optional (action nil supplied-p))
+  "Look up or bind an Ex command by name, without the colon. NIL unbinds."
+  (if supplied-p (%vi-command name action) (%vi-command name)))
+
+;; Functions registered with vi-interactive run against a private working
+;; buffer. All positions are zero-based, with an exclusive upper bound.
+(defun vi-interactive (function) (%vi-interactive function))
+(defun vi-buffer-string () (%vi-editor "buffer"))
+(defun vi-buffer-id () (%vi-editor "id"))
+(defun vi-file-name () (%vi-editor "file"))
+(defun vi-modified-p () (%vi-editor "modified"))
+(defun vi-point () (%vi-editor "point"))
+(defun vi-point-max () (%vi-editor "length"))
+(defun vi-line-number () (%vi-editor "line"))
+(defun vi-line-beginning () (%vi-editor "bol"))
+(defun vi-line-end () (%vi-editor "eol"))
+(defun vi-count () (%vi-editor "count"))
+(defun vi-argument () (%vi-editor "argument"))
+(defun vi-region-active-p () (%vi-editor "region"))
+(defun vi-region-beginning () (%vi-editor "begin"))
+(defun vi-region-end () (%vi-editor "end"))
+(defun vi-substring (start end) (%vi-editor "slice" start end))
+(defun vi-region-string () (vi-substring (vi-region-beginning) (vi-region-end)))
+(defun vi-goto (position) (%vi-editor "goto" position))
+(defun vi-select (start end) (%vi-editor "select" start end))
+(defun vi-replace (start end text) (%vi-editor "replace" start end text))
+(defun vi-insert (&rest strings)
+  (vi-replace (vi-point) (vi-point) (apply #'concatenate 'string strings)))
+(defun vi-delete (start end) (vi-replace start end ""))
+(defun vi-message (control &rest args) (%vi-editor "message" (apply #'format nil control args)))
+(defun vi-status (text) (%vi-editor "status" (or text "")))
+
+(defun source-tree (path)
+  "An on-disk tree or single text file relative to the active Vi buffer."
+  (check-type path string)
+  path)
+
+(defun correlate (source &key (against source)
+                             (normalize '(whitespace comments local-identifiers))
+                             (compare 'expression-structure)
+                             (support 3) background (gain 0))
+  "Launch a Vi correlation. COMPARE accepts a preset, four weights or a function."
+  (dolist (item normalize)
+    (unless (member item '(whitespace comments local-identifiers literals))
+      (error "Unknown normalization ~A" item)))
+  (let ((weights (case compare
+                   (expression-structure '(3 4 5 0))
+                   (tokens '(1 0 0 0))
+                   (shape '(0 1 0 0))
+                   (context '(0 0 1 0))
+                   (names '(0 0 0 1))
+                   (otherwise (if (functionp compare) (list compare) compare)))))
+    (unless (and (listp weights) (member (length weights) '(1 4)))
+      (error "Unknown comparison ~A" compare))
+    (apply #'%vi-editor "correlate" source against support (not (null background)) gain
+           (append (mapcar (lambda (item) (not (null (member item normalize))))
+                           '(whitespace comments local-identifiers literals))
+                   weights))))
+(defun vi-wrap (&optional (on nil supplied-p))
+  (if supplied-p (%vi-editor "wrap" on) (%vi-editor "wrap")))
+
+(defun vi-run-command (name)
+  "Invoke a loaded interactive Lisp command in the current editor transaction."
+  (vi-buffer-id) ; Require an editor even if the command never reads its buffer.
+  (let* ((binding (vi-command name))
+         (callback (%vi-interactive-function binding)))
+    (unless binding (error "Unknown Vi command ~A" name))
+    (unless callback (error "Vi command ~A is not an interactive Lisp command" name))
+    (funcall callback)))
+
+(defun %show (value)
+  (let ((*print-length* 120) (*print-level* 12) (*print-circle* t)
+        (*print-pretty* t) (*print-right-margin* 78))
+    (prin1-to-string value)))
+
+;; Read and evaluate in sequence. A form may change the package or the
+;; reader used for the very next form. The editor never runs the reader.
+(defun %run-source (source directory)
+  (setf *source-directory* directory)
+  (let ((end (gensym)) (result nil))
+    (with-input-from-string (input source)
+      (loop
+        (let ((start (file-position input)))
+          (%bounds start start)
+          (let ((form (read input nil end)))
+            (when (eq form end) (return result))
+            (%bounds start (file-position input))
+            (setf result (multiple-value-list (eval form)))
+            (setf *** **  ** *  * (first result)
+                  /// //  // /  / result)))))))
+
+(defun text (&rest lines)
+  (apply #'%text "text" (mapcar #'princ-to-string lines)))
+
+(defun dim (&rest lines)
+  (apply #'%text "dim" (mapcar #'princ-to-string lines)))
+
+(defun row (&rest parts) (apply #'%box "row" parts))
+(defun stack (&rest parts) (apply #'%box "stack" parts))
+
+(defun plot (width height &optional (name ""))
+  (%plot width height name))
+
+(defun line (plot x0 y0 x1 y1 &optional (ink 255))
+  (%line plot (round x0) (round y0) (round x1) (round y1) ink))
+
+(defun dot (plot x y &optional (ink 255))
+  (%dot plot (round x) (round y) ink))
+
+(defun live (paint &optional receive)
+  (%live paint (when receive
+                 (lambda (key x y part)
+                   (funcall receive (intern key :keyword) x y part)))))
+
+(defun snapshot (instrument) (%snapshot instrument))
+
+(defun operate (instrument key &optional (x 0) (y 0) (part ""))
+  (%operate instrument (string-upcase (string key)) x y part)
+  instrument)
+
+(defun inspect-panel (instrument)
+  (%describe-panel instrument))
+
+(defstruct (cursor (:constructor cursor (value))) value)
+
+(defun study (path &optional (reference "main"))
+  (%study path reference))
+
+(defun pin (study) (%pin study))
+(defun subjects (study) (%subjects study))
+(defun confirmations (study watch) (%steps study watch nil))
+(defun onsets (study watch) (%steps study watch t))
+(defun rule (study watch) (%rule study watch))
+(defun readings (study subject signal &optional (start 0) (count 120))
+  (%readings study subject signal start count))
+
+;; The inspector is an ordinary instrument. It retains objects, not their
+;; printed representation. A point can be used as input to the next form.
+(defvar *point* nil)
+
+(defun %items (x)
+  (cond ((and (vectorp x) (not (stringp x))) x)
+        ((hash-table-p x)
+         (coerce (loop for k being the hash-keys in x using (hash-value v)
+                       collect (vector k v))
+                 'vector))
+        ((consp x)
+         (if (ignore-errors (list-length x))
+             (coerce x 'vector)
+             (vector (car x) (cdr x))))
+        (t (vector x))))
+
+(defun %brief (x)
+  (let ((*print-length* 6) (*print-level* 3) (*print-circle* t)
+        (*print-pretty* nil))
+    (substitute #\Space #\Newline (prin1-to-string x))))
+
+(defun browse (value)
+  (let ((items (%items value)) (at 0) parents)
+    (labels ((pick (n) (setf at (max 0 (min n (1- (length items))))))
+             (point () (when (plusp (length items)) (aref items at)))
+             (draw ()
+               (setf *point* (point))
+               (apply #'stack
+                      (dim (format nil "~s    ~d entries    ~{[~d]~}"
+                                   (type-of value) (length items)
+                                   (reverse (mapcar #'third parents))))
+                      (loop for i from (max 0 (- at 7)) below (min (+ at 9) (length items))
+                            for line = (format nil "~a ~6d   ~a" (if (= i at) ">" " ")
+                                               i (%brief (aref items i)))
+                            collect (if (= i at) (text line) (dim line)))))
+             (move (key x y part)
+               (declare (ignore x y part))
+               (case key
+                 ((:up :wheel-up) (pick (1- at)))
+                 ((:down :wheel-down) (pick (1+ at)))
+                 (:pageup (pick (- at 15)))
+                 (:pagedown (pick (+ at 15)))
+                 (:home (pick 0))
+                 (:end (pick (length items)))
+                 (:right (when (and (plusp (length items)) (not (eq value (point))))
+                           (push (list value items at) parents)
+                           (setf value (point) items (%items value) at 0)))
+                 (:left (when parents
+                          (destructuring-bind (previous entries index) (pop parents)
+                            (setf value previous items entries at index)))))))
+      (live #'draw #'move))))
+
+(defun %inspect-last ()
+  (browse (if (%viewp *) (inspect-panel *) *)))

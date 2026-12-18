@@ -1,0 +1,13 @@
+bin/
+obj/
+out/
+TestResults/
+.vs/
+*.user
+*.suo
+*.binlog
+*.trx
+*.gsi
+*.gsi-wal
+*.gsi-shm
+*.gsi-journal

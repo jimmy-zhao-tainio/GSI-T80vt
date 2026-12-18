@@ -1,0 +1,131 @@
+using System.Drawing.Imaging;
+using T80.Layout;
+using Xunit;
+
+namespace T80.Tests;
+
+public sealed class BlockLayoutTests : IDisposable
+{
+    private readonly DirectoryInfo folder = Directory.CreateTempSubdirectory("t80-layout-");
+
+    private string Picture(int w, int h)
+    {
+        var path = Path.Combine(folder.FullName, $"{w}x{h}.png");
+        using var bitmap = new Bitmap(w, h);
+        using var g = Graphics.FromImage(bitmap);
+        g.Clear(Color.White);
+        bitmap.Save(path, ImageFormat.Png);
+        return path;
+    }
+
+    [Fact]
+    public async Task TallImageFillsAvailableRowsBetweenCommandAndPrompt()
+    {
+        using var c = new TerminalCanvas(new(976, 624), 1);
+        c.Screen.Feed("PS> view photo.png\r\n");
+        var gallery = c.Transcript.Insert(new([Picture(300, 900)], false));
+        c.Screen.Feed("PS> ");
+        c.Reflow();
+        await gallery.Tiles[0].Load();
+        foreach (var (w, h, unit) in new[] { (976, 624, 1), (752, 432, 1), (1060, 900, 2) })
+        {
+            c.Resize(new(w, h), unit);
+            c.Reflow();
+            int row = 16 * unit;
+            var body = Assert.Single(c.Transcript.Placements).Body;
+            Assert.Equal(c.Area.Top + row, body.Top);
+            Assert.Equal(c.Area.Height - 2 * row, body.Height);
+            Assert.Equal(body.Bottom, c.Transcript.Lines.Single(l => l.Index == 1).Y);
+            Assert.Equal(c.Area.Bottom - row, body.Bottom);
+        }
+    }
+
+    [Fact]
+    public async Task NaturalImageHeightIsMeasuredAfterDecodeAndRoundsOnlyTheFollowingLine()
+    {
+        using var gallery = new Gallery(0, [Picture(127, 53)]);
+        gallery.Arrange(960, 608, 1);
+        await gallery.Tiles[0].Load();
+        gallery.Arrange(960, 608, 1);
+        Assert.Equal(53, Assert.Single(gallery.Children).Body.Height);
+        Assert.Equal(64, gallery.Height);
+    }
+
+    [Fact]
+    public async Task TextUsesItsOwnLinesAndModelsUseRemainingViewport()
+    {
+        string file = Path.Combine(folder.FullName, "three.txt");
+        File.WriteAllText(file, "A\nB\nC");
+        using var text = new Gallery(0, [file]);
+        await text.Tiles[0].Load();
+        text.Arrange(648, 480, 1);
+        Assert.Equal(48, Assert.Single(text.Children).Body.Height);
+        using var model = new Gallery(0, [Path.Combine(AppContext.BaseDirectory, "samples", "Trefoil.stl")]);
+        await model.Tiles[0].Load();
+        model.Arrange(648, 480, 1);
+        Assert.Equal(448, Assert.Single(model.Children).Body.Height);
+        model.Arrange(648, 256, 1);
+        Assert.Equal(224, Assert.Single(model.Children).Body.Height);
+    }
+
+    [Fact]
+    public async Task WrappedBlocksShareRowsAndShortItemsReleaseSpace()
+    {
+        string tall = Picture(300, 900), small = Picture(127, 53);
+        using var gallery = new Gallery(0, [tall, tall, small]);
+        await Task.WhenAll(gallery.Tiles.Select(t => t.Load()));
+        gallery.Arrange(720, 608, 1);
+        Assert.Equal(576, gallery.Height);
+        Assert.Equal(480, gallery.Children[0].Body.Height);
+        Assert.Equal(480, gallery.Children[1].Body.Height);
+        Assert.Equal(496, gallery.Children[2].Body.Top);
+        Assert.Equal(53, gallery.Children[2].Body.Height);
+        gallery.Arrange(960, 608, 1);
+        Assert.Equal(560, gallery.Children[0].Body.Height);
+        Assert.Equal(0, gallery.Children[2].Body.Top);
+        Assert.Equal(53, gallery.Children[2].Body.Height);
+        gallery.Arrange(608, 608, 1);
+        Assert.Equal(272, gallery.Children[0].Body.Height);
+        Assert.Equal(288, gallery.Children[1].Body.Top);
+        Assert.Equal(576, gallery.Children[2].Body.Top);
+        Assert.Equal(656, gallery.Height);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ImageDoubleClickChangesPixelsInPlaceWithoutChangingLayout(bool inspect)
+    {
+        using var c = new TerminalCanvas(new(656, 416), 1);
+        var flow = c.Transcript;
+        var gallery = flow.Insert(new([Picture(400, 800)], inspect));
+        var tile = gallery.Tiles[0];
+        await tile.Load();
+        c.Reflow();
+        var body = Assert.Single(flow.Placements).Body;
+        using var frame = new Bitmap(656, 416);
+        using var g = Graphics.FromImage(frame);
+        int VisibleWidth()
+        {
+            c.Reflow();
+            c.Paint(g, false);
+            Assert.Equal(inspect, flow.Inspecting);
+            Assert.Equal(body, Assert.Single(flow.Placements).Body);
+            return Enumerable.Range(body.Left, body.Width)
+                .Count(x => frame.GetPixel(x, body.Top + body.Height / 2).R == 255);
+        }
+        flow.Press(tile, MouseButtons.Left, 1);
+        Assert.Equal(body.Height / 2, VisibleWidth());
+        flow.Press(tile, MouseButtons.Left, 2);
+        Assert.Equal(400, VisibleWidth());
+        flow.Press(tile, MouseButtons.Left, 1);
+        flow.Press(tile, MouseButtons.Left, 2);
+        Assert.Equal(body.Height / 2, VisibleWidth());
+        tile.RightClick();
+        Assert.Equal(400, VisibleWidth());
+        tile.RightClick();
+        Assert.Equal(body.Height / 2, VisibleWidth());
+    }
+
+    public void Dispose() => folder.Delete(true);
+}

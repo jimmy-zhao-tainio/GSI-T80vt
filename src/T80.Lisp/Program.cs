@@ -1,0 +1,214 @@
+using System.Collections.Concurrent;
+using System.Text;
+using System.Text.Json;
+using DotCL;
+using static DotCL.DotclHost;
+
+namespace T80.Lisp;
+
+// A single evaluation thread owns the entire image. Only the interrupt
+// request crosses threads. stdin/stdout are private to the parent process.
+internal static class Program
+{
+    private static readonly object gate = new();
+    private static bool evaluating;
+    private static int received, cancelled;
+    public static int Main(string[] args)
+    {
+        Console.InputEncoding = Console.OutputEncoding = new UTF8Encoding(false);
+        if (args is ["--run", var path, .. var events]) return Batch.Run(path, events);
+        if (args is not ["--worker"])
+        {
+            Console.Error.WriteLine("t80-lisp --run FILE [EVENT ...] [-- ARG ...]");
+            return 2;
+        }
+        var input = Console.In;
+        var wire = Console.Out;
+        var writer = new Output();
+        Console.SetIn(TextReader.Null);
+        Console.SetOut(writer);
+        Console.SetError(writer);
+        using var queue = new BlockingCollection<(int, Request)>();
+        var reader = new Thread(() =>
+        {
+            try
+            {
+                while (input.ReadLine() is { } line)
+                {
+                    var request = JsonSerializer.Deserialize<Request>(line);
+                    if (request == null) break;
+                    lock (gate)
+                    {
+                        if (request.Op == "interrupt")
+                        {
+                            cancelled = received;
+                            if (evaluating) ConditionSystem.RequestInterrupt();
+                        }
+                        else queue.Add((++received, request));
+                    }
+                }
+            }
+            catch (Exception ex) when (ex is IOException or JsonException) { }
+            finally { queue.CompleteAdding(); }
+        }) { IsBackground = true };
+        reader.Start();
+        try
+        {
+            var host = new Image(writer);
+            foreach (var (sequence, request) in queue.GetConsumingEnumerable())
+            {
+                lock (gate) evaluating = sequence > cancelled;
+                Reply reply;
+                try { reply = evaluating ? host.Run(request) : new Reply(Error: "Interrupted before evaluation."); }
+                finally
+                {
+                    lock (gate)
+                    {
+                        evaluating = false;
+                        ConditionSystem.DiscardInterrupt();
+                    }
+                }
+                wire.WriteLine(JsonSerializer.Serialize(reply));
+            }
+        }
+        catch (Exception ex)
+        {
+            wire.WriteLine(JsonSerializer.Serialize(new Reply(Error: ex.Message)));
+            return 2;
+        }
+        return 0;
+    }
+}
+
+internal sealed class Output : TextWriter
+{
+    private readonly StringBuilder text = new();
+    public override Encoding Encoding => Encoding.UTF8;
+    public override void Write(char value)
+    {
+        lock (text) { if (text.Length < 65536) text.Append(value); }
+    }
+    public string Take()
+    {
+        lock (text)
+        {
+            string s = text.ToString();
+            text.Clear();
+            return s;
+        }
+    }
+}
+
+internal sealed class Image
+{
+    private readonly Output output;
+    private readonly Dictionary<int, object> views = [];
+    private readonly HashSet<string> bindings = [];
+    private readonly ViBindings vi = new();
+    private ViInvocation? editor;
+    private int next, start, end;
+
+    public Image(Output writer, string[]? arguments = null)
+    {
+        output = writer;
+        Initialize();
+        LoadCore(Path.Combine(AppContext.BaseDirectory, "dotcl.core"));
+        SetThrowingDebuggerHook();
+        SetStandardOutput(output);
+        SetErrorOutput(output);
+        Instruments.Register();
+        Register("%vi-editor", args => (editor ?? throw new InvalidOperationException(
+            "This function needs an active Vi invocation.")).Call(args));
+        Signals.Register();
+        Register("%bounds", a =>
+        {
+            start = Convert.ToInt32(a[0]);
+            end = Convert.ToInt32(a[1]);
+            return null;
+        });
+        Register("%editor-key", a =>
+        {
+            if (a[1] == null) bindings.Remove((string)a[0]!);
+            else bindings.Add((string)a[0]!);
+            return null;
+        });
+        static string Resource(string name)
+        {
+            using var stream = typeof(Image).Assembly.GetManifestResourceStream(name)!;
+            using var reader = new StreamReader(stream);
+            return reader.ReadToEnd();
+        }
+        EvalString(Resource("instrument.lisp"));
+        vi.Install(Resource("vi.lisp"));
+        if (arguments is { Length: > 0 }) SetSpecial("*arguments*", ToLispList(arguments));
+    }
+
+    public Reply Run(Request r)
+    {
+        start = end = 0;
+        output.Take();
+        Reply answer;
+        try
+        {
+            if (r.Editor != null) editor = new ViInvocation(r.Editor, r.Source);
+            answer = r.Op switch
+            {
+                "eval" => Evaluate(r),
+                "inspect" => Retain(ToClr(Call("cl-user::%inspect-last"))!),
+                "event" => Event(r),
+                "drop" => new Reply(views.Remove(r.Handle) ? "released" : "absent"),
+                "edit" => new Reply(Replacement: ToClr<string>(Call("cl-user::%transform", r.Key, r.Source))),
+                "vi" => new Reply(Replacement: vi.Transform(r.Key, r.Source)),
+                "vi-interactive" when editor != null => Invoke(r),
+                _ => throw new ArgumentException("Unknown Lisp operation.")
+            };
+            if (editor != null) answer = answer with { Editor = editor.Finish() };
+        }
+        catch (Exception e)
+        {
+            string reason = e.Message.ReplaceLineEndings(" ").Trim();
+            answer = new Reply(Value: output.Take(), Error: reason[..Math.Min(1024, reason.Length)],
+                Offset: start, End: end);
+        }
+        finally { editor = null; }
+        return answer with { Bindings = [.. bindings], Vi = vi.TakeChanges() };
+    }
+
+    private Reply Invoke(Request request)
+    {
+        SetSpecial("*source-directory*", request.Directory);
+        var result = vi.Invoke(request.Key);
+        return Instruments.IsView(result) ? Retain(result!) : new Reply(output.Take());
+    }
+
+    private Reply Event(Request r)
+    {
+        if (!views.TryGetValue(r.Handle, out var view)) throw new ArgumentException("Instrument released.");
+        if (r.Key.Length != 0) Instruments.Operate(view, r.Key, r.X, r.Y, r.Part);
+        return new Reply(output.Take(), Instruments.Render(view), r.Handle);
+    }
+
+    private Reply Retain(object value)
+    {
+        var panel = Instruments.Render(value);
+        int id = ++next;
+        views.Add(id, value);
+        return new Reply(output.Take(), panel, id);
+    }
+
+    private Reply Evaluate(Request r)
+    {
+        var result = Call("cl-user::%run-source", r.Source, r.Directory);
+        var values = ToClrArray<object>(result);
+        if (values.Length > 0 && Instruments.IsView(values[0])) return Retain(values[0]);
+        var shown = new StringBuilder(output.Take());
+        foreach (object? item in values.Take(64))
+        {
+            if (shown.Length > 0 && shown[^1] != '\n') shown.AppendLine();
+            shown.Append(ToClr<string>(Call("cl-user::%show", item)));
+        }
+        if (shown.Length > 65536) shown.Length = 65536;
+        if (shown.Length == 65536 || values.Length > 64) shown.Append("\n...");
+        return new Reply(shown.ToString());
+    }
+}

@@ -1,0 +1,68 @@
+# Terminal operation
+
+## First run
+
+Open `out\t80.exe` for the plain prompt. Run `.\out\t80.exe -Demo` to open a live three-model gallery in a no-profile session. The demo starts in the executable directory and leaves PowerShell ready for input.
+
+With the working directory set to either the repository root or `out`, try these commands in the terminal.
+
+```powershell
+Get-ChildItem .\samples\*.stl | view
+inspect .\samples\Trefoil.stl
+```
+
+The first command packs three independent models into a wrapping horizontal box. Click a model, drag to turn it, then press Q or Esc. Narrow the window and the models wrap with their cameras intact. The second command opens the knot across the terminal. Q or Esc brings you back to the transcript.
+
+`view` also accepts individual paths, wildcards, lists and file objects. Drop a file on the window to open it without entering a command. `inspect` starts with the first file filling the window. Try passing the same file twice and rotating just one copy.
+
+### Directory listings
+
+Type `dir`, `ls`, `gci` or `Get-ChildItem` at the interactive PowerShell prompt. Each filesystem entry gets one line. A trailing `\` marks a directory. Click a directory with the command line empty to change location. Click a file to preview it inline. Drag across a name to select text. Long names may be shortened on screen. Clicks use the full path supplied by PowerShell.
+
+The session uses PSReadLine to recognize simple, standalone listing commands and reserves Ctrl+Shift+F12 for directory navigation. PSReadLine recalls what you typed. PowerShell's `Get-History` includes the added `Out-T80Listing` pipeline stage. Scripts, redirected commands and pipelines such as `dir | Sort-Object Length` keep their usual behavior. Plain text, including `dir -Name`, has no click targets.
+
+### Controls
+
+| Gesture | Result |
+| --- | --- |
+| Click a result | Give it focus and dim the surrounding transcript |
+| Q or Esc while focused | Return to the shell and scroll its caret into view. At the prompt Q types normally. |
+| Ctrl+Shift+F8 | Turn local operator access off or on. Turning it off disconnects the operator. |
+| Enter while focused | Switch between the inline and full-window layout |
+| Tab or Shift+Tab while inspecting | Cycle through files in this gallery |
+| Wheel over a focused result | Zoom a model or image, or scroll a text file |
+| M over a focused Markdown result | Switch between the formatted page and the source |
+| Sideways swipe or Shift+wheel | Pan across long lines in the editors, focused text previews and printed Lisp results |
+| Alt+Z | Toggle word wrap in the current text view. Vi also accepts `:set wrap` and `:set nowrap`. |
+| Double-click an image | Center at 1:1 in the current pane. Double-click again to fit. |
+| Left drag | Orbit a model, pan an image, or select shell text |
+| Right drag on a model | Pan |
+| Right click an image | Toggle fit and actual pixels |
+| R while focused | Reset the view |
+| Wheel outside focus, Shift+Page Up or Shift+Page Down | Scroll through history |
+| Ctrl+C | Copy selected text, otherwise send the interrupt to the shell |
+| Ctrl+Shift+C or Ctrl+Shift+V | Copy or paste |
+| Ctrl+plus, Ctrl+minus, Ctrl+0 | Change or reset the integer VGA scale |
+| Ctrl+Shift+M | Switch monochrome and ANSI color |
+
+Images open centered with the entire image visible. Fit follows the pane as you resize the window or switch to inspection. Manual zoom, pan and 1:1 keep their scale through a resize. Press R to restore fit.
+
+Image zoom keeps the source pixel under the pointer fixed. Each wheel notch changes magnification by about 17.3%. Fractional notches count, and a quick succession of ticks adds up even while the image is moving. Dragging takes over at the current magnification. The viewer uses nearest-neighbor sampling up to 4096×.
+
+## How it works
+
+The shell is a real process in a Windows pseudoconsole. A VT parser maintains the text grid, cursor, scrollback and alternate screen. The terminal associates a gallery with the line before the next prompt. The extra pixels never change the row count reported to the program. The alternate screen uses the whole grid.
+
+By default the launcher looks for PowerShell 7 under Program Files and falls back to Windows PowerShell. It adds `view` and `inspect` in the current process only. The commands resolve local files in PowerShell and send paths to the window over a per-session pipe scoped to the current Windows user. A one-use marker in the text grid synchronizes each gallery with its command. The terminal reads paths only from the pipe. Profiles on disk are left alone.
+
+Use `t80.exe -NoProfile` for a clean PowerShell session. Use `t80.exe -- cmd.exe` or `t80.exe -- <executable> [arguments]` for a different program, without the PowerShell functions. Closing the terminal ends processes in its Windows job.
+
+The character generator has exactly 256 slots. It draws [o-VT's](https://github.com/jimmy-zhao-tainio/o-VT) IBM VGA 8 × 16 bitmap at integer scales. Characters in the CP437 repertoire use their assigned slots. Everything else wraps to the low eight bits of the character value. A cloud (U+2601) becomes the smiley in slot 01 hex. A hollow triangle (U+25B3) becomes the vertical line in slot B3 hex. The mapping applies only to the display. The terminal keeps the original text for copying and the original paths for opening files.
+
+`src/Box.Layout` contains the [Box Layout](https://github.com/jimmy-zhao-tainio/box-layout) engine used by the terminal. Each gallery reserves two terminal rows for the command and prompt. An inline image requests its native height, text requests its line count, and a single model uses the available height. Wrapped rows share the space and overflow into scrollback. Resizing recomputes positions without recreating the viewers.
+
+The STL viewer keeps geometry on the GPU using OpenGL 3.3 and 4× multisampling. It caches the last frame for each viewport and can render in software if OpenGL is unavailable. It uses o-VT's flat, double-sided lighting with ambient 0.62, diffuse 0.32, light direction (0.2, 0.35, 1), gamma 1.10, gain 1, lift 0 and a 10% vignette.
+
+## Storage and file sizes
+
+Scrollback retains up to 10,000 rows. Galleries retain up to 32 files across the session and evict older galleries as a unit. The 128 MiB STL file limit allows up to 2,684,352 triangles in a standard binary file. ASCII STL shares the same byte limit. PNG, JPEG, BMP and GIF previews allow up to 128 MiB and 32 megapixels. Text previews allow 2 MiB.

@@ -1,0 +1,88 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net9.0-windows</TargetFramework>
+    <OutputType>WinExe</OutputType>
+    <AssemblyName>t80</AssemblyName>
+    <AssemblyTitle>GSI-T80vt</AssemblyTitle>
+    <ApplicationIcon>Assets/t80.ico</ApplicationIcon>
+    <RootNamespace>T80</RootNamespace>
+    <Product>GSI-T80vt</Product>
+    <Company>GSI-T80vt</Company>
+    <Version>0.1.0</Version>
+    <UseWindowsForms>true</UseWindowsForms>
+    <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="T80.Tests" />
+    <PackageReference Include="Markdig" Version="1.3.2" />
+    <None Update="Markdown/Markdig.LICENSE.txt" TargetPath="Markdig.LICENSE.txt"
+          CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+    <ProjectReference Include="../Box.Layout/Box.Layout.csproj" />
+    <ProjectReference Include="../T80.ConPty/T80.ConPty.csproj" />
+    <ProjectReference Include="../T80.Screen/T80.Screen.csproj" />
+    <ProjectReference Include="../T80.Stl/T80.Stl.csproj" />
+    <EmbeddedResource Include="Assets/vga-8x16.bmp" LogicalName="Vga.bmp" />
+    <EmbeddedResource Include="$(ApplicationIcon)" LogicalName="T80.Assets.t80.ico" />
+    <EmbeddedResource Include="../T80.Lisp/vi.lisp" LogicalName="Vi.lisp" />
+    <EmbeddedResource Include="Terminal/View.ps1" LogicalName="View.ps1" />
+    <EmbeddedResource Include="Terminal/Listing.ps1" LogicalName="Listing.ps1" />
+    <None Update="Terminal/ai.ps1" TargetPath="link/ai.ps1" CopyToOutputDirectory="PreserveNewest"
+          CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+    <None Include="../../samples/*.stl" Link="samples/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+    <None Include="../../samples/*.dml" Link="samples/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+    <None Include="../../samples/*.lisp" Link="samples/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+    <None Include="../../samples/Calibration.md" Link="samples/Calibration.md" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\T80.Dml\T80.Dml.csproj" />
+    <ProjectReference Include="../T80.Lisp/T80.Lisp.csproj" ReferenceOutputAssembly="false" Private="false"
+                      GlobalPropertiesToRemove="RuntimeIdentifier;PublishSingleFile;SelfContained" />
+    <ProjectReference Include="../T80.Link/T80.Link.csproj" ReferenceOutputAssembly="false" Private="false"
+                      GlobalPropertiesToRemove="RuntimeIdentifier;PublishSingleFile;SelfContained" />
+  </ItemGroup>
+  <!-- The worker must be executable on its own. Never load the Lisp runtime into the window. -->
+  <Target Name="StageLisp" BeforeTargets="GetCopyToOutputDirectoryItems;ComputeFilesToPublish" DependsOnTargets="ResolveProjectReferences">
+    <MSBuild Projects="../T80.Lisp/T80.Lisp.csproj" Targets="GetTargetPath"
+             RemoveProperties="RuntimeIdentifier;PublishSingleFile;SelfContained;TargetFramework">
+      <Output TaskParameter="TargetOutputs" ItemName="_ImageAssembly" />
+    </MSBuild>
+    <PropertyGroup>
+      <WorkerPath>@(_ImageAssembly)</WorkerPath>
+      <Worker>$([System.IO.Path]::GetDirectoryName('$(WorkerPath)'))</Worker>
+    </PropertyGroup>
+    <Error Condition="!Exists('$(Worker)/t80-lisp.exe') or !Exists('$(Worker)/dotcl.core')" Text="Lisp worker is incomplete at $(WorkerPath)." />
+    <ItemGroup>
+      <_WorkerFiles Include="$(Worker)/*;$(Worker)/contrib/**/*;$(Worker)/runtimes/win-x64/**/*"
+                    Exclude="$(Worker)/*.pdb" />
+      <ContentWithTargetPath Include="@(_WorkerFiles)">
+        <TargetPath>lisp/$([MSBuild]::MakeRelative('$(Worker)', '%(_WorkerFiles.FullPath)'))</TargetPath>
+        <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+        <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+        <ExcludeFromSingleFile>true</ExcludeFromSingleFile>
+      </ContentWithTargetPath>
+    </ItemGroup>
+  </Target>
+  <Target Name="StageLink" BeforeTargets="GetCopyToOutputDirectoryItems;ComputeFilesToPublish" DependsOnTargets="ResolveProjectReferences">
+    <MSBuild Projects="../T80.Link/T80.Link.csproj" Targets="GetTargetPath"
+             RemoveProperties="RuntimeIdentifier;PublishSingleFile;SelfContained;TargetFramework">
+      <Output TaskParameter="TargetOutputs" ItemName="_LinkAssembly" />
+    </MSBuild>
+    <PropertyGroup>
+      <LinkAssemblyPath>@(_LinkAssembly)</LinkAssemblyPath>
+      <LinkDir>$([System.IO.Path]::GetDirectoryName('$(LinkAssemblyPath)'))</LinkDir>
+    </PropertyGroup>
+    <Error Condition="!Exists('$(LinkDir)/t80-link.exe')" Text="Link companion is incomplete at $(LinkAssemblyPath)." />
+    <ItemGroup>
+      <_LinkFiles Include="$(LinkDir)/t80-link.*" Exclude="$(LinkDir)/*.pdb" />
+      <ContentWithTargetPath Include="@(_LinkFiles)">
+        <TargetPath>link/%(_LinkFiles.Filename)%(_LinkFiles.Extension)</TargetPath>
+        <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+        <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+        <ExcludeFromSingleFile>true</ExcludeFromSingleFile>
+      </ContentWithTargetPath>
+    </ItemGroup>
+  </Target>
+</Project>

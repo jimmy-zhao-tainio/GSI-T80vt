@@ -1,0 +1,163 @@
+# Common Lisp on the Type 80
+
+Lisp has a persistent image per terminal window. PowerShell keeps its own process and prompt. Both can put working instruments in the same transcript.
+
+**Run trusted code only.** Lisp has your account's access to the machine, including .NET, files and the network. The worker process gives the window a way to interrupt or discard a computation. It provides no security boundary. Review generated source before evaluating it. The Lisp reader itself can execute code such as `#.` during evaluation.
+
+The [modal editor](VI.md) uses this same image. Evaluate a `vi-bind` or `vi-command` form here to change its behavior while it runs. The shortcuts below describe the Ctrl+Shift+L editor.
+
+Wrap a zero-argument function in [`vi-interactive`](VI.md#interactive-lisp-commands) to give it access to the active Vi buffer, cursor, selection, edits and status line when invoked from Vi. The [checklist extension](samples/vi-tasks.lisp) is a working example.
+
+## First session
+
+Run these from the project directory after [publishing](README.md#build-and-test). For the warning comparison, [generate the workspace](README.md#warning-time-analysis) first.
+
+```powershell
+.\out\t80.exe -Lisp
+.\out\t80.exe -Lisp .\out\samples\keys.lisp
+.\out\t80.exe -Run .\out\samples\orbit.lisp
+.\out\t80.exe -Run .\out\samples\warning.lisp
+```
+
+`-Lisp` opens an editor. The optional file is loaded as text. `-Run` explicitly evaluates a file and displays its result. A dropped or clicked Lisp file and the ordinary PowerShell `view` command only preview text. Ctrl+Shift+L opens the editor from the regular prompt. The terminal starts warming up the Lisp worker when you open the editor. Plain PowerShell sessions pay no Lisp startup cost.
+
+In a blank editor paste the following and press F5.
+
+```lisp
+(defun square (n) (* n n))
+
+(let ((c (cursor 7)))
+  (row
+    (live (lambda () (text (cursor-value c))))
+    (live (lambda () (text (square (cursor-value c))))
+          (lambda (key x y part)
+            (declare (ignore x y part))
+            (case key
+              (:left  (decf (cursor-value c)))
+              (:right (incf (cursor-value c))))))))
+```
+
+Right changes the two panels from 7 and 49 to 8 and 64. The form that constructed them has returned. Both closures still have the same cursor.
+
+Press F6. Change the body of `square` to `(* n n n)`. With the caret anywhere inside that definition and no selection, press Shift+Enter. F6 takes you back to the original instrument, now showing 8 and 512. F5 in the **editor** would build another pair at 7. A callback that calls a named function sees its new definition. A saved function object such as `#'square` keeps the definition it captured.
+
+## Source and results
+
+| Keys | In the editor |
+| --- | --- |
+| Ctrl+Enter | Evaluate the selection or the form at the caret |
+| Shift+Enter | Evaluate the selection or enclosing top-level form |
+| F5 | Evaluate the entire buffer, in order |
+| Ctrl+I | Browse the last Lisp value or the structure of its instrument |
+| F10 | Inspect the latest surviving result from this editor |
+| F6 or Ctrl+Shift+L | Switch back to the previous instrument or the shell |
+| Esc | Cancel a path entry, otherwise return to the shell and scroll its caret into view |
+| Alt+Z | Toggle word wrap in the source editor or a focused printed result |
+| Sideways swipe or Shift+wheel | Pan across a long line with wrapping off |
+| Ctrl+G | Request a cooperative interrupt |
+| Ctrl+Shift+G | Terminate the image, losing definitions and callbacks. Keep the buffer and rendered frames. |
+| Ctrl+O / Ctrl+N | Open a UTF-8 file by path or start a blank buffer |
+| Ctrl+S / Ctrl+Shift+S | Save or save to a new path |
+| Ctrl+A / C / X / V | Select all, copy, cut, paste |
+| Ctrl+Z / Ctrl+Y | Undo and redo, including Lisp edits |
+
+The editor keeps one buffer. Opening a different file requires saving pending edits first. Paths are relative to the window's launch directory. Save writes UTF-8 with LF line endings and checks the original content for external changes. The limit for files is 1 MiB. Save before closing the terminal. The editor has no automatic session recovery.
+
+A short answer appears below the source. It also occupies its own place in the transcript. A returned instrument opens in inspection. Enter switches between inspection and inline display. Q or Esc releases a focused result to the shell. In source, Q types a letter. F6 on a focused Lisp result opens its editor. F5 on a focused instrument requests a fresh rendering. For ordinary printed results, the arrows and page keys scroll and Ctrl+C copies the value.
+
+A failure reports the one-based line and column of the offending top-level form. The reader can supply a more detailed location in its message. Earlier successful definitions and side effects survive. Ctrl+G can interrupt a running Lisp loop. A blocking external call may require Ctrl+Shift+G. Nothing is replayed after reset. The next evaluation starts a fresh image.
+
+### Structural operations
+
+| Keys | Effect |
+| --- | --- |
+| `(` or `"` | Pair delimiters, wrapping the selection if present |
+| `)` | Step over the closing parenthesis or close an unfinished list |
+| Backspace / Delete | Remove empty pairs together and step past populated delimiters |
+| Ctrl+Left / Right | Move backward or forward by expression |
+| Ctrl+Up or Ctrl+Space | Expand selection outward. Double-click selects a form. |
+| Ctrl+Down | Collapse selection to the caret |
+| Alt+Up / Down | Wrap the expression or splice the enclosing list |
+| Alt+Left / Right | Exchange the expression with a sibling |
+| Ctrl+Shift+Left / Right | Pull the preceding or following sibling into the list |
+| Alt+Shift+Left / Right | Push the first or last item out of the list |
+| Enter / Tab | Insert an indented line or reindent the current line or selected lines |
+
+The editor tracks the standard Common Lisp readtable structurally. It understands strings, character literals, escapes, quoted symbols, comments including nested block comments, and reader prefixes. It deliberately keeps feature conditionals together without resolving features. Custom readtable changes affect actual DotCL evaluation. They do not teach the editor new syntax. Pasting preserves forms exactly as entered. Source is kept as text even when the VGA character generator displays a fallback slot.
+
+### Modify the editor
+
+Open [keys.lisp](samples/keys.lisp) with `-Lisp`. F5 installs two functions. Put the caret on the opening parenthesis of the final `loop` and press F2. It becomes a timed form. Undo, then try F3. Ctrl+Enter evaluates the edited selection. You can change the function bodies and evaluate the definitions in place.
+
+```lisp
+(bind-editor :f2 (lambda (s) (format nil "(time ~a)" s)))
+(bind-editor :f2 nil)
+```
+
+The first form installs a source transformation. The second removes it. F1 through F4 and F7 through F9 are available. Each function receives the selected source or current form and returns a string. The editor applies the replacement as one undoable change only if the buffer and selection still match the request. Bindings live as long as this Lisp image. The layout, input handling and structural scanner remain native.
+
+## Instruments as values
+
+The native vocabulary lives in [instrument.lisp](src/T80.Lisp/instrument.lisp) in `CL-USER`. Construction, operation and presentation are separate.
+
+- `(text &rest lines)` and `(dim &rest lines)` give each argument one VGA line. `(row &rest panels)` shares width with a one-column gutter. `(stack &rest panels)` reserves lines for text and shares the remaining height between flexible branches. A string in a box is a one-line panel. The window uses Box Layout for both nested panels and transcript galleries.
+- `(plot w h "name")` creates a black raster. `(dot p x y ink)` and `(line p x0 y0 x1 y1 ink)` mutate it and return it. Coordinates are logical pixels from the top left. The optional brightness runs from 0 to 255, default 255. Plot names are optional. The renderer preserves aspect ratio and retains the brightest sample when reducing line drawings.
+- `(live paint receive)` retains a zero-argument function returning the panel tree. The optional receiver accepts `(key x y part)`. It updates state, then the host requests a new tree. A plain box passes events to its live children in order. A live wrapper owns dispatch to anything its paint function constructs. If several views share one cursor, assign a single writer to each gesture.
+- Named events include `:left`, `:right`, `:up`, `:down`, `:pageup`, `:pagedown`, `:home`, `:end`, `:space`, `:click`, `:wheel-up` and `:wheel-down`. A plot click returns the original logical coordinates and its name. Text uses columns and lines. Keyboard events have coordinates 0,0 and an empty part name. Enter, Tab, Q, Esc, F5 and F6 have terminal meanings.
+- `(cursor initial)` creates a shared cell. Read it with `(cursor-value c)` and change it with `setf`, `incf` or `decf`. Use any other Lisp structure when it better represents the selection.
+- `(operate object :right)` calls a receiver and returns the instrument. `(operate object :click 42 17 "scope")` supplies coordinates. `(snapshot object)` renders a detached copy, including pixels. `(inspect-panel object)` returns a nested list of kinds, names, dimensions, text and children. Neither inspection nor snapshot includes the live receiver in its output.
+
+The inspector itself is [written in Lisp](src/T80.Lisp/instrument.lisp). Try `(browse '((alpha 3) (beta 7)))`. Move up and down, right into a value, left back out. The current item is available as `*point*`. Ctrl+I inspects the last result without re-evaluating the source. It can also browse vectors and hash-table entries. A Lisp printer may itself have behavior.
+
+### DML observations
+
+```lisp
+(let* ((s (study "out/qualification.gsi" "tight@2"))
+       (ids (subjects s))
+       (when-slow (confirmations s "slow")))
+  (list (pin s)
+        (length ids)
+        (aref when-slow (position "q00506" ids :test #'equal))
+        (readings s "q00506" "duration" 57 4)))
+```
+
+Run from the repository root. Expect `tight@2`, 10,000 subjects, step 60 and readings 102, 124, 124, 124. `study` fixes the input revision. `subjects`, `confirmations` and `onsets` return aligned vectors. A missing confirmation is `nil`. `readings` returns a vector starting at the requested step, with `nil` for gaps or missing values. Its default interval is 120 steps from 0. `rule` returns the left signal, comparison, right signal, factor, offset and consecutive count. `beside-source` resolves a file relative to the source directory.
+
+This bridge reads [DML workspaces](OPERATOR.md). A producer advances a workspace independently with `dml append`. Running the Lisp query again reads another revision if the reference follows the head. The DML program never evaluates Lisp. There is no implicit polling in the display.
+
+## The applications
+
+### Warning time
+
+[warning.lisp](samples/warning.lisp) uses the local `out\qualification.gsi`. To recreate it, run `.\tools\Qualification\Verify.ps1` and keep the resulting workspace. You can pass its path to `warning-desk` or use the command-line form below. Place it next to the published `t80.exe` as `qualification.gsi` for the default graphical launch.
+
+The two policies share one subject, one sample and one required response interval. The field orders the 1,429 queues with recorded backlogs by subject. A square means enough warning, a cross means late and a dot means no confirmed warning. Click a case in either field. Left and Right jump between queues where the two warning times differ. Up, Down and the wheel adjust the response interval. Home returns to q00056 at five steps.
+
+The lower plots show duration and the dashed threshold for steps 0 through 119. A solid vertical marker identifies backlog onset, a broken marker the warning, and the movable crosshair the selected measurement. Click a plot or use Page Up and Page Down to move the measurement cursor. Missing observations break the trace. The screen counts recorded outcomes. It cannot establish the effect of acting on a warning.
+
+### Orbital rendezvous
+
+[orbit.lisp](samples/orbit.lisp) integrates a planar two-body transfer between circular orbits of radius 6,900 and 10,100 km. It is an idealized numerical experiment. The left plot is inertial. The circle marks the ship and the cross the station. The right plot rotates with the station, along-track to the right and radial outward at the top. The strip below it spans 90 minutes of relative range.
+
+Up and Down change the injection burn by 10 m/s. The wheel changes it by 1 m/s. Page Up and Page Down adjust departure by 30 seconds. Left and Right move time by 30 seconds. Click a trajectory or the range strip. End finds closest approach. Home restores the starting plan. Space solves the apogee and departure phase. At a miss under one metre the display adds the velocity change needed for capture. Meeting at the same place still leaves about 622 m/s of relative velocity.
+
+## Operate without a window
+
+The same worker can execute a file and deliver a series of events to its returned instrument. This operator receives logical text and plot dimensions without having to locate pixels in a screenshot.
+
+```powershell
+$machine = '.\out\lisp\t80-lisp.exe'
+& $machine --run .\out\samples\orbit.lisp space left end
+& $machine --run .\out\samples\warning.lisp up up home right 'click,steps,10,10' -- .\out\qualification.gsi
+.\tools\Qualification\VerifyLisp.ps1
+```
+
+An event is a key name or `click,part,x,y`. Words following `--` populate the Lisp list `*arguments*`. The runner emits the initial state and one state per event in order. Each panel line gives the event, child-index path, kind and text or plot metadata separated by tabs. Paths describe that frame only. A program's own printed output may also appear. Exit 2 indicates a runner or evaluation error. Each invocation gets a fresh image.
+
+## Lifetime and limits
+
+The [runtime comparison](LISP-RUNTIMES.md) explains the choice of DotCL. The worker serializes user evaluation and callbacks. The window retains the last complete frame. Scrolling, resizing, ordinary repaint and cursor blinking never run application code. A slow handler can delay the next operation in the image. At most eight result gestures can be outstanding, after which additional input is dropped.
+
+The transcript retains up to 32 tiles. Removing a result releases its worker handle. Definitions, explicit Lisp references and recent result variables can still keep objects alive. The window does not persist the Lisp heap. Keep durable facts in a workspace or other explicit store.
+
+A rendered tree allows 512 nodes and a depth of 20 including dynamic wrappers, with a combined budget of 4,194,304 raster samples and text characters. An individual plot can be at most 4,096 pixels on either axis. Text can clip at small sizes. Printed results are bounded. The worker and window exchange completed results over a private process connection. A retained function is local to that process. There is no remote execution service, background application scheduler or privilege separation in this build.

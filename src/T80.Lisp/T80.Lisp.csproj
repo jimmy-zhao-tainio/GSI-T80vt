@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net9.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>t80-lisp</AssemblyName>
+    <RootNamespace>T80.Lisp</RootNamespace>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="DotCL.Runtime" Version="0.1.38" />
+    <ProjectReference Include="../T80.Dml/T80.Dml.csproj" />
+    <Compile Include="../T80/Lisp/Protocol.cs" Link="Protocol.cs" />
+    <Compile Include="../T80/Correlation/Recipe.cs" Link="Recipe.cs" />
+    <Compile Include="../T80/Vi/Rope.cs" Link="Rope.cs" />
+    <EmbeddedResource Include="instrument.lisp" LogicalName="instrument.lisp" />
+    <EmbeddedResource Include="vi.lisp" LogicalName="vi.lisp" />
+    <None Update="vi.lisp" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="DotCL.LICENSE.txt" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

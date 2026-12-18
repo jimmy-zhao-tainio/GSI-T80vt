@@ -1,0 +1,72 @@
+namespace T80.Lisp;
+
+// One presentation per transcript occurrence. Repainting, measuring, copying
+// and scrolling can only use the last snapshot, never call Lisp.
+internal sealed class Result(LispSession image, int generation, Reply first, string source) : IDisposable
+{
+    private readonly InstrumentView view = new();
+    private readonly TextViewport text = new(first.Value.ReplaceLineEndings("\n").Split('\n'));
+    private Panel? frame = first.View;
+    private string? fault;
+    public bool Active => frame != null;
+    public bool Released { get; private set; }
+    public int? Rows => frame is null ? text.LineCount + 1 : view.PreferredRows(frame);
+    internal bool Wrap { get => text.Wrap; set => text.Wrap = value; }
+    internal void Scroll(int dx, int dy) => text.Scroll(dx, dy);
+    private readonly int handle = first.Handle;
+    public string Value { get; } = first.Value;
+    internal Panel? Frame => frame;
+    internal string? Error => fault;
+
+    internal async Task Send(string key, Point? at = null)
+    {
+        if (Released) return;
+        if (!Active)
+        {
+            switch (key)
+            {
+                case "LEFT": Scroll(-8, 0); break;
+                case "RIGHT": Scroll(8, 0); break;
+                case "HOME": text.Reset(); break;
+                case "END": Scroll(0, int.MaxValue); break;
+                case "WHEEL-UP": Scroll(0, -3); break;
+                case "WHEEL-DOWN": Scroll(0, 3); break;
+                case "UP": Scroll(0, -1); break;
+                case "DOWN": Scroll(0, 1); break;
+                case "PAGEUP": Scroll(0, -text.Rows); break;
+                case "PAGEDOWN": Scroll(0, text.Rows); break;
+            }
+            return;
+        }
+        var (part, x, y) = at is Point p ? view.Hit(p) : ("", 0, 0);
+        Reply reply = await image.Ask(new Request("event", Handle: handle, Key: key, X: x, Y: y, Part: part), generation);
+        if (reply.View != null) frame = reply.View;
+        fault = reply.Error;
+    }
+
+    internal void Draw(VgaSurface surface, Rectangle area)
+    {
+        if (frame == null)
+        {
+            int cell = surface.CellHeight;
+            surface.Print(source, area.X, area.Y, area.Width);
+            text.Draw(surface, new Rectangle(area.X, area.Y + cell, area.Width, area.Height - cell));
+            return;
+        }
+        view.Draw(surface, area, frame);
+        string? status = generation == image.Generation ? fault : "Lisp image ended";
+        if (status != null)
+        {
+            var strip = new Rectangle(area.X, area.Bottom - surface.CellHeight, area.Width, surface.CellHeight);
+            surface.Fill(strip, VgaSurface.Black);
+            surface.Print(status, strip.X, strip.Y, strip.Width, VgaSurface.White);
+        }
+    }
+
+    public void Dispose()
+    {
+        if (!Released && handle > 0 && image.Generation == generation)
+            _ = image.Ask(new Request("drop", Handle: handle), generation);
+        Released = true;
+    }
+}

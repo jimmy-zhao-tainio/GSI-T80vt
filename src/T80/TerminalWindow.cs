@@ -1,0 +1,790 @@
+using System.Runtime.InteropServices;
+using T80.Layout;
+using T80.Lisp;
+using T80.Terminal;
+using T80.Vi;
+using T80.Views;
+
+namespace T80;
+
+internal sealed class TerminalWindow : Form
+{
+    private readonly Icon windowIcon = new(typeof(TerminalWindow), "Assets.t80.ico");
+    private TerminalCanvas? canvas;
+    private ViewPipe? pipe;
+    private TerminalSession? session;
+    private LispDesk? lisp;
+    private ViDesk? vi;
+    private Result? viResult;
+    internal ViDesk Editor => vi ?? throw new InvalidOperationException("No editor.");
+    private ShellLinkListener? listener;
+    private readonly bool linkOnStart;
+    private ShellLink? Link => listener?.Current;
+    internal bool Linked => Link?.Connected == true;
+    internal LispDesk Desk => lisp ?? throw new InvalidOperationException("No editor.");
+    internal TerminalCanvas Display => canvas ?? throw new InvalidOperationException("No display.");
+    private bool selectingSource;
+    private readonly System.Windows.Forms.Timer blink = new() { Interval = 530 };
+    private readonly System.Windows.Forms.Timer aiFrames = new() { Interval = ViStatus.FrameMs };
+    private readonly System.Windows.Forms.Timer zoom = new() { Interval = 15 };
+    private readonly string[] args;
+    private bool caret = true, finished, draggingScroll;
+    private int scale = 1, scrollHandleOffset;
+    private Point lastPointer, clickOrigin;
+    private Tile? dragging;
+    private ListingEntry? pressedEntry;
+    private bool rightButton;
+    private readonly WheelMotion wheel = new();
+    private char? highSurrogate;
+
+    [DllImport("dwmapi.dll")]
+    private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int value, int size);
+
+    internal TerminalWindow(string[] args)
+    {
+        var option = args.FirstOrDefault();
+        linkOnStart = !string.Equals(option, "-NoLink", StringComparison.OrdinalIgnoreCase);
+        this.args = !linkOnStart || string.Equals(option, "-Link", StringComparison.OrdinalIgnoreCase)
+            ? args[1..] : args;
+        BackColor = Color.Black;
+        AutoScaleMode = AutoScaleMode.None;
+        // Let Windows erase to BackColor while the first WM_PAINT is still queued.
+        SetStyle(ControlStyles.AllPaintingInWmPaint, false);
+        Icon = windowIcon;
+        AllowDrop = true;
+        StartPosition = FormStartPosition.CenterScreen;
+        MinimumSize = new Size(320, 192);
+        var work = System.Windows.Forms.Screen.PrimaryScreen!.WorkingArea;
+        scale = Math.Max(1, (DeviceDpi + 48) / 96);
+        ClientSize = new Size(Math.Min(976 * scale, work.Width * 9 / 10),
+            Math.Min(624 * scale, work.Height * 4 / 5));
+        blink.Tick += (_, _) =>
+        {
+            if (canvas == null || lisp?.Visible == true || vi?.Visible == true ||
+                canvas.Transcript.Focus != null || !canvas.Screen.CursorVisible) return;
+            if (canvas.CaretBounds.IsEmpty) return;
+            caret = !caret;
+            Invalidate(canvas.CaretBounds);
+        };
+        aiFrames.Tick += (_, _) =>
+        {
+            var strip = AiStrip();
+            if (strip.IsEmpty) aiFrames.Stop();
+            else Invalidate(strip);
+        };
+        zoom.Tick += (_, _) =>
+        {
+            if (canvas == null || WindowState == FormWindowState.Minimized)
+            {
+                zoom.Stop();
+                return;
+            }
+            foreach (var p in canvas.Transcript.Placements)
+                if (p.Tile.Zooming) Invalidate(Rectangle.Intersect(canvas.Area, p.Body));
+        };
+    }
+
+    protected override void OnHandleCreated(EventArgs e)
+    {
+        base.OnHandleCreated(e);
+        const int useImmersiveDarkMode = 20;
+        int dark = 1;
+        DwmSetWindowAttribute(Handle, useImmersiveDarkMode, ref dark, sizeof(int));
+    }
+
+    protected override void OnShown(EventArgs e)
+    {
+        // Finish the black first frame before starting the shell or loading a file.
+        Refresh();
+        base.OnShown(e);
+        StartSession();
+    }
+
+    internal void StartSession()
+    {
+        if (canvas != null) throw new InvalidOperationException("Already started.");
+        DoubleBuffered = true;
+        canvas = new TerminalCanvas(ClientSize, scale);
+        lisp = new LispDesk(canvas.Transcript, Redraw);
+        vi = new ViDesk(lisp.Image, RefreshEditor);
+        vi.ReturnToShell = () =>
+        {
+            viResult = null;
+            caret = true;
+            canvas.Transcript.ReturnToCaret();
+            canvas.Reflow();
+        };
+        vi.DisplayResult = result =>
+        {
+            if (canvas.Transcript.Suspended) result.Dispose();
+            else
+            {
+                viResult = result;
+                canvas.Transcript.InsertResult(result);
+            }
+            Redraw();
+        };
+        var screen = canvas.Screen;
+        var ui = SynchronizationContext.Current!;
+        try
+        {
+            pipe = new ViewPipe(Open);
+            var directory = Program.Demo(args) ? AppContext.BaseDirectory : Environment.CurrentDirectory;
+            session = new TerminalSession(Program.Command(args, pipe.Name), directory,
+                screen.Columns, screen.Rows, ui, Receive, Exit);
+            screen.Reply += session.Send;
+            blink.Start();
+            if (Program.Vi(args, out var file)) vi.Open(file);
+            if (Program.Lisp(args) && lisp.Open(args.ElementAtOrDefault(1)) &&
+                args[0].Equals("-Run", StringComparison.OrdinalIgnoreCase)) _ = lisp.Evaluate();
+            if (linkOnStart) ToggleLink();
+        }
+        catch (Exception ex)
+        {
+            Receive("Unable to start session\r\n" + ex.Message);
+            Exit(-1);
+        }
+        Invalidate();
+    }
+
+    private void Receive(string data)
+    {
+        if (canvas == null) return;
+        canvas.Screen.Feed(data);
+        pipe?.AfterOutput(canvas.Screen);
+        canvas.Reflow();
+        Link?.Output(data);
+        Link?.FocusChanged();
+        caret = true;
+        Invalidate();
+    }
+
+    private async void Exit(int code)
+    {
+        if (finished || canvas == null) return;
+        finished = true;
+        blink.Stop();
+        if (Link is { } connection) await connection.Finish(code);
+        if (IsDisposed) return;
+        EndLink();
+        if (code == 0) { Close(); return; }
+        Receive($"\r\n[exit {code}]");
+    }
+
+    private void Open(ViewRequest request)
+    {
+        if (request.Entries != null)
+        {
+            canvas?.Transcript.AttachLinks(request.Entries);
+            return;
+        }
+        if (canvas == null || canvas.Screen.AlternateScreen || request.Paths.Length is < 1 or > 32) return;
+        if (request.Edit)
+        {
+            if (lisp?.Visible == true) lisp.Toggle();
+            if (request.Scratch) Editor.Open(directory: request.Paths[0]);
+            else Editor.Open(request.Paths[0]);
+            return;
+        }
+        var gallery = canvas.Transcript.Insert(request);
+        canvas.Deselect();
+        Redraw();
+        foreach (var tile in gallery.Tiles) LoadTile(tile);
+    }
+
+    private async void LoadTile(Tile tile)
+    {
+        await tile.Load();
+        if (!IsDisposed) Redraw();
+    }
+
+    private void RefreshEditor()
+    {
+        if (vi is not { Visible: true, AiWorking: true }) aiFrames.Stop();
+        Link?.FocusChanged();
+        Invalidate();
+    }
+
+    private Rectangle AiStrip()
+    {
+        if (!Visible || WindowState == FormWindowState.Minimized || canvas == null ||
+            lisp?.Visible == true || vi is not { Visible: true, AiWorking: true }) return Rectangle.Empty;
+        var pane = vi.Panes.Current;
+        var bounds = pane.Bounds;
+        if (vi.Panes.StatusAt(new(bounds.Left, bounds.Bottom)) != pane) return Rectangle.Empty;
+        return new(bounds.Left, bounds.Bottom, bounds.Width, canvas.Font.CellHeight);
+    }
+
+    private void Redraw()
+    {
+        canvas?.Reflow();
+        Link?.FocusChanged();
+        Invalidate();
+    }
+
+    internal void ToggleLink()
+    {
+        if (listener != null) { EndLink(); return; }
+        if (canvas == null || finished || session == null) return;
+        listener = new ShellLinkListener(changed => new ShellLink(canvas.Screen, session,
+            () => lisp?.Visible == true ? "lisp" : vi?.Visible == true ? "vi" :
+                canvas.Transcript.Focus == null ? "shell" : "viewer",
+            () => pipe?.Reading == true, changed));
+        _ = RunLink(listener);
+    }
+
+    private async Task RunLink(ShellLinkListener active)
+    {
+        await active.Run();
+        if (listener == active) EndLink();
+    }
+
+    private void EndLink()
+    {
+        var previous = listener;
+        listener = null;
+        previous?.Dispose();
+    }
+
+    protected override void OnResize(EventArgs e)
+    {
+        base.OnResize(e);
+        if (canvas == null || WindowState == FormWindowState.Minimized ||
+            ClientSize.Width < 1 || ClientSize.Height < 1) return;
+        int oldX = canvas.Screen.Columns, oldY = canvas.Screen.Rows;
+        canvas.Resize(ClientSize, scale);
+        if (oldX != canvas.Screen.Columns || oldY != canvas.Screen.Rows)
+        {
+            session?.Resize(canvas.Screen.Columns, canvas.Screen.Rows);
+            Link?.Resized();
+        }
+        Link?.FocusChanged();
+        Invalidate();
+    }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        if (canvas == null) e.Graphics.Clear(Color.Black);
+        else if (lisp?.Visible == true)
+        {
+            zoom.Stop();
+            canvas.Paint(e.Graphics, Focused, lisp.Editor);
+        }
+        else if (vi?.Visible == true)
+        {
+            zoom.Stop();
+            canvas.Paint(e.Graphics, Focused, vi: vi);
+            aiFrames.Enabled = !AiStrip().IsEmpty;
+        }
+        else if (e.ClipRectangle == canvas.CaretBounds && canvas.Transcript.Focus == null)
+            canvas.RepaintCaret(e.Graphics, Focused && caret && !finished);
+        else
+        {
+            if (!canvas.RepaintImage(e.Graphics, e.ClipRectangle))
+                canvas.Paint(e.Graphics, Focused && caret && !finished);
+            zoom.Enabled = canvas.Transcript.Placements.Any(p => p.Tile.Zooming);
+        }
+    }
+
+    protected override void OnActivated(EventArgs e)
+    {
+        base.OnActivated(e);
+        caret = true;
+        if (session != null && !finished) blink.Start();
+        Invalidate();
+    }
+
+    protected override void OnDeactivate(EventArgs e)
+    {
+        blink.Stop();
+        Invalidate();
+        base.OnDeactivate(e);
+    }
+
+    private void Send(string value)
+    {
+        if (canvas == null || finished || session == null) return;
+        canvas.Deselect();
+        canvas.Transcript.Follow();
+        caret = true;
+        Link?.LocalInput();
+        session.Send(value);
+        Redraw();
+    }
+
+    private void CopySelection()
+    {
+        if (canvas == null || !canvas.Selected) return;
+        string text = canvas.SelectedText();
+        try { if (text.Length != 0) Clipboard.SetText(text); }
+        catch (ExternalException) { return; }
+        canvas.Deselect();
+        Invalidate();
+    }
+
+    private void Paste()
+    {
+        if (canvas == null) return;
+        try
+        {
+            if (Clipboard.ContainsText()) Send(KeyEncoder.Paste(Clipboard.GetText(), canvas.Screen.BracketedPaste));
+        }
+        catch (ExternalException) { }
+    }
+
+    protected override bool ProcessCmdKey(ref Message msg, Keys keys)
+    {
+        if (canvas == null) return base.ProcessCmdKey(ref msg, keys);
+        var flow = canvas.Transcript;
+        var key = keys & Keys.KeyCode;
+        if (keys == (Keys.Alt | Keys.F4)) return base.ProcessCmdKey(ref msg, keys);
+        if (keys == (Keys.Alt | Keys.Z))
+        {
+            bool repeat = (msg.LParam.ToInt64() & (1L << 30)) != 0;
+            if (lisp?.Visible == true)
+            {
+                if (!repeat) lisp.Editor.Wrap = !lisp.Editor.Wrap;
+            }
+            else if (vi?.Visible == true) return repeat || vi.Key(keys);
+            else if (flow.Focus is { IsText: true } preview)
+            {
+                if (!repeat && !preview.Markdown) preview.Wrap = !preview.Wrap;
+            }
+            else if (flow.Focus?.Result is { Active: false } value)
+            {
+                if (!repeat) value.Wrap = !value.Wrap;
+            }
+            else return base.ProcessCmdKey(ref msg, keys);
+            Invalidate();
+            return true;
+        }
+        if (keys == (Keys.Control | Keys.Shift | Keys.F8))
+        {
+            // Holding the revoke chord must not re-enable the link.
+            if ((msg.LParam.ToInt64() & (1L << 30)) == 0) ToggleLink();
+            return true;
+        }
+        if (lisp != null && (lisp.Visible || vi?.Visible == true || !canvas.Screen.AlternateScreen))
+        {
+            bool viSource = viResult != null && flow.Focus?.Result == viResult;
+            if (!lisp.Visible && (keys == (Keys.Control | Keys.Shift | Keys.E) ||
+                (keys == Keys.F6 && viSource)))
+            {
+                if ((msg.LParam.ToInt64() & (1L << 30)) == 0)
+                {
+                    Editor.Toggle();
+                    if (!Editor.Visible && viSource) _ = lisp.Event(viResult!, "");
+                }
+                return true;
+            }
+            if (keys == (Keys.Control | Keys.Shift | Keys.L) ||
+                (keys == Keys.F6 && (lisp.Visible || (vi?.Visible != true && flow.Focus?.Result != null))))
+            {
+                lisp.Toggle();
+                return true;
+            }
+            if (lisp.Visible || vi?.Visible == true || flow.Focus?.Result != null || lisp.Busy)
+            {
+                if (keys == (Keys.Control | Keys.G)) { _ = lisp.Interrupt(); return true; }
+                if (keys == (Keys.Control | Keys.Shift | Keys.G)) { lisp.Reset(); return true; }
+            }
+            if (lisp.Visible)
+            {
+                if (key == Keys.Escape) caret = true;
+                return lisp.Key(keys) || base.ProcessCmdKey(ref msg, keys);
+            }
+            if (vi?.Visible == true) return vi.Key(keys) || base.ProcessCmdKey(ref msg, keys);
+        }
+        if (flow.TryLeaveViewer(key)) { caret = true; Redraw(); return true; }
+        if (finished && key == Keys.Enter) { Close(); return true; }
+        if (flow.Focus is { } tile)
+        {
+            if (tile.Result is { } result && key is not (Keys.Enter or Keys.Tab))
+            {
+                if (keys == (Keys.Control | Keys.C))
+                {
+                    try { if (result.Value.Length != 0) Clipboard.SetText(result.Value); }
+                    catch (ExternalException) { }
+                }
+                else _ = lisp!.Event(result, key switch
+                {
+                    Keys.PageDown => "PAGEDOWN", Keys.PageUp => "PAGEUP", Keys.F5 => "",
+                    _ => key.ToString().ToUpperInvariant()
+                });
+                return true;
+            }
+            if (tile.Operator is { } panel)
+            {
+                switch (key)
+                {
+                    case Keys.B: case Keys.F5: case Keys.D: ReadWorkspace(panel, key); return true;
+                    case Keys.W: panel.Cycle(keys.HasFlag(Keys.Shift) ? -1 : 1); Invalidate(); return true;
+                    case Keys.Left: case Keys.Right: panel.Move(key == Keys.Left ? -1 : 1, 0); Invalidate(); return true;
+                    case Keys.C when keys.HasFlag(Keys.Control):
+                        try { if (panel.Address is string address) Clipboard.SetText(address); }
+                        catch (ExternalException) { }
+                        return true;
+                }
+            }
+            switch (key)
+            {
+                case Keys.Enter: flow.Select(tile, !flow.Inspecting); break;
+                case Keys.R: tile.Reset(); break;
+                case Keys.M when tile.CanRenderMarkdown:
+                    if ((msg.LParam.ToInt64() & (1L << 30)) == 0) tile.Markdown = !tile.Markdown;
+                    break;
+                case Keys.Left or Keys.Right when tile.IsText:
+                    tile.ScrollText(flow.Placements.First(p => p.Tile == tile).Body,
+                        key == Keys.Left ? -8 : 8, 0, canvas.Font.CellHeight);
+                    break;
+                case Keys.Tab when flow.Inspecting: flow.Cycle(keys.HasFlag(Keys.Shift) ? -1 : 1); break;
+                case Keys.Up: case Keys.Down: case Keys.PageUp: case Keys.PageDown:
+                    var area = flow.Placements.First(p => p.Tile == tile).Body;
+                    int steps = key is Keys.Up or Keys.Down ? 1 : 5;
+                    if (key is Keys.Down or Keys.PageDown) steps *= -1;
+                    tile.Wheel(area, new(area.X + area.Width / 2, area.Y + area.Height / 2),
+                        steps, canvas.Font.CellHeight);
+                    break;
+            }
+            Redraw();
+            return true;
+        }
+        if (keys == (Keys.Control | Keys.Shift | Keys.C) ||
+            keys == (Keys.Control | Keys.C) && canvas.Selected)
+        {
+            CopySelection();
+            return true;
+        }
+        if (keys == (Keys.Control | Keys.Shift | Keys.V) || keys == (Keys.Control | Keys.V)
+            || keys == (Keys.Shift | Keys.Insert))
+        {
+            Paste();
+            return true;
+        }
+        if (keys == (Keys.Control | Keys.Shift | Keys.M))
+        {
+            canvas.ColorMode = !canvas.ColorMode;
+            Invalidate();
+            return true;
+        }
+        if (keys.HasFlag(Keys.Control) && !keys.HasFlag(Keys.Alt) &&
+            key is Keys.Oemplus or Keys.OemMinus or Keys.Add or Keys.Subtract or Keys.D0)
+        {
+            scale = key == Keys.D0 ? Math.Max(1, (DeviceDpi + 48) / 96) :
+                Math.Clamp(scale + (key is Keys.Oemplus or Keys.Add ? 1 : -1), 1, 4);
+            OnResize(EventArgs.Empty);
+            return true;
+        }
+        if (keys == (Keys.Shift | Keys.PageUp) || keys == (Keys.Shift | Keys.PageDown))
+        {
+            flow.Scroll((key == Keys.PageUp ? -1 : 1) * (canvas.Area.Height - canvas.Font.CellHeight));
+            Redraw();
+            return true;
+        }
+        if (KeyEncoder.Encode(keys, canvas.Screen.ApplicationCursorKeys) is { } sequence)
+        {
+            if (key == Keys.Escape) flow.ReturnToCaret();
+            Send(sequence);
+            return true;
+        }
+        return base.ProcessCmdKey(ref msg, keys);
+    }
+
+    private async void ReadWorkspace(Study.OperatorView panel, Keys key)
+    {
+        await panel.Read(key);
+        if (!IsDisposed) Invalidate();
+    }
+
+    protected override void OnKeyPress(KeyPressEventArgs e)
+    {
+        e.Handled = true;
+        if (lisp?.Visible == true) { lisp.Type(e.KeyChar); return; }
+        if (vi?.Visible == true) { vi.Type(e.KeyChar); return; }
+        if (canvas == null || canvas.Transcript.Focus != null || char.IsControl(e.KeyChar)) return;
+        if (char.IsHighSurrogate(e.KeyChar)) { highSurrogate = e.KeyChar; return; }
+        string text = char.IsLowSurrogate(e.KeyChar) && highSurrogate is char first
+            ? new string([first, e.KeyChar]) : e.KeyChar.ToString();
+        highSurrogate = null;
+        if (ModifierKeys == Keys.Alt) text = "\x1b" + text;
+        Send(text);
+    }
+
+    protected override void WndProc(ref Message m)
+    {
+        const int WM_MOUSEWHEEL = 0x020A, WM_MOUSEHWHEEL = 0x020E, MK_SHIFT = 4, MK_CONTROL = 8;
+        if (m.Msg is WM_MOUSEWHEEL or WM_MOUSEHWHEEL && canvas != null)
+        {
+            bool sideways = m.Msg == WM_MOUSEHWHEEL;
+            int raw = unchecked((short)(m.WParam.ToInt64() >> 16));
+            var point = PointToClient(new Point(unchecked((int)m.LParam.ToInt64())));
+            // Positive horizontal packets go right, positive vertical ones go up.
+            if (!sideways && (m.WParam.ToInt64() & MK_CONTROL) != 0 && lisp?.Visible != true &&
+                vi is { Visible: true, Matrix: { } matrix })
+            {
+                matrix.Gain(raw / 40d);
+                Invalidate();
+            }
+            else if (raw != 0) ScrollAt(point, sideways || (m.WParam.ToInt64() & MK_SHIFT) != 0, sideways ? raw : -raw);
+            m.Result = 0;
+            return;
+        }
+        base.WndProc(ref m);
+    }
+
+    private void ScrollAt(Point point, bool horizontal, int delta)
+    {
+        if (canvas == null) return;
+        if (lisp?.Visible == true)
+        {
+            int amount = wheel.Take(lisp.Editor, horizontal, delta, 3);
+            if (amount == 0) return;
+            if (horizontal) lisp.Editor.ScrollHorizontal(amount);
+            else lisp.Editor.Scroll(amount);
+            Invalidate();
+            return;
+        }
+        if (vi?.Visible == true)
+        {
+            if (vi.Correlating) { vi.MatrixScroll(point, horizontal, delta); return; }
+            if (vi.Exploring) { vi.ScrollExplorer(horizontal ? 0 : wheel.Take(vi, false, delta, 3)); return; }
+            if (vi.Panes.Hit(point) is not { } pane) return;
+            int amount = wheel.Take(pane, horizontal, delta, 3);
+            if (amount == 0) return;
+            if (horizontal) pane.ScrollHorizontal(amount);
+            else pane.Scroll(amount);
+            if (pane.Markdown) Invalidate();
+            else Invalidate(pane.Bounds);
+            return;
+        }
+        var flow = canvas.Transcript;
+        if (flow.Focus is { } tile)
+        {
+            if (flow.Hit(point) is not { } placement || placement.Tile != tile) return;
+            if (tile.IsImage || tile.IsModel)
+            {
+                if (horizontal) return;
+                tile.Wheel(placement.Body, point, -delta / 120d, canvas.Font.CellHeight);
+            }
+            else
+            {
+                bool text = tile.IsText || tile.Result is { Active: false };
+                int amount = wheel.Take(tile, horizontal, delta, text ? 3 : 1);
+                if (amount == 0) return;
+                int dx = horizontal ? amount : 0, dy = horizontal ? 0 : amount;
+                if (tile.IsText) tile.ScrollText(placement.Body, dx, dy, canvas.Font.CellHeight);
+                else if (tile.Result is { Active: false } value) value.Scroll(dx, dy);
+                else if (tile.Operator is { } panel) panel.Move(dx, dy);
+                else if (tile.Result is { } result && !horizontal)
+                {
+                    for (int n = 0; n < Math.Abs(dy); n++)
+                        _ = lisp!.Event(result, dy < 0 ? "WHEEL-UP" : "WHEEL-DOWN", point);
+                    return;
+                }
+            }
+            Invalidate(Rectangle.Intersect(canvas.Area, placement.Body));
+            return;
+        }
+        if (horizontal) return;
+        if (canvas.Screen.AlternateScreen)
+        {
+            int count = wheel.Take(canvas.Screen, false, delta, 1);
+            if (count == 0) return;
+            var arrow = count < 0 ? Keys.Up : Keys.Down;
+            var key = KeyEncoder.Encode(arrow, canvas.Screen.ApplicationCursorKeys)!;
+            Send(string.Concat(Enumerable.Repeat(key, Math.Abs(count))));
+            return;
+        }
+        int pixels = wheel.Take(flow, false, delta, canvas.Font.CellHeight * 3);
+        if (pixels == 0) return;
+        flow.Scroll(pixels);
+        Redraw();
+    }
+
+    protected override void OnMouseDown(MouseEventArgs e)
+    {
+        if (canvas == null) return;
+        pressedEntry = null;
+        if (lisp?.Visible == true)
+        {
+            if (e.Button == MouseButtons.Left)
+            {
+                lisp.Editor.Pick(e.Location, ModifierKeys.HasFlag(Keys.Shift), e.Clicks >= 2);
+                Capture = selectingSource = true;
+                Invalidate();
+            }
+            return;
+        }
+        if (vi?.Visible == true)
+        {
+            if (e.Button == MouseButtons.Left)
+            {
+                vi.Pick(e.Location, e.Clicks >= 2);
+                if (vi.Correlating) Capture = true;
+            }
+            return;
+        }
+        var flow = canvas.Transcript;
+        if (flow.Hit(e.Location) is { } placement)
+        {
+            canvas.Deselect();
+            flow.Press(placement.Tile, e.Button, e.Clicks);
+            if (placement.Tile.Result is { } r && e.Button == MouseButtons.Left && e.Clicks == 1)
+                _ = lisp!.Event(r, "CLICK", e.Location);
+            if (e.Button == MouseButtons.Left && e.Clicks == 1)
+                placement.Tile.Operator?.Pick(placement.Body, e.Location, canvas.Font.Scale);
+            dragging = placement.Tile;
+            clickOrigin = lastPointer = e.Location;
+            rightButton = e.Button == MouseButtons.Right;
+            Capture = true;
+        }
+        else if (!flow.Inspecting)
+        {
+            flow.Escape();
+            if (!flow.ScrollThumb.IsEmpty && e.X >= canvas.Area.Right)
+            {
+                draggingScroll = true;
+                Capture = true;
+                var thumb = flow.ScrollThumb;
+                scrollHandleOffset = thumb.Contains(e.Location) ? e.Y - thumb.Y : thumb.Height / 2;
+                DragScrollbar(e.Y);
+            }
+            else if (e.Button == MouseButtons.Right)
+            {
+                if (canvas.Selected) CopySelection(); else Paste();
+            }
+            else if (e.Button == MouseButtons.Left)
+            {
+                if (ModifierKeys == Keys.None && flow.Focus == null && pipe?.Reading == true)
+                    pressedEntry = flow.LinkAt(e.Location);
+                canvas.SelectionStart = canvas.SelectionEnd = flow.CellAt(e.Location);
+                Capture = canvas.SelectionStart.HasValue;
+            }
+        }
+        Redraw();
+    }
+
+    private void DragScrollbar(int y)
+    {
+        var flow = canvas!.Transcript;
+        int track = Math.Max(1, canvas.Area.Height - flow.ScrollThumb.Height);
+        flow.Seek((y - canvas.Area.Y - scrollHandleOffset) / (double)track);
+    }
+
+    protected override void OnMouseMove(MouseEventArgs e)
+    {
+        if (canvas == null) return;
+        if (lisp?.Visible == true)
+        {
+            Cursor = Cursors.IBeam;
+            if (selectingSource && Capture) { lisp.Editor.Pick(e.Location, true); Invalidate(); }
+            return;
+        }
+        if (vi?.Visible == true)
+        {
+            if (vi.Correlating) { Cursor = Cursors.Cross; vi.MatrixMove(e.Location); return; }
+            if (vi.Exploring) { Cursor = Cursors.Default; return; }
+            var pane = vi.Panes.Hit(e.Location);
+            Cursor = pane?.LinkAt(e.Location) != null ? Cursors.Hand :
+                pane == null || pane.Markdown ? Cursors.Default : Cursors.IBeam;
+            return;
+        }
+        var hit = canvas.Transcript.Hit(e.Location);
+        bool linked = pipe?.Reading == true && canvas.Transcript.LinkAt(e.Location) != null;
+        Cursor = hit != null || linked ? Cursors.Hand : Cursors.IBeam;
+        if (pressedEntry != null && canvas.Transcript.CellAt(e.Location) != canvas.SelectionStart)
+            pressedEntry = null;
+        if (draggingScroll) { DragScrollbar(e.Y); Redraw(); }
+        else if (dragging != null && Capture)
+        {
+            var placement = canvas.Transcript.Placements.FirstOrDefault(p => p.Tile == dragging);
+            if (placement.Body.IsEmpty) return;
+            dragging.Drag(placement.Body.Size, e.X - lastPointer.X, e.Y - lastPointer.Y, rightButton);
+            lastPointer = e.Location;
+            if (dragging.IsImage) Invalidate(Rectangle.Intersect(canvas.Area, placement.Body));
+            else Invalidate();
+        }
+        else if (Capture && e.Button == MouseButtons.Left && canvas.SelectionStart.HasValue &&
+            canvas.Transcript.CellAt(e.Location) is { } cell)
+        {
+            canvas.SelectionEnd = cell;
+            Invalidate();
+        }
+    }
+
+    protected override void OnMouseUp(MouseEventArgs e)
+    {
+        vi?.Matrix?.Release();
+        selectingSource = false;
+        if (pressedEntry != null && e.Button == MouseButtons.Left && canvas != null &&
+            !canvas.Selected && pipe?.Reading == true && canvas.Transcript.LinkAt(e.Location) == pressedEntry)
+        {
+            canvas.Deselect();
+            if (!pressedEntry.Directory)
+                Open(new ViewRequest([pressedEntry.Path], false));
+            else if (pipe.Navigate(pressedEntry.Path))
+                Send(KeyEncoder.Encode(Keys.Control | Keys.Shift | Keys.F12, false)!);
+        }
+        pressedEntry = null;
+        if (dragging != null && rightButton && e.Location == clickOrigin) dragging.RightClick();
+        dragging = null;
+        draggingScroll = false;
+        Capture = false;
+        Invalidate();
+    }
+
+    protected override void OnMouseCaptureChanged(EventArgs e)
+    {
+        if (!Capture)
+        {
+            vi?.Matrix?.Release();
+            selectingSource = false;
+            pressedEntry = null;
+            draggingScroll = false;
+            dragging = null;
+        }
+        base.OnMouseCaptureChanged(e);
+    }
+
+    protected override void OnDragEnter(DragEventArgs e)
+    {
+        if (canvas?.Screen.AlternateScreen == false &&
+            e.Data?.GetDataPresent(DataFormats.FileDrop) == true) e.Effect = DragDropEffects.Copy;
+    }
+
+    protected override void OnDragDrop(DragEventArgs e)
+    {
+        if (e.Data?.GetData(DataFormats.FileDrop) is string[] files && files.Length > 0)
+            Open(new ViewRequest(files, false));
+    }
+
+    protected override void OnFormClosing(FormClosingEventArgs e)
+    {
+        if (e.CloseReason == CloseReason.UserClosing && vi?.Dirty == true)
+        {
+            e.Cancel = true;
+            if (lisp?.Visible == true) lisp.Toggle();
+            vi.WarnUnsaved();
+        }
+        base.OnFormClosing(e);
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            blink.Dispose();
+            aiFrames.Dispose();
+            windowIcon.Dispose();
+            zoom.Dispose();
+            EndLink();
+            pipe?.Dispose();
+            session?.Dispose();
+            vi?.Dispose();
+            lisp?.Dispose();
+            canvas?.Dispose();
+            canvas = null;
+        }
+        base.Dispose(disposing);
+    }
+}
