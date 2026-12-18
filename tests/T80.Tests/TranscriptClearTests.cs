@@ -30,7 +30,7 @@ public sealed class TranscriptClearTests
         canvas.Reflow();
         using var image = new LispSession();
         using var editor = new ViDesk(image, canvas.Reflow);
-        editor.ReturnToShell = flow.ReturnToCaret;
+        editor.LastPaneClosed = flow.ReturnToCaret;
         editor.Open(path);
         editor.Type(':');
         editor.Type('q');

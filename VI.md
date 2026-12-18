@@ -2,7 +2,9 @@
 
 At a T80 PowerShell prompt, type `vi file` or `vi` for a scratch buffer. `vim` works too. Existing commands keep their names. `Edit-T80` is always available in the built-in PowerShell session. Paths are literal, relative to the shell's working directory. Opening a file never evaluates it.
 
-From another shell, run `.\out\t80.exe -Vi [file]`. It starts a no-profile PowerShell session behind the editor. Ctrl+Shift+E hides or resumes the editor, including unsaved work. The last `:q` returns to the running terminal. While editing, the [shell link](LINK.md) reports `vi` and rejects remote input.
+From another shell, run `.\out\t80.exe -Vi [file]`. It starts a no-profile PowerShell session behind the editor. Ctrl+Shift+E hides or resumes the editor, including unsaved work. While editing, the [shell link](LINK.md) reports `vi` and rejects remote input.
+
+The last `:q` closes the window when T80 started with a file path, `-Vi` or `-Vim`. If you typed `vi` at a T80 prompt, the last `:q` returns to that prompt. With multiple panes, `:q` closes only the active pane.
 
 The block cursor means normal mode. A two-pixel vertical bar means insert mode. Type `i`, enter text, press Esc, then type `:wq` and press Enter. In a scratch buffer, supply a name after `:wq`. Esc also cancels a prefix, a selection or the command line. Use Ctrl+V, Ctrl+Shift+V or Shift+Insert to paste text literally.
 

@@ -32,7 +32,7 @@ internal sealed partial class ViDesk : IDisposable
     }
 
     internal ViPanes Panes { get; private set; }
-    internal Action? ReturnToShell { get; set; }
+    internal Action? LastPaneClosed { get; set; }
     internal bool Visible { get; private set; }
     internal bool Dirty => buffers.Any(b => b.Dirty);
     internal bool Inserting => insert;

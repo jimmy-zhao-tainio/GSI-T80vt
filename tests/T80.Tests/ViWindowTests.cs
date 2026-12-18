@@ -35,10 +35,11 @@ public sealed class ViWindowTests
             string path = Path.Combine(dir.FullName, "buffer.lisp");
             const string original = "alpha beta\n#.(defparameter *surprise* 1)\n";
             File.WriteAllText(path, original);
-            using var window = new TerminalWindow(["-NoLink", "-Vi", path]);
+            using var window = new TerminalWindow(["-NoLink", "-NoProfile"]);
             window.FormBorderStyle = FormBorderStyle.None;
             window.StartSession();
             var vi = window.Editor;
+            vi.Open(path);
             var lisp = window.Desk;
             var document = vi.Panes.Current.Document;
             string Body() => document.Text.ToString();
@@ -140,6 +141,8 @@ public sealed class ViWindowTests
             Assert.True(window.PreProcessMessage(ref f6));
             Assert.True(vi.Visible);
             Enter(":wqa\n");
+            await Task.Yield();
+            Assert.False(window.IsDisposed);
             Assert.False(vi.Visible, vi.Message);
             Assert.Null(window.Display.Transcript.Focus);
             Assert.Null(vi.Message);

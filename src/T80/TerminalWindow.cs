@@ -113,8 +113,16 @@ internal sealed class TerminalWindow : Form
         canvas = new TerminalCanvas(ClientSize, scale);
         lisp = new LispDesk(canvas.Transcript, Redraw);
         vi = new ViDesk(lisp.Image, RefreshEditor);
-        vi.ReturnToShell = () =>
+        var ui = SynchronizationContext.Current!;
+        bool editorLaunch = Program.Vi(args, out var file);
+        vi.LastPaneClosed = () =>
         {
+            if (editorLaunch)
+            {
+                // Finish dispatching the Vi command before disposing its window.
+                ui.Post(_ => { if (!IsDisposed) Close(); }, null);
+                return;
+            }
             viResult = null;
             caret = true;
             canvas.Transcript.ReturnToCaret();
@@ -131,7 +139,6 @@ internal sealed class TerminalWindow : Form
             Redraw();
         };
         var screen = canvas.Screen;
-        var ui = SynchronizationContext.Current!;
         try
         {
             pipe = new ViewPipe(Open);
@@ -140,7 +147,7 @@ internal sealed class TerminalWindow : Form
                 screen.Columns, screen.Rows, ui, Receive, Exit);
             screen.Reply += session.Send;
             blink.Start();
-            if (Program.Vi(args, out var file)) vi.Open(file);
+            if (editorLaunch) vi.Open(file);
             if (Program.Lisp(args) && lisp.Open(args.ElementAtOrDefault(1)) &&
                 args[0].Equals("-Run", StringComparison.OrdinalIgnoreCase)) _ = lisp.Evaluate();
             if (linkOnStart) ToggleLink();

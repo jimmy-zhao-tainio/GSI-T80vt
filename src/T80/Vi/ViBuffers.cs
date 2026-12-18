@@ -106,6 +106,6 @@ internal sealed partial class ViDesk
         recording.Clear();
         Message = null;
         Visible = false;
-        ReturnToShell?.Invoke();
+        LastPaneClosed?.Invoke();
     }
 }
