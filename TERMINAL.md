@@ -45,7 +45,6 @@ The session uses PSReadLine to recognize simple, standalone listing commands and
 | Ctrl+C | Copy selected text, otherwise send the interrupt to the shell |
 | Ctrl+Shift+C or Ctrl+Shift+V | Copy or paste |
 | Ctrl+plus, Ctrl+minus, Ctrl+0 | Change or reset the integer VGA scale |
-| Ctrl+Shift+M | Switch monochrome and ANSI color |
 
 Images open centered with the entire image visible. Fit follows the pane as you resize the window or switch to inspection. Manual zoom, pan and 1:1 keep their scale through a resize. Press R to restore fit.
 

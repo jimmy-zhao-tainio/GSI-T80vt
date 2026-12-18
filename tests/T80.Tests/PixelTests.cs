@@ -5,6 +5,26 @@ namespace T80.Tests;
 public class PixelTests
 {
     [Fact]
+    public void AnsiTextUsesWhiteInkAndMonochromeHighlights()
+    {
+        using var canvas = new TerminalCanvas(new(160, 64), 1);
+        canvas.Screen.Feed("\e[31m█\e[38;5;46m█\e[38;2;0;0;255m█\e[41m \e[40m \e[0;7m \e[0;4m ");
+        using var target = new Bitmap(160, 64);
+        using (var g = Graphics.FromImage(target)) canvas.Paint(g, false);
+
+        int Pixel(int column, int row = 8) =>
+            target.GetPixel(canvas.Area.X + 8 * column + 4, canvas.Area.Y + row).ToArgb();
+        Assert.Equal(Color.White.ToArgb(), Pixel(0));
+        Assert.Equal(Color.White.ToArgb(), Pixel(1));
+        Assert.Equal(Color.White.ToArgb(), Pixel(2));
+        Assert.Equal(Color.FromArgb(72, 72, 72).ToArgb(), Pixel(3));
+        Assert.Equal(Color.Black.ToArgb(), Pixel(4));
+        Assert.Equal(Color.White.ToArgb(), Pixel(5));
+        Assert.Equal(Color.Black.ToArgb(), Pixel(6));
+        Assert.Equal(Color.White.ToArgb(), Pixel(6, 14));
+    }
+
+    [Fact]
     public void VgaCellsUseOneAtlasGlyphPerScalarAndRetainOriginalTextForCopy()
     {
         using var source = new Bitmap(typeof(TerminalCanvas).Assembly.GetManifestResourceStream("Vga.bmp")!);

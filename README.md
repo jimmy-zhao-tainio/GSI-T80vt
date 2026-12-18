@@ -35,11 +35,10 @@ Run `.\out\t80.exe` for a PowerShell prompt. The terminal loads its commands int
 | `inspect .\samples\Trefoil.stl` | Open a model at window size. |
 | `vi .\VI.md` | Edit the file with the shell still running. |
 | Ctrl+Shift+L | Enter the Common Lisp editor. |
-| Ctrl+Shift+M | Switch between monochrome and ANSI color. |
 
 Images open fitted to the available space. The wheel changes magnification about the pixel under the pointer. Double-click switches between fit and 1:1. The upper magnification setting is 4096×.
 
-The character generator has 256 slots, each 8 × 16 pixels. Characters outside the VGA repertoire select a slot by their low byte. U+2601 therefore displays as a smiling face. Copying the cell returns U+2601.
+The monochrome character generator has 256 slots, each 8 × 16 pixels. Characters outside the VGA repertoire select a slot by their low byte. U+2601 therefore displays as a smiling face. Copying the cell returns U+2601.
 
 ## Editor
 

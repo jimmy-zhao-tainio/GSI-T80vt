@@ -134,11 +134,11 @@ internal sealed class VgaSurface : IDisposable
         if (strike) Fill(new Rectangle(x, y + 8 * Scale, CellWidth, Scale), ink);
     }
 
-    internal void Write(Cell cell, int x, int y, bool selected, bool color)
+    internal void Write(Cell cell, int x, int y, bool selected)
     {
-        int fg = color && cell.Foreground >= 0 ? Black | cell.Foreground : White;
-        int bg = color && cell.Background >= 0 ? Black | cell.Background : Black;
-        if (!color && cell.Background is > 0 and not 0x0C0C0C) bg = unchecked((int)0xff484848);
+        int fg = White;
+        // ANSI black in the Windows palette is 0x0C0C0C.
+        int bg = cell.Background is > 0 and not 0x0C0C0C ? unchecked((int)0xff484848) : Black;
         if (cell.Inverse) (fg, bg) = (bg, fg);
         if (selected) (fg, bg) = (Black, White);
         int slot = !string.IsNullOrEmpty(cell.Text) && Rune.TryGetRuneAt(cell.Text, 0, out var rune)

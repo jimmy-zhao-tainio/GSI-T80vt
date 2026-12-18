@@ -11,7 +11,6 @@ internal sealed class TerminalCanvas : IDisposable
     internal Transcript Transcript { get; }
     internal Rectangle Area { get; private set; }
     internal VgaSurface Font { get; private set; }
-    internal bool ColorMode { get; set; }
     internal Rectangle CaretBounds { get; private set; }
     internal Position? SelectionStart, SelectionEnd;
     internal bool Selected => SelectionStart.HasValue && SelectionEnd.HasValue && SelectionStart != SelectionEnd;
@@ -105,7 +104,7 @@ internal sealed class TerminalCanvas : IDisposable
             {
                 bool marked = selected && (line.Index > a.Line || line.Index == a.Line && c >= a.Column)
                     && (line.Index < b.Line || line.Index == b.Line && c <= b.Column);
-                Font.Write(cells[c], Area.X + c * Font.CellWidth, line.Y, marked, ColorMode);
+                Font.Write(cells[c], Area.X + c * Font.CellWidth, line.Y, marked);
             }
             if (line.Index == Screen.TopLine + Screen.CursorY)
                 CaretBounds = new(Area.X + Screen.CursorX * Font.CellWidth,

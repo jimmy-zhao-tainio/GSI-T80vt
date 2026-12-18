@@ -448,12 +448,8 @@ internal sealed class TerminalWindow : Form
             Paste();
             return true;
         }
-        if (keys == (Keys.Control | Keys.Shift | Keys.M))
-        {
-            canvas.ColorMode = !canvas.ColorMode;
-            Invalidate();
-            return true;
-        }
+        // Keep the former shortcut from submitting the command line as Ctrl+M.
+        if (keys == (Keys.Control | Keys.Shift | Keys.M)) return true;
         if (keys.HasFlag(Keys.Control) && !keys.HasFlag(Keys.Alt) &&
             key is Keys.Oemplus or Keys.OemMinus or Keys.Add or Keys.Subtract or Keys.D0)
         {
