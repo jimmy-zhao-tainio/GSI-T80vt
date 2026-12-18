@@ -4,11 +4,21 @@ For two-way access to an existing terminal from an agent or another local progra
 
 For programmable instruments, structural editing, evaluation, live changes and the command-line Lisp runner, see the [Common Lisp operator manual](LISP.md). The [warning-time application](samples/warning.lisp) works directly with the observations described here.
 
-DML stands for Dynamic Media Language. Version 1 accepts a definition of what to measure, an ordered stream of measurements and a set of numerical tests called watches. A `.gsi` file holds the work between processes. You can operate it entirely from a shell. The terminal gives the same evidence a second presentation.
+The workspace stores ordered measurements and the results of numerical tests called watches. PowerShell and the terminal display read the same `.gsi` file.
+
+## Prepare the sample workspace
+
+After [building the terminal](README.md#build-and-test), run these commands from the repository root. Choose a fresh directory for each verification run.
+
+```powershell
+dotnet publish src/Dml/Dml.csproj -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -p:DebugType=none -o out
+.\tools\Qualification\Verify.ps1 -WorkDirectory .\out\trial
+Copy-Item .\out\trial\qualification.gsi .\out\qualification.gsi
+```
 
 ## Pick up the investigation
 
-Run these commands from the repository root with the [published executables](README.md#build-and-test). First [generate the example workspace](README.md#warning-time-analysis). For a separate run, use `.\tools\Qualification\Verify.ps1` and set `$f` to the path printed at the end.
+Run these commands from the repository root with the sample workspace. For a separate run, use `.\tools\Qualification\Verify.ps1` and set `$f` to the path printed at the end.
 
 ```powershell
 $f = '.\out\qualification.gsi'
@@ -127,6 +137,6 @@ dml notes FILE [AFTER_NOTE]
 
 ## Reproduce the qualification
 
-Run `.\tools\Qualification\Verify.ps1` after publishing. It retains a new temporary directory containing the generator output, expected values and workspace. Supply `-WorkDirectory` to choose a new directory. The generator derives the expected results from the synthetic cohort schedule independently of the DML evaluator. The script reopens the file in separate processes, checks both revisions, compares policies, revisits the pinned question, verifies the source readings and replies, and checks both intervention intervals.
+Run `.\tools\Qualification\Verify.ps1` after publishing. It retains a new temporary directory containing the generator output, expected values and workspace. Supply `-WorkDirectory` to choose a new directory. The generator derives the expected results directly from the synthetic cohort schedule. The script reopens the file in separate processes, checks both revisions, compares policies, revisits the pinned question, verifies the source readings and replies, and checks both intervention intervals.
 
 This is a local, single-writer SQLite workspace in WAL mode. Keep associated files together and close writers before taking a clean, checkpointed copy. Protect the file as you would the original data. Notes and hashes provide a working record without access control or tamper protection. No background collector runs between appends. Closing Type 80 ends its shell job. An independent producer can still append to the workspace.

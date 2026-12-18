@@ -10,7 +10,7 @@ Wrap a zero-argument function in [`vi-interactive`](VI.md#interactive-lisp-comma
 
 ## First session
 
-Run these from the project directory after [publishing](README.md#build-and-test). For the warning comparison, [generate the workspace](README.md#warning-time-analysis) first.
+Run these from the project directory after [publishing](README.md#build-and-test). For the warning comparison, [prepare the sample data](#warning-time) first.
 
 ```powershell
 .\out\t80.exe -Lisp
@@ -109,7 +109,7 @@ The native vocabulary lives in [instrument.lisp](src/T80.Lisp/instrument.lisp) i
 
 The inspector itself is [written in Lisp](src/T80.Lisp/instrument.lisp). Try `(browse '((alpha 3) (beta 7)))`. Move up and down, right into a value, left back out. The current item is available as `*point*`. Ctrl+I inspects the last result without re-evaluating the source. It can also browse vectors and hash-table entries. A Lisp printer may itself have behavior.
 
-### DML observations
+### Reading observations
 
 ```lisp
 (let* ((s (study "out/qualification.gsi" "tight@2"))
@@ -123,13 +123,13 @@ The inspector itself is [written in Lisp](src/T80.Lisp/instrument.lisp). Try `(b
 
 Run from the repository root. Expect `tight@2`, 10,000 subjects, step 60 and readings 102, 124, 124, 124. `study` fixes the input revision. `subjects`, `confirmations` and `onsets` return aligned vectors. A missing confirmation is `nil`. `readings` returns a vector starting at the requested step, with `nil` for gaps or missing values. Its default interval is 120 steps from 0. `rule` returns the left signal, comparison, right signal, factor, offset and consecutive count. `beside-source` resolves a file relative to the source directory.
 
-This bridge reads [DML workspaces](OPERATOR.md). A producer advances a workspace independently with `dml append`. Running the Lisp query again reads another revision if the reference follows the head. The DML program never evaluates Lisp. There is no implicit polling in the display.
+The display holds the revision selected when it opened. To read newly recorded observations, run the query again with a reference that follows the head.
 
 ## The applications
 
 ### Warning time
 
-[warning.lisp](samples/warning.lisp) uses the local `out\qualification.gsi`. To recreate it, run `.\tools\Qualification\Verify.ps1` and keep the resulting workspace. You can pass its path to `warning-desk` or use the command-line form below. Place it next to the published `t80.exe` as `qualification.gsi` for the default graphical launch.
+[Generate the sample workspace](OPERATOR.md#prepare-the-sample-workspace) from the repository root, then run `.\out\t80.exe -Run .\out\samples\warning.lisp`. The [program](samples/warning.lisp) reads `out\qualification.gsi`. To use another workspace, pass its path to `warning-desk` or use the command-line form below.
 
 The two policies share one subject, one sample and one required response interval. The field orders the 1,429 queues with recorded backlogs by subject. A square means enough warning, a cross means late and a dot means no confirmed warning. Click a case in either field. Left and Right jump between queues where the two warning times differ. Up, Down and the wheel adjust the response interval. Home returns to q00056 at five steps.
 

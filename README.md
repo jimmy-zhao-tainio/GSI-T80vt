@@ -17,11 +17,10 @@ Use Windows x64 with the .NET 9 SDK. Run the following in PowerShell from the re
 ```powershell
 dotnet test GSI-T80vt.sln -c Release -- xUnit.MaxParallelThreads=4
 dotnet publish src/T80/T80.csproj -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -p:DebugType=none -o out
-dotnet publish src/Dml/Dml.csproj -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -p:DebugType=none -o out
 .\out\t80.exe -NoLink -Demo
 ```
 
-The first publish builds the terminal, the Lisp worker and the shell link. The second builds the DML command-line tools. Keep the contents of `out` together. The target machine needs the .NET 9 Desktop Runtime. The integration tests run local PowerShell scripts and use PSReadLine.
+Publishing builds the terminal, the Lisp worker and the shell link. Keep the contents of `out` together. The target machine needs the .NET 9 Desktop Runtime. The integration tests run local PowerShell scripts and use PSReadLine.
 
 **Local operator access.** A standard launch enables the [shell link](LINK.md). A process in the same Windows logon that can run the companion can read the screen and enter commands with the shell's permissions. Put `-NoLink` first to start with access disabled. Ctrl+Shift+F8 disconnects an attached operator and toggles access.
 
@@ -91,24 +90,13 @@ The [orbital transfer program](samples/orbit.lisp) integrates motion between cir
 
 ## Warning time analysis
 
-The [DML example](OPERATOR.md) applies two warning rules to the same observations from 10,000 synthetic queues. The verification script creates a workspace and checks the results. Use a fresh directory for each run.
-
-```powershell
-.\tools\Qualification\Verify.ps1 -WorkDirectory .\out\trial
-Copy-Item .\out\trial\qualification.gsi .\out\qualification.gsi
-.\out\t80.exe -Run .\out\samples\warning.lisp
-```
+The [warning time program](samples/warning.lisp) compares two rules against the same observations from 10,000 synthetic queues. Select a queue in either field to inspect both thresholds at the same instant.
 
 ![Two warning policies evaluated on the same queues. The selected queue crosses the two thresholds at different times.](docs/images/warning.png)
 
 Each field contains the same 1,429 queues with a recorded backlog. For queue `q06076`, the backlog began at step 56. The rule on the left issued its warning at step 58. The rule on the right issued it at step 50.
 
-The observations can also be inspected by address from PowerShell.
-
-```powershell
-.\out\dml.exe why .\out\qualification.gsi 'tight@2/slow/q06076'
-.\out\t80.exe -Open .\out\qualification.gsi 'tight@2/slow/q06076'
-```
+See the [Common Lisp manual](LISP.md#warning-time) for the sample data and controls.
 
 ## Operator interfaces
 
@@ -122,4 +110,4 @@ In Vi, [`:ai`](VI.md#ai-in-the-editor) uses a local Codex installation. It sends
 
 ## Manuals
 
-[Terminal](TERMINAL.md) · [Editor](VI.md) · [Structural Correlator](VI.md#structural-correlator) · [Common Lisp](LISP.md) · [DML](OPERATOR.md) · [Shell link](LINK.md)
+[Terminal](TERMINAL.md) · [Editor](VI.md) · [Structural Correlator](VI.md#structural-correlator) · [Common Lisp](LISP.md) · [Shell link](LINK.md)
