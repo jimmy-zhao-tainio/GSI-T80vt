@@ -9,6 +9,14 @@ internal static class Batch
 {
     internal static int Run(string path, string[] events, bool observe = false)
     {
+        using var cancel = new CancellationTokenSource();
+        void Interrupt(object? sender, ConsoleCancelEventArgs e)
+        {
+            cancel.Cancel();
+            DotCL.ConditionSystem.RequestInterrupt();
+            e.Cancel = true;
+        }
+        Console.CancelKeyPress += Interrupt;
         try
         {
             string file = Path.GetFullPath(path);
@@ -37,7 +45,8 @@ internal static class Batch
             if (split >= 0) events = events[..split];
             if (observe && events.Length > 0) throw new ArgumentException("Expected -- before script arguments.");
             var reply = image.Run(new Request("eval", source,
-                Directory: Path.GetDirectoryName(file) + Path.DirectorySeparatorChar));
+                Directory: Path.GetDirectoryName(file) + Path.DirectorySeparatorChar), cancel.Token);
+            cancel.Token.ThrowIfCancellationRequested();
             if (observe)
             {
                 if (reply.Error != null) throw new InvalidOperationException(reply.Error);
@@ -55,7 +64,7 @@ internal static class Batch
                         new("event", Handle: reply.Handle, Key: "CLICK", Part: part, X: int.Parse(x), Y: int.Parse(y)),
                     _ => throw new ArgumentException("Expected KEY or click,part,x,y.")
                 };
-                reply = image.Run(input);
+                reply = image.Run(input, cancel.Token);
                 Emit(reply, ev);
             }
             return 0;
@@ -65,6 +74,7 @@ internal static class Batch
             Console.Error.WriteLine(ex.Message.ReplaceLineEndings(" "));
             return 2;
         }
+        finally { Console.CancelKeyPress -= Interrupt; }
     }
 
     private static void Emit(Reply reply, string command)

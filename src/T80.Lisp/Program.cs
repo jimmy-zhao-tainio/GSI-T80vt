@@ -12,6 +12,7 @@ internal static class Program
 {
     private static readonly object gate = new();
     private static bool evaluating;
+    private static CancellationTokenSource? active;
     private static int received, cancelled;
     public static int Main(string[] args)
     {
@@ -45,7 +46,11 @@ internal static class Program
                         if (request.Op == "interrupt")
                         {
                             cancelled = received;
-                            if (evaluating) ConditionSystem.RequestInterrupt();
+                            if (evaluating)
+                            {
+                                active?.Cancel();
+                                ConditionSystem.RequestInterrupt();
+                            }
                         }
                         else if (request.Op == "search-answer" && request.Answer is { } answer)
                             answers.Add(answer);
@@ -74,14 +79,20 @@ internal static class Program
             var scopes = new ScopeWire();
             foreach (var (sequence, request) in queue.GetConsumingEnumerable())
             {
-                lock (gate) evaluating = sequence > cancelled;
+                using var interrupt = new CancellationTokenSource();
+                lock (gate)
+                {
+                    evaluating = sequence > cancelled;
+                    active = interrupt;
+                }
                 Reply reply;
-                try { reply = evaluating ? host.Run(request) : new Reply(Error: "Interrupted before evaluation."); }
+                try { reply = evaluating ? host.Run(request, interrupt.Token) : new Reply(Error: "Interrupted before evaluation."); }
                 finally
                 {
                     lock (gate)
                     {
                         evaluating = false;
+                        active = null;
                         ConditionSystem.DiscardInterrupt();
                     }
                 }
@@ -123,6 +134,7 @@ internal sealed class Image
     private readonly HashSet<string> bindings = [];
     private readonly ViBindings vi = new();
     private ViInvocation? editor;
+    private CancellationToken cancellation;
     private int next, start, end;
 
     private readonly Func<SearchCall, string>? search;
@@ -141,7 +153,7 @@ internal sealed class Image
         SetStandardOutput(output);
         SetErrorOutput(output);
         Instruments.Register();
-        Register("%observe", args => Surveys.Invoke(args, arguments != null, emit, editor));
+        Register("%observe", args => Surveys.Invoke(args, arguments != null, emit, editor, cancellation));
         Register("%vi-editor", args =>
         {
             if (editor != null) return editor.Call(args);
@@ -173,8 +185,9 @@ internal sealed class Image
         if (arguments is { Length: > 0 }) SetSpecial("*arguments*", ToLispList(arguments));
     }
 
-    public Reply Run(Request r)
+    public Reply Run(Request r, CancellationToken token = default)
     {
+        cancellation = token;
         start = end = 0;
         output.Take();
         Reply answer;
@@ -200,7 +213,7 @@ internal sealed class Image
             answer = new Reply(Value: output.Take(), Error: reason[..Math.Min(1024, reason.Length)],
                 Offset: start, End: end);
         }
-        finally { editor = null; }
+        finally { editor = null; cancellation = default; }
         return answer with { Bindings = [.. bindings], Vi = vi.TakeChanges() };
     }
 

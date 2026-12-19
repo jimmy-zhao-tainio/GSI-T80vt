@@ -36,6 +36,13 @@
   "Compare the supplied or current changed paths with their historical companions."
   (apply #'%observe "changes" *source-directory* limit repository commits support changed))
 
+(defun coupling (repository anchor scope &key (revision "HEAD") (commits 500)
+                 (support 3) (limit 64) (offset 0) family exclude-directories exclude-suffixes)
+  "Compare external C# changes in scope commits with and without the anchor."
+  (apply #'%observe "coupling" *source-directory* limit repository anchor scope
+         revision commits support offset family (length exclude-directories)
+         (append exclude-directories exclude-suffixes)))
+
 (defun corr-wait (ref &key (seconds 600))
   "Wait for a complete search. Signal a condition on error or timeout."
   (loop repeat (ceiling (* 20 seconds))
@@ -55,7 +62,8 @@
 
 (defun %measurement (cell)
   (let ((count (getf cell :count)) (base (getf cell :denominator)))
-    (cond (base (format nil "~D/~D" count base))
+    (cond ((getf cell :display))
+          (base (format nil "~D/~D" count base))
           ((and count (plusp count)) (format nil "+~D~A" count (if (getf cell :partial) "?" "")))
           (t (%mark cell)))))
 
@@ -85,11 +93,32 @@
          (slash (position-if (lambda (c) (or (char= c #\/) (char= c #\\))) path :from-end t)))
     (format nil "~A:~D" (if slash (subseq path (1+ slash)) path) (getf site :line))))
 
+(defun %coupling-page (report row page)
+  (let* ((cols (getf report :timeline)) (a (getf (getf report :query) :anchor))
+         (mask (getf row :eligible)) (hits (getf row :touched)))
+    (if (zerop page)
+        (%wrapped-lines (list (concatenate 'string "A  " a)
+                              (concatenate 'string "B  " (getf row :label))
+                              (format nil "~D eligible   ~D absent   ~D unknown"
+                                      (count #\1 mask) (count #\0 mask) (count #\? mask))))
+        (loop for i from (* 9 (1- page))
+              for col in (nthcdr i cols) repeat 9
+              for changed = (char= (char hits i) #\1)
+              for state = (case (char mask i)
+                            (#\0 "absent") (#\? "unknown")
+                            (t (if (getf col :anchor)
+                                   (if changed "A + B" "A only")
+                                   (if changed "B only" "neither"))))
+              collect (format nil "~A  ~8A  ~A" (getf col :date) state (getf col :id))))))
+
 (defun observation-table (report)
   "A live matrix over a report. *point* follows the selected observation."
   (let* ((rows (getf report :rows)) (names (getf report :columns))
-         (n (length rows)) (span (min 4 (length names))) (width (floor 48 span))
-         (at (or (position-if (lambda (item)
+         (n (length rows)) (span (min 4 (length names)))
+         (history (equal (getf report :instrument) "coupling"))
+         (width (if history 12 (floor 48 span)))
+         (label-width (if history 38 26))
+         (at (or (and history 0) (position-if (lambda (item)
                                 (let ((marks (mapcar #'%mark (getf item :cells))))
                                   (and (member "." marks :test #'equal)
                                        (intersection marks '("+" "~") :test #'equal)))) rows) 0))
@@ -106,6 +135,7 @@
                   (lines
                     (cond
                       (notes (%wrapped-lines (getf report :notes)))
+                      (history (%coupling-page report item page))
                       ((plusp page)
                        (%wrapped-lines (append (list (getf item :label) (getf item :detail))
                                                (%evidence-lines visible cells))))
@@ -118,18 +148,20 @@
                                                    (%fit (%site-name site) 50 t)
                                                    (or (getf cell :detail) "")))
                                        (%fit (or (getf site :text) (getf cell :detail) "") 77)))))))
-                  (start (* 9 (max 0 (if notes page (1- page))))))
+                  (start (if (and history (not notes)) 0 (* 9 (max 0 (if notes page (1- page)))))))
              (setf *point* item
-                   pages (if (or notes (plusp page)) (max 1 (ceiling (length lines) 9)) 1))
+                   pages (cond ((and history (not notes)) (ceiling (length (getf report :timeline)) 9))
+                               ((or notes (plusp page)) (max 1 (ceiling (length lines) 9)))
+                               (t 1)))
              (apply #'stack
                     (dim (format nil "~A~A" (%fit (if (< n (getf report :total))
                                                      (format nil "~D/~D  of ~D" (1+ at) n (getf report :total))
-                                                     (format nil "~D/~D" (if item (1+ at) 0) n)) 28)
+                                                     (format nil "~D/~D" (if item (1+ at) 0) n)) (+ label-width 2))
                                              (across visible)))
                     (append
                       (loop for i from top below (min n (+ top 10)) for r = (nth i rows)
                             for line = (format nil "~A~A~A" (if (= i at) "> " "  ")
-                                               (%fit (getf r :label) 26)
+                                               (%fit (getf r :label) label-width history)
                                                (across (mapcar #'%measurement (columns (getf r :cells)))))
                             collect (if (= i at) (text line) (dim line)))
                       (list (dim (if (or notes (plusp page))

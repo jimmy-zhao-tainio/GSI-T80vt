@@ -194,6 +194,7 @@ Use `--observe` for one machine-readable record per source observation or reques
 
 ```powershell
 & $machine --observe .\out\samples\vi-observe.lisp -- decisions .\src\T80.Analysis
+& $machine --observe .\out\samples\vi-observe.lisp -- coupling . src/T80/Vi/ViDesk.cs src/T80/Vi
 & $machine --observe .\out\samples\disagreement.lisp -- .\src .\tests
 ```
 

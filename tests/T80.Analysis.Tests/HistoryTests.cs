@@ -124,6 +124,146 @@ public sealed class HistoryTests : IDisposable
         Assert.Throws<ArgumentException>(() => History.Changes(root.FullName, [A], 0, 1, 10));
     }
 
+    [Fact]
+    public void PortableFixtureUsesEveryColumnAndKeepsTheFamilySeparate()
+    {
+        const string main = "000000100000000000110001111001";
+        const string partner = "000000000000000000000001111001";
+        const string family = "000000100000000000110001111011";
+        string all = new('1', 30);
+        var single = CouplingRow.Measure("B", main, all, partner);
+        Assert.Equal((5, 8, 0, 22), (single.Joint, single.WithAnchor, single.Other, single.WithoutAnchor));
+        Assert.Equal(62.5, single.DifferencePp);
+        var expanded = CouplingRow.Measure("B", family, all, partner);
+        Assert.Equal((5, 9, 0, 21), (expanded.Joint, expanded.WithAnchor, expanded.Other, expanded.WithoutAnchor));
+        Assert.Equal(500d / 9, expanded.DifferencePp);
+        Assert.Equal(0d, CouplingRow.Measure("always", main, all, all).DifferencePp);
+        var unknown = CouplingRow.Measure("B", "1010", "?11?", "1001");
+        Assert.Equal((1, 1, 0d), (unknown.WithAnchor, unknown.WithoutAnchor, unknown.DifferencePp));
+        Assert.Throws<ArgumentException>(() => CouplingRow.Measure("B", "1", "10", "0"));
+    }
+
+    private const string Anchor = "Core/Source.cs", Local = "Core/Other.cs", Outside = "Other/Space [1].cs";
+    private CouplingResult Read(CouplingQuery q) => History.Coupling(root.FullName, q);
+
+    [Fact]
+    public void CountsBeforeLimitingAndRanksPositiveZeroNegativeThenUnavailable()
+    {
+        const string busy = "Busy.cs", negative = "A.cs", tie = "Z.cs", late = "Late.cs";
+        Commit("root", Anchor, Local, Outside, busy, negative, tie);
+        Commit("with", Anchor, Outside, tie, busy);
+        var start = Git("rev-parse", "HEAD");
+        Commit("other", Local, busy, negative);
+        Commit("other", Local, busy, negative, late);
+        Commit("other", Local, busy, negative, late);
+        string end = Git("rev-parse", "HEAD");
+        Commit("future", Anchor, negative);
+        var q = new CouplingQuery(Anchor, "Core", end, Support: 1);
+        var report = Read(q);
+        Assert.Equal(end, report.Query.Revision);
+        Assert.Equal(start, report.Timeline[0].Id);
+        Assert.Equal(end, report.Timeline[^1].Id);
+        Assert.Equal([true, false, false, false], report.Timeline.Select(c => c.Anchor));
+        Assert.Equal([negative, busy, late, Outside, tie], report.Field.Select(r => r.Path));
+        Assert.Equal([Outside, tie, busy, negative, late], report.Page().Select(r => r.Path));
+        Assert.Equal([100d, 100d, 0d, -100d, null], report.Page().Select(r => r.DifferencePp));
+        var limited = Read(q with { Limit = 1, Offset = 2 });
+        Assert.Equal(5, limited.Field.Length);
+        Assert.Equal(busy, Assert.Single(limited.Page()).Path);
+        Assert.Equal(4, limited.Cost.GitProcesses);
+        Assert.Equal([busy, negative], Read(q with { Support = 3 }).Page().Select(r => r.Path));
+        var recent = Read(q with { Commits = 2 });
+        Assert.True(recent.Coverage.WindowLimited);
+        Assert.Equal(2, recent.Coverage.Scanned);
+        Assert.All(recent.Field, row => Assert.Null(row.DifferencePp));
+        Assert.Equal(1, Read(q with { Revision = start }).Coverage.Roots);
+        Assert.All(Read(q with { Revision = start }).Field, row => Assert.Null(row.DifferencePp));
+    }
+
+    [Fact]
+    public void CreationDeletionAndRenameUseTheActualParent()
+    {
+        const string renamed = "Other/Renamed.cs";
+        Commit("base", Local);
+        Commit("create A", Anchor);
+        Commit("create B", Anchor, Outside);
+        Commit("joint", Anchor, Outside);
+        Git("mv", "--", Outside, renamed);
+        Commit("rename", Local);
+        Commit("renamed", Local, renamed);
+        File.Delete(Path.Combine(root.FullName, Anchor));
+        Commit("delete A", renamed);
+        Commit("gone", Local, renamed);
+        Commit("recreate", Anchor, renamed);
+        var q = new CouplingQuery(Anchor, "Core/", Support: 1);
+        var result = Read(q);
+        var before = result.Field.Single(row => row.Path == Outside);
+        var after = result.Field.Single(row => row.Path == renamed);
+        Assert.Equal("00110000", before.Eligible);
+        Assert.Equal("01110000", before.Touched);
+        Assert.Equal((1, 1, 1, 1), (before.Joint, before.WithAnchor, before.Other, before.WithoutAnchor));
+        Assert.Equal("00001100", after.Eligible);
+        Assert.Equal("00011111", after.Touched);
+        Assert.Equal((1, 1, 1, 1), (after.Joint, after.WithAnchor, after.Other, after.WithoutAnchor));
+        Assert.Empty(Read(q with { Support = 3 }).Field);
+    }
+
+    [Fact]
+    public void ScopeFilteringFollowsTheAllPathLimitAndRetainsTests()
+    {
+        const string excluded = "Generated/X.cs", suffix = "X.g.cs", lower = "tests/Check.G.cs",
+            sibling = "Core/Source.Part.cs", other = "CoreTests/Tests.cs";
+        Commit("base", Anchor, Local, excluded, suffix, lower, other);
+        Commit("oversized", [Anchor, other, .. Enumerable.Range(1, 49).Select(i => $"blob{i}.txt")]);
+        Commit("outside", other, "Core/Doc.txt");
+        Commit("sibling", sibling, other, lower, excluded, suffix);
+        Commit("main", Anchor, other, lower, excluded, suffix);
+        var q = new CouplingQuery(Anchor, "Core/", Support: 1, ExcludeDirectories: ["Generated", "Tests"], ExcludeSuffixes: [".g.cs"]);
+        var result = Read(q);
+        Assert.Equal(1, result.Coverage.Oversized);
+        Assert.Equal(1, result.Coverage.OutsideScope);
+        Assert.Equal([other, lower], result.Field.Select(r => r.Path));
+        Assert.Equal([false, true], result.Timeline.Select(c => c.Anchor));
+        Assert.Equal([true, true], Read(q with { Family = true }).Timeline.Select(c => c.Anchor));
+        Assert.All(result.Field, row => Assert.Equal(0d, row.DifferencePp));
+    }
+
+    [Fact]
+    public void MergeIsSkippedAndAnInterleavedBranchCannotInventOpportunities()
+    {
+        Commit("root", Anchor, Local);
+        var main = Git("branch", "--show-current");
+        Git("checkout", "-q", "-b", "side");
+        Commit("create outside on side", Local, Outside);
+        Commit("touch on side", Local, Outside);
+        string side = Git("rev-parse", "HEAD");
+        Git("checkout", "-q", main);
+        Commit("independent main", Anchor);
+        Git("merge", "--quiet", "--no-ff", "side", "-m", "merge");
+        Commit("after merge", Anchor, Outside);
+        string latest = Git("rev-parse", "HEAD");
+        var data = Read(new(Anchor, "Core", Support: 1));
+        Assert.Equal(5, data.Coverage.Scanned);
+        var row = Assert.Single(data.Field);
+        Assert.Equal((1, 1, 1, 1), (row.Joint, row.WithAnchor, row.Other, row.WithoutAnchor));
+        Assert.Equal([side, latest], data.Timeline.Where((c,i) => row.Eligible[i] == '1').Select(c => c.Id));
+    }
+
+    [Fact]
+    public void InvalidQueriesAndCancellationNeverBecomeObservedZeros()
+    {
+        var q = new CouplingQuery(Anchor, "Core");
+        foreach (string path in new[] { "../a.cs", "Core/../a.cs", "/Core/A.cs", "C:/Core/A.cs", "Core//x.cs",
+            "Core/./x.cs", "Core/a\0.cs", "Core/a\n.cs", "Core/x.txt", "CoreElse/a.cs" })
+            Assert.Throws<ArgumentException>(() => Read(q with { Anchor = path }));
+        Assert.Throws<ArgumentException>(() => Read(q with { Scope = "." }));
+        Assert.Throws<ArgumentException>(() => Read(q with { Revision = "--all" }));
+        Assert.Throws<ArgumentException>(() => Read(q with { Limit = 201 }));
+        Assert.Throws<ArgumentException>(() => Read(q with { Offset = -1 }));
+        Assert.Throws<OperationCanceledException>(() => History.Coupling(root.FullName, q, new(true)));
+        Assert.Throws<IOException>(() => Read(q));
+    }
+
     public void Dispose()
     {
         // Git marks loose objects read-only on Windows.

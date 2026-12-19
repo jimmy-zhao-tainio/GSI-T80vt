@@ -9,7 +9,8 @@ internal static class Surveys
 {
     private static readonly JsonSerializerOptions Wire = new() { PropertyNamingPolicy = JsonNamingPolicy.KebabCaseLower };
 
-    internal static object? Invoke(object?[] args, bool batch, Action<string>? emit, ViInvocation? editor)
+    internal static object? Invoke(object?[] args, bool batch, Action<string>? emit, ViInvocation? editor,
+        CancellationToken token)
     {
         if (args is not [string op, string directory, var count, .. var rest]) throw Invalid();
         int limit = Positive(count);
@@ -42,8 +43,21 @@ internal static class Surveys
                 break;
             case [string path, var commits, var support, .. var changed] when op == "changes":
                 report = History.Changes(Resolve(path), changed.Select(Name).ToArray(),
-                    Positive(commits), Positive(support), limit);
+                    Positive(commits), Positive(support), limit, token);
                 break;
+            case [string path, string anchor, string scope, string revision, var depth, var support,
+                var offset, var family, var directories, .. var filters] when op == "coupling":
+                int split = Nonnegative(directories);
+                if (split > filters.Length) throw Invalid();
+                var query = new CouplingQuery(anchor, scope, revision, Positive(depth), Positive(support),
+                    limit, Nonnegative(offset), family != null, [.. filters[..split].Select(Name)],
+                    [.. filters[split..].Select(Name)]);
+                var data = History.Coupling(Resolve(path), query, token);
+                if (editor != null) editor.Latest = null;
+                var table = CouplingTable.Create(data, Wire);
+                token.ThrowIfCancellationRequested();
+                emit?.Invoke(table.GetRawText());
+                return ViSearch.Value(table);
             default: throw Invalid();
         }
         if (editor != null) editor.Latest = report;
@@ -53,6 +67,7 @@ internal static class Surveys
     }
 
     private static ArgumentException Invalid() => new("Invalid observation arguments.");
+    private static int Nonnegative(object? value) => value is 0 or 0L ? 0 : Positive(value);
     private static string Name(object? value) => value as string ?? throw new ArgumentException("Expected a string.");
     private static int Positive(object? value) => value switch
     {

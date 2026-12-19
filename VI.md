@@ -176,6 +176,8 @@ Opening uses the original command and records its quoted path in history. Normal
 
 Load `:runtime vi-observe` in a C# buffer. Use `:steps A | B` to align direct calls in methods A and B, `:failures A` for the enclosing handlers and `:decisions .` for repeated decisions. Tab cycles through the [decision plots](OBSERVATIONS.md#decision-plots). Enter opens the selected source pair. Use `:corr` to return or to display a completed query marked `CORR READY`. The [instrument manual](OBSERVATIONS.md) covers the other observations and headless operation.
 
+For [change across a boundary](OBSERVATIONS.md#change-across-a-boundary), run `:coupling . | src/T80/Vi/ViDesk.cs | src/T80/Vi` from the T80 project directory. The table compares edits outside Vi during changes to ViDesk and during other work in Vi. Use Up and Down to choose a file, Space to read the commits, N for coverage and F6 to return. Append `| full-commit-id` to repeat a reading at a fixed revision.
+
 ## Structural Correlator
 
 Run `:corr .` in a source directory. Both axes follow the same files and lines in the same order. The white diagonal pairs each location with itself. A parallel streak means a run of similar expressions occurs elsewhere. Move over it to read the two excerpts. The line numbers refer to the original files.

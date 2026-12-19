@@ -17,8 +17,9 @@ For a small comparison, open `src/T80/Terminal/Shell.cs` and run `:steps ResizeW
 | `:mentions left \| right \| Name \| Kind` | Count occurrences of each supplied term in both scopes. |
 | `:boundaries service \| cli` | Compare selected operations across two or more scopes. |
 | `:companions [repository]` | Compare current changes with paths that have changed together. |
+| `:coupling repo \| anchor \| scope [\| revision]` | Compare external C# edits with and without the anchor in [the same scope](#change-across-a-boundary). |
 
-Paths in Vi are relative to the current buffer directory. Arguments separated by `|` may contain spaces. A scope can be one file or a directory. Decisions and history default to `.`.
+Paths in Vi are relative to the current buffer directory. Arguments separated by `|` may contain spaces. Decisions and companions default to `.`. For coupling, anchor and scope are relative to the repository root.
 
 | Mark | Reading |
 | --- | --- |
@@ -85,11 +86,12 @@ $src = '.\src\T80.Analysis'
 & $machine --observe $survey -- mentions "$src\History.cs" "$src\Consumers.cs" Count Partial
 & $machine --observe $survey -- boundaries .\src\T80 .\src\T80.Lisp
 & $machine --observe $survey -- companions . src/T80.Lisp/Program.cs
+& $machine --observe $survey -- coupling . src/T80/Vi/ViDesk.cs src/T80/Vi
 ```
 
 The sample takes an operation name followed by separate arguments. For steps and failures the first argument after the operation is the source file. For publication use `publication path` or just `path`. In batch mode a single path selects the publication recipe.
 
-`--run` prints the logical display and accepts events. `--observe` emits one UTF-8 JSON object per line for each of the six analysis calls, in evaluation order. The record is the native report before any further Lisp transformation. The ordinary Lisp printer, panel contents and progress polling are excluded. Explicit `corr-page`, `corr-members` and `corr-inspect` calls each emit a record with `instrument` set to `correlator`, the `operation` and its `result`. References belong to the current process. Request all dependent pages and evidence in the same script. A script error or a run with no observations exits with status 2. Check the exit status even if earlier records have arrived.
+`--run` prints the logical display and accepts events. `--observe` emits one UTF-8 JSON object per line for each analysis call, in evaluation order. The record is the native report before any further Lisp transformation. The ordinary Lisp printer, panel contents and progress polling are excluded. Explicit `corr-page`, `corr-members` and `corr-inspect` calls each emit a record with `instrument` set to `correlator`, the `operation` and its `result`. References belong to the current process. Request all dependent pages and evidence in the same script. A script error or a run with no observations exits with status 2. Check the exit status even if earlier records have arrived.
 
 ```powershell
 $report = & $machine --observe $survey -- boundaries .\src\T80 .\src\T80.Lisp |
@@ -184,6 +186,41 @@ Both comparisons put present versus absent rows first and retain up to three sou
 The default anchors are the staged, unstaged and untracked paths of the working tree. Supply repository-relative paths to test a proposed change set. Git runs locally with optional locks, lazy fetching and working-tree filters disabled. A path is compared with files changed in the same eligible commits. Companions outside the change set sort first, then shared count and proportion. Each pair includes up to three commit examples.
 
 The window covers the latest 500 non-merge commits by default, up to 5,000. The minimum shared count defaults to three. Commits changing more than 50 paths and apparent roots of shallow histories are excluded. Renames count as deletion and addition. Each Git call has a 30-second deadline and a 16-million-character output bound. A companion may have been intentionally left unchanged.
+
+## Change across a boundary
+
+From the project directory, load `:runtime vi-observe` and run the following command.
+
+```text
+:coupling . | src/T80/Vi/ViDesk.cs | src/T80/Vi
+```
+
+The table opens on the largest difference. A is the file inside the scope directory. Each row is a file B outside it. Read both fractions before following a lead. For example, at T80 revision `d958911`, TerminalWindow.cs changed in 3/4 ViDesk edits and 2/3 other Vi edits. The difference is only +8.3 percentage points.
+
+Up and Down select B. Space advances from the full paths to dated commits, oldest displayed first. Read `A + B` alongside `A only`, `B only` and `neither`. Backspace goes back. N shows the pinned revision, scope and exclusions. F6 returns to Vi.
+
+```lisp
+(coupling "." "src/T80/Vi/ViDesk.cs" "src/T80/Vi"
+          :revision "HEAD" :commits 500 :support 3 :limit 64 :offset 0
+          :exclude-directories '("Build/" "Demos/" "vendor/")
+          :exclude-suffixes '(".meta.cs" ".bindings.cs" ".g.cs" ".Generated.cs"))
+```
+
+The sample supplies the exclusions shown here. Direct Lisp calls default to empty exclusion lists. Paths use ordinal case and tests are included. Give a full commit ID as the optional final command argument to repeat a reading. The worker resolves HEAD once and ignores uncommitted changes. The same local Git limits apply as for companions.
+
+The window contains up to 5,000 non-merge commits. Discard roots, shallow boundaries and commits touching over 50 distinct paths of any kind before filtering for C# files. Each remaining commit touching an included file inside the scope contributes one column, in reverse Git log order. A rename is a deletion and an addition. A column counts for B only when both paths existed in that commit's parent. A deletion counts. A creation, absence or unknown parent contributes to neither denominator.
+
+The first fraction counts B edits among eligible commits touching A. The second counts B edits among the other eligible scope commits. Subtract the second rate from the first and multiply by 100 for the difference in percentage points. A zero denominator displays as `?/0` and leaves the difference unavailable. A measured zero has a positive denominator. A series of commits may be one coordinated edit. The reading establishes neither a dependency nor a likelihood of failure.
+
+The support threshold applies to eligible B edits in both groups combined. Rows sort by decreasing difference, then decreasing joint count and ordinal path. Negative differences remain available, followed by unavailable readings. Page with `:offset` and `:limit` at the pinned revision. For a sensitivity check, `:family t` also counts touches of same-directory `Name.*.cs` siblings as touches of `Name.cs`. Eligibility still requires the main file. This groups names only.
+
+| Report field | Reading |
+| --- | --- |
+| `:query`, `:coverage` | Resolved revision and filters, depth, exclusions, shallow history, window limit and candidate counts. |
+| `:total`, `:field`, `:rows` | Supported count before paging, page paths in ordinal order and evidence rows in rank order. |
+| `:timeline` | Full commit ID, committer date, parent ID, anchor touch and anchor presence per column. |
+| Row `:eligible`, `:touched` | One mark per column. Eligibility uses `1`, `0` or `?` for eligible, absent or unknown. Touches use `1` or `0` even for excluded opportunities. |
+| Row `:cells`, `:difference-pp` | Counts and denominators in the first two cells. The third displays the difference. The numeric value is unrounded or null when unavailable. |
 
 ## Full correlation pass
 

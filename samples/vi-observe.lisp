@@ -28,6 +28,11 @@
 
 (defun observe-source (name args)
   (cond ((equal name "publication") (publication (first args)))
+        ((equal name "coupling")
+         (destructuring-bind (repo anchor scope &optional (revision "HEAD")) args
+           (coupling repo anchor scope :revision revision
+                     :exclude-directories '("Build/" "Demos/" "vendor/")
+                     :exclude-suffixes '(".meta.cs" ".bindings.cs" ".g.cs" ".Generated.cs"))))
         ((equal name "steps")
          (destructuring-bind (path method other &optional (against path)) args
            (asymmetry path method other :against against)))
@@ -57,11 +62,11 @@
             (cond ((member name '("steps" "failures") :test #'equal) (cons (vi-file-name) args))
                   ((and (null args) (equal name "publication")) (list (vi-file-name)))
                   (t (or args '("."))))))
-          (if (and *observation-graph* (getf *observations* :rows))
+          (if (and *observation-graph* (not (equal name "coupling")) (getf *observations* :rows))
               (vi-findings)
               (observation-table *observations*)))))))
 
-(dolist (name '("publication" "steps" "failures" "decisions" "mentions" "boundaries" "companions"))
+(dolist (name '("publication" "steps" "failures" "decisions" "mentions" "boundaries" "companions" "coupling"))
   (install-observation name))
 
 (when *arguments*

@@ -165,5 +165,92 @@ public sealed class SurveyTests : IDisposable
         Assert.Contains("> Publish descriptor", result.Output);
     }
 
+    [Fact]
+    public async Task CouplingReturnsTheSameFractionsAndWitnessesInViAndHeadlessMode()
+    {
+        string Git(params string[] args)
+        {
+            var info = new ProcessStartInfo("git")
+            {
+                WorkingDirectory = root.FullName, UseShellExecute = false, CreateNoWindow = true,
+                RedirectStandardOutput = true, RedirectStandardError = true
+            };
+            foreach (var key in info.Environment.Keys.Where(k => k.StartsWith("GIT_", StringComparison.OrdinalIgnoreCase)).ToArray())
+                info.Environment.Remove(key);
+            foreach (var arg in new[] { "-c", "user.name=Test", "-c", "user.email=t@example.invalid",
+                "-c", "commit.gpgSign=false", "-c", "core.hooksPath=/dev/null", "-c", "core.autocrlf=false" }.Concat(args))
+                info.ArgumentList.Add(arg);
+            using var child = Process.Start(info)!;
+            var text = child.StandardOutput.ReadToEnd();
+            var error = child.StandardError.ReadToEnd();
+            child.WaitForExit();
+            Assert.True(child.ExitCode == 0, error);
+            return text.Trim();
+        }
+
+        string repo = Path.Combine(root.FullName, "example");
+        Directory.CreateDirectory(Path.Combine(repo, "scope"));
+        const string a = "scope/one.cs", b = "other.cs", sibling = "scope/two.cs";
+        string Make(params string[] paths)
+        {
+            foreach (var path in paths) File.AppendAllText(Path.Combine(repo, path), "test\n");
+            Git("-C", repo, "add", ".");
+            Git("-C", repo, "commit", "-q", "-m", "observation");
+            return Git("-C", repo, "rev-parse", "HEAD");
+        }
+
+        try
+        {
+            Git("init", "--quiet", repo);
+            Make(a, b, sibling);
+            string[] ids = [Make(a, b), Make(sibling), Make(a), Make(a, b), Make(a, b)];
+            var result = await Run("--observe", Sample, "--", "coupling", "example", a, "scope", ids[^1]);
+            Assert.True(result.Exit == 0, result.Error);
+            using var data = JsonDocument.Parse(result.Output);
+            var report = data.RootElement;
+            Assert.Equal(ids, report.GetProperty("timeline").EnumerateArray().Select(c => c.GetProperty("id").GetString()));
+            var row = Assert.Single(report.GetProperty("rows").EnumerateArray());
+            Assert.Equal(b, row.GetProperty("label").GetString());
+            Assert.Equal("11111", row.GetProperty("eligible").GetString());
+            Assert.Equal("10011", row.GetProperty("touched").GetString());
+            Assert.Equal(75, row.GetProperty("difference-pp").GetDouble());
+            using var image = new LispSession();
+            using var vi = new ViDesk(image, () => { });
+            vi.Open(directory: root.FullName);
+            Result? response = null;
+            vi.DisplayResult = view => response = view;
+            async Task Command(string name)
+            {
+                foreach (char ch in ":" + name) vi.Type(ch);
+                vi.Key(Keys.Enter);
+                await vi.Pending.WaitAsync(Timeout);
+            }
+            await Command("runtime vi-observe");
+            await Command($"coupling example | {a} | scope | {ids[^1]}");
+            Assert.True(response != null, vi.Message);
+            using var table = response;
+            string Screen() => string.Join("\n", table.Frame!.Children!.SelectMany(p => p.Lines!));
+            Assert.Contains("> other.cs", Screen());
+            Assert.Contains("3/4", Screen());
+            Assert.Contains("0/1", Screen());
+            Assert.Contains("+75.0", Screen());
+            await table.Send("SPACE");
+            string evidence = Screen();
+            foreach (var id in ids) Assert.Contains(id, evidence);
+            Assert.Contains("A only", evidence);
+            Assert.Contains("neither", evidence);
+            Assert.Equal(3, evidence.Split("A + B").Length - 1);
+            await table.Send("N");
+            Assert.Contains(ids[^1], Screen());
+            await table.Send("N");
+            Assert.Contains("> other.cs", Screen());
+        }
+        finally
+        {
+            if (OperatingSystem.IsWindows())
+                foreach (var file in root.EnumerateFiles("*", SearchOption.AllDirectories)) file.IsReadOnly = false;
+        }
+    }
+
     public void Dispose() => root.Delete(true);
 }

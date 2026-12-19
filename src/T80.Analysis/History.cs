@@ -1,9 +1,9 @@
 namespace T80.Analysis;
 
-public static class History
+public static partial class History
 {
     private const int MaxPaths = 50;
-    private sealed record Commit(string Id, string Subject, bool Root, string[] Paths);
+    private sealed record Commit(string Id, string Parent, string Date, string Subject, string[] Paths);
     private sealed record Pair(string Anchor, string Other, bool Changed, int Together, int Touches, Commit[] Examples)
     {
         internal Observation Row()
@@ -19,18 +19,14 @@ public static class History
         }
     }
 
-    public static Report Changes(string repository, string[] changed, int commits, int support, int limit)
+    public static Report Changes(string repository, string[] changed, int commits, int support, int limit,
+        CancellationToken token = default)
     {
-        if (!Path.IsPathFullyQualified(repository) || !Directory.Exists(repository))
-            throw new ArgumentException("Expected an absolute working tree directory.");
         if (commits is < 1 or > 5000 || support < 1 || limit < 1)
             throw new ArgumentException("Expected 1 to 5000 commits and positive support and limit.");
 
-        var git = new HistoryGit(repository);
-        var info = git.Run(["rev-parse", "--is-inside-work-tree", "--is-shallow-repository", "--verify", "--quiet", "HEAD"], true)
-            .Split(['\n', '\r'], StringSplitOptions.RemoveEmptyEntries);
-        if (info is not ["true", _, ..]) throw new IOException("Expected a Git working tree.");
-        bool shallow = info[1] == "true", working = changed.Length == 0;
+        var (git, shallow, revision) = HistoryGit.Open(repository, "HEAD", token);
+        bool working = changed.Length == 0;
         var anchors = (working ? git.WorkingChanges() : changed.Select(GitPath)).ToHashSet(StringComparer.Ordinal);
         string[] columns = ["Changed", "Companion", "Together"];
         var notes = new List<string>
@@ -38,24 +34,16 @@ public static class History
             working ? $"{anchors.Count} staged, unstaged or untracked paths. Ignored untracked files excluded. Git filters disabled." :
                 $"{anchors.Count} supplied paths relative to the repository root."
         };
-        if (anchors.Count == 0 || info.Length < 3)
+        if (anchors.Count == 0 || revision == null)
         {
-            notes.Add(info.Length < 3 ? "No commits at HEAD." : "No working changes.");
+            notes.Add(revision == null ? "No commits at HEAD." : "No working changes.");
             return new("change-propagation", columns, [], [.. notes], 0);
         }
 
-        string history = git.Run(["log", $"--max-count={commits + 1}", "--no-merges", "--root", "--no-relative",
-            "--no-ext-diff", "--no-textconv", "--no-renames", "--no-color", "--no-decorate", "--no-notes",
-            "--no-show-signature", "--encoding=UTF-8", "--name-only", "-z", "--format=%x00%H%x00%P%x00%s", info[2], "--"]);
-        int scanned = 0, broad = 0, boundary = 0;
-        bool more = false;
+        var window = ReadWindow(git, revision, commits, skipRoots: shallow, token);
         var touches = new Dictionary<string, List<Commit>>(StringComparer.Ordinal);
-        foreach (var commit in Read(history))
+        foreach (var commit in window.Commits)
         {
-            if (scanned == commits) { more = true; break; }
-            scanned++;
-            if (shallow && commit.Root) { boundary++; continue; }
-            if (commit.Paths.Length > MaxPaths) { broad++; continue; }
             foreach (string path in commit.Paths)
                 if (anchors.Contains(path))
                 {
@@ -63,9 +51,9 @@ public static class History
                     hits.Add(commit);
                 }
         }
-        notes.Add($"{scanned} non-merge commits at {info[2]} ({(more ? "window limited" : "available history")}). " +
-            $"Excluded {broad} with over {MaxPaths} paths.");
-        if (shallow) notes.Add($"Shallow history. Excluded {boundary} apparent roots.");
+        notes.Add($"{window.Scanned} non-merge commits at {revision} ({(window.More ? "window limited" : "available history")}). " +
+            $"Excluded {window.Broad} with over {MaxPaths} paths.");
+        if (shallow) notes.Add($"Shallow history. Excluded {window.Roots} apparent roots.");
         notes.Add($"{touches.Count}/{anchors.Count} anchors observed. Minimum {support} shared commits. " +
             "Denominator counts eligible commits touching the anchor. Renames count as delete and add.");
         notes.Add("Absent companions first, then shared count and proportion. Changed pairs appear once in path order.");
@@ -79,6 +67,7 @@ public static class History
             .Take(limit);
         foreach (var (anchor, hits) in touches)
         {
+            token.ThrowIfCancellationRequested();
             if (hits.Count < support) continue;
             var groups = hits.SelectMany(c => c.Paths, (commit, path) => (commit, path))
                 .Where(x => x.path != anchor).GroupBy(x => x.path, x => x.commit, StringComparer.Ordinal);
@@ -105,6 +94,28 @@ public static class History
         return path;
     }
 
+    private sealed record Window(Commit[] Commits, int Scanned, int Roots, int Broad, bool More);
+
+    private static Window ReadWindow(HistoryGit git, string revision, int commits, bool skipRoots, CancellationToken token)
+    {
+        string history = git.Run(["log", $"--max-count={commits + 1}", "--no-merges", "--root", "--no-relative",
+            "--no-ext-diff", "--no-textconv", "--no-renames", "--no-color", "--no-decorate", "--no-notes",
+            "--no-show-signature", "--encoding=UTF-8", "--name-only", "-z", "--format=%x00%H%x00%P%x00%cs%x00%s",
+            revision, "--"]);
+        int scanned = 0, roots = 0, broad = 0;
+        var kept = new List<Commit>();
+        foreach (var commit in Read(history))
+        {
+            token.ThrowIfCancellationRequested();
+            if (scanned == commits) return new([.. kept], scanned, roots, broad, true);
+            scanned++;
+            if (skipRoots && commit.Parent.Length == 0) { roots++; continue; }
+            if (commit.Paths.Length > MaxPaths) { broad++; continue; }
+            kept.Add(commit);
+        }
+        return new([.. kept], scanned, roots, broad, false);
+    }
+
     // Each header starts with an empty field. Git writes one LF between
     // the subject terminator and the first path. No other whitespace is syntax.
     private static IEnumerable<Commit> Read(string log)
@@ -121,17 +132,17 @@ public static class History
         {
             if (Field() != "") throw new InvalidDataException("Invalid Git log header.");
             string id = Field();
-            bool root = Field().Length == 0;
+            string parent = Field(), date = Field();
             string subject = Field();
             if (at < log.Length && log[at] == '\n') at++;
             var names = new List<string>();
             while (at < log.Length && log[at] != '\0')
             {
                 string path = Field();
-                if (names.Count <= MaxPaths) names.Add(path);
+                if (names.Count <= MaxPaths && !names.Contains(path, StringComparer.Ordinal)) names.Add(path);
             }
             if (subject.Length > 160) subject = subject[..(char.IsHighSurrogate(subject[159]) ? 159 : 160)] + "...";
-            yield return new(id, subject, root, [.. names]);
+            yield return new(id, parent, date, subject, [.. names]);
         }
     }
 }
