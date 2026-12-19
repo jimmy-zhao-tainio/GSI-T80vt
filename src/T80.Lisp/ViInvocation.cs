@@ -19,6 +19,7 @@ internal sealed class ViInvocation(ViContext context, string source, Func<Search
     private bool searched;
     private string? searchVisit;
     internal Report? Latest { private get; set; }
+    internal BoundaryFrame? History { private get; set; }
     private FieldReport? field;
 
     private int Position(object? value)
@@ -43,7 +44,8 @@ internal sealed class ViInvocation(ViContext context, string source, Func<Search
         switch (args)
         {
             case ["field"]:
-                field = Sources.Capture(Latest ?? throw new InvalidOperationException("Run an observation in this invocation."));
+                field = History != null ? new(new("boundary", [], [], History.Reading.Diagnostics, History.Reading.Rows.Length), [], History)
+                    : Sources.Capture(Latest ?? throw new InvalidOperationException("Run an observation in this invocation."));
                 correlation = null;
                 searchVisit = null;
                 return null;

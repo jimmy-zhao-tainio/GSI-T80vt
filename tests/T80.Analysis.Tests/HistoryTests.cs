@@ -4,7 +4,7 @@ using Xunit;
 
 namespace T80.Analysis.Tests;
 
-public sealed class HistoryTests : IDisposable
+public sealed partial class HistoryTests : IDisposable
 {
     private readonly DirectoryInfo root = Directory.CreateTempSubdirectory("T80 history ");
     private const string A = "folder/receiver [1].cs", B = "folder/å companion.cs", C = "-extra.cs";

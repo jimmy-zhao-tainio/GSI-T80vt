@@ -18,6 +18,12 @@ internal sealed partial class ViDesk
             state.Append("X ").Append(view.Column.Path).Append(':').Append(view.Column.Line).AppendLine();
             state.Append("Y ").Append(view.Row.Path).Append(':').Append(view.Row.Line).AppendLine();
         }
+        else if (Boundary is { } history)
+        {
+            state.AppendLine(history.Describe()).AppendLine(history.Selected);
+            if (history.Use is { } x) state.AppendLine($"X {history.Revision} {x.Path}:{x.Line}:{x.Column}");
+            if (history.Target is { } y) state.AppendLine($"Y {history.Revision} {y.Path}:{y.Line}:{y.Column}");
+        }
         else if (Field is { } chart)
         {
             state.Append("Observations ").AppendLine(chart.Describe());

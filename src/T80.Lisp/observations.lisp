@@ -36,6 +36,10 @@
   "Compare the supplied or current changed paths with their historical companions."
   (apply #'%observe "changes" *source-directory* limit repository commits support changed))
 
+(defun boundary (repository selection &key (revision "HEAD") (commits 12))
+  "Resolve historical uses of path.cs, path.cs#Type or path.cs#Type.Member."
+  (%observe "boundary" *source-directory* commits repository selection revision))
+
 (defun coupling (repository anchor scope &key (revision "HEAD") (commits 500)
                  (support 3) (limit 64) (offset 0) family exclude-directories exclude-suffixes)
   "Compare external C# changes in scope commits with and without the anchor."

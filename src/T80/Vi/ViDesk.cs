@@ -101,6 +101,7 @@ internal sealed partial class ViDesk : IDisposable
     {
         if (Matrix is { } view) { view.Draw(font, area, Message); return; }
         if (Field is { } chart) { chart.Draw(font, area, Message); return; }
+        if (Boundary is { } history) { history.Draw(font, area, Message); return; }
         var (lo, hi) = Visual ? Selection() : (highlight, highlightEnd);
         string mode = insert ? "INSERT" : Visual ? (lineVisual ? "V-LINE" : "VISUAL") : "NORMAL";
         ViStatus? status = statusLine ? new ViStatus(mode, recorder, !Pending.IsCompleted, AiStatus, ScanStatus) : null;
@@ -118,6 +119,13 @@ internal sealed partial class ViDesk : IDisposable
     internal void Pick(Point point, bool twice = false, bool extend = false)
     {
         ReleaseSelection();
+        if (Boundary is { } history)
+        {
+            if (!history.Press(point)) return;
+            if (twice) Input("<CR>");
+            else { epoch++; Message = null; redraw(); }
+            return;
+        }
         if (Field is { } chart)
         {
             if (!chart.Press(point)) return;

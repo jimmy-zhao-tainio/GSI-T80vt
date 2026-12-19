@@ -46,6 +46,15 @@ internal sealed partial class Document
 
     internal Document() => current = saved = new State(Rope.From(""));
 
+    internal string? HistoricalName { get; private init; }
+    internal string? HistoricalRevision { get; private init; }
+    internal static Document Snapshot(string name, string revision, string text)
+    {
+        var doc = new Document { HistoricalName = name, HistoricalRevision = revision };
+        doc.current = doc.saved = new State(Rope.From(Normalize(text)));
+        return doc;
+    }
+
     internal bool IsAnswer { get; private init; }
     internal static Document Answer(string text)
     {

@@ -99,7 +99,7 @@ internal sealed partial class ViDesk
                 break;
             case "buffers":
                 Message = string.Join("  ", buffers.Select((d, i) =>
-                    $"{i + 1}{(d == Doc ? "%" : "")}{(d.Dirty ? "+" : "")} {Path.GetFileName(d.Path) ?? "-"}"));
+                    $"{i + 1}{(d == Doc ? "%" : "")}{(d.Dirty ? "+" : "")} {Path.GetFileName(d.Path) ?? d.HistoricalName ?? "-"}"));
                 break;
             case "buffer": case "buffer-next": case "buffer-prev": Switch(action, arg); break;
             case "split": case "vsplit": case "new-split": case "new-vsplit": Split(action, arg); break;

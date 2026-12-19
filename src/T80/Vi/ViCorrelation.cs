@@ -39,6 +39,7 @@ internal sealed partial class ViDesk
         correlation = view;
         showingField = false;
         field = null;
+        boundary = null;
         scanError = null;
         unread = false;
         redraw();
@@ -49,6 +50,7 @@ internal sealed partial class ViDesk
     private long graphVersion;
     private CorrelationView? correlation;
     private ObservationField? field;
+    private BoundaryView? boundary;
     private bool showingField;
     private (ViPane Left, ViPane Right)? pair;
     private string? scanError;
@@ -57,11 +59,13 @@ internal sealed partial class ViDesk
     internal Task ScanPending { get; private set; } = Task.CompletedTask;
     internal CorrelationView? Matrix => Correlating && !showingField ? correlation : null;
     internal ObservationField? Field => Correlating && showingField ? field : null;
-    internal bool PlotAnimating => Field?.Animating == true || Matrix?.Animating == true;
+    internal BoundaryView? Boundary => Correlating && showingField ? boundary : null;
+    internal bool PlotAnimating => Field?.Animating == true || Matrix?.Animating == true || Boundary?.Animating == true;
 
     private void ShowField(Analysis.FieldReport report, bool reveal = true)
     {
-        var view = new ObservationField(report);
+        var view = report.History == null ? new ObservationField(report) : null;
+        var history = report.History == null ? null : new BoundaryView(report.History);
         graphVersion++;
         scan?.Cancel();
         scan = null;
@@ -70,6 +74,7 @@ internal sealed partial class ViDesk
         correlation?.Dispose();
         correlation = null;
         field = view;
+        boundary = history;
         showingField = true;
         Correlating = reveal;
     }
@@ -78,6 +83,7 @@ internal sealed partial class ViDesk
     {
         Matrix?.Release();
         Field?.Release();
+        Boundary?.Release();
     }
     private string? ScanStatus => scan != null ? "CORR ..." : scanError != null ? "CORR ERR" :
         unread && showingField ? "CORR READY" :
@@ -93,6 +99,7 @@ internal sealed partial class ViDesk
         correlation?.Dispose();
         correlation = null;
         field = null;
+        boundary = null;
         showingField = false;
         pair = null;
     }
@@ -104,7 +111,7 @@ internal sealed partial class ViDesk
         {
             if (scan != null) { Message = "CORR ..."; return; }
             if (scanError != null) { Message = scanError; scanError = null; return; }
-            if (showingField && field != null || correlation != null)
+            if (showingField && (field != null || boundary != null) || correlation != null)
             {
                 graphVersion++;
                 Correlating = true;
@@ -139,6 +146,7 @@ internal sealed partial class ViDesk
             correlation = result;
             showingField = false;
             field = null;
+            boundary = null;
             // A scan completing during a keystroke must never redirect the next
             // key to the matrix. Recall it explicitly after leaving the buffer.
             Correlating = !recipe.Background && Visible && ticket == epoch;
@@ -166,7 +174,8 @@ internal sealed partial class ViDesk
         if (token is "<Esc>" or "q") { MatrixRelease(); Correlating = false; return; }
         if (token == "<CR>")
         {
-            if (Field is { } chart)
+            if (Boundary is { } history) VisitHistory(history);
+            else if (Field is { } chart)
             {
                 var (first, second) = chart.Targets();
                 if (first == null) { Message = "No source line"; return; }
@@ -179,29 +188,52 @@ internal sealed partial class ViDesk
             token = token switch { "j" => "h", "k" => "j", "l" => "k", ";" => "l", _ => token };
         Matrix?.Key(token);
         Field?.Key(token);
+        Boundary?.Key(token);
     }
 
     internal void MatrixScroll(Point pt, bool horizontal, int delta)
     {
         Matrix?.Scroll(pt, horizontal, delta);
         Field?.Scroll(pt, horizontal, delta);
+        Boundary?.Scroll(pt, horizontal, delta);
         redraw();
     }
 
     internal void MatrixMove(Point pt)
     {
-        if (Matrix?.Move(pt) == true || Field?.Move(pt) == true) redraw();
+        if (Matrix?.Move(pt) == true || Field?.Move(pt) == true || Boundary?.Move(pt) == true) redraw();
     }
 
     private void Visit(CorrelationView view) => Visit(view.Column, view.Row);
 
-    private void Visit(SourcePoint column, SourcePoint? row)
+    private void VisitHistory(BoundaryView history)
+    {
+        if (history.Use is not { } x) throw new IOException("No historical source at this position");
+        static SourcePoint Point(Analysis.SourceLocation site) => new(site.Path, site.Line, site.Text, default);
+        Visit(Point(x), history.Target is { } y ? Point(y) : null, history);
+    }
+
+    private void Visit(SourcePoint column, SourcePoint? row, BoundaryView? history = null)
     {
         // Load both sides before changing the layout. Never reload a dirty
         // buffer or silently jump to a different line after an edit.
-        var loaded = new Dictionary<string, Document>(StringComparer.OrdinalIgnoreCase);
+        var loaded = new Dictionary<string, Document>(history == null ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+        var folder = Folder;
+        string DirectoryFor(string path) => history == null ? Path.GetDirectoryName(path)! : folder;
         Document Source(SourcePoint point)
         {
+            if (history != null)
+            {
+                if (loaded.TryGetValue(point.Path, out var other)) return other;
+                string label = $"{point.Path}@{history.Revision[..10]}";
+                var previous = buffers.FirstOrDefault(b => b.HistoricalName == label && b.HistoricalRevision == history.Revision &&
+                    b.Path == null && !b.Dirty);
+                if (previous != null) return previous;
+                var location = point == column ? history.Use! : history.Target!;
+                var snapshot = Document.Snapshot(label, history.Revision, string.Join("\n", history.Lines(location)));
+                loaded.Add(point.Path, snapshot);
+                return snapshot;
+            }
             if (!File.Exists(point.Path)) throw new IOException("Missing " + point.Path);
             var open = buffers.FirstOrDefault(b => Same(b.Path, point.Path));
             int n = point.Line - 1;
@@ -216,10 +248,10 @@ internal sealed partial class ViDesk
         {
             bool split = Doc.Dirty && Doc != x;
             if (split && Panes.All.Count >= 64) throw new IOException("Too many panes");
-            if (loaded[column.Path] == x) Add(x, Path.GetDirectoryName(column.Path)!);
+            if (loaded.GetValueOrDefault(column.Path) == x) Add(x, DirectoryFor(column.Path));
             Normal();
             if (split) Panes.Split(true, x);
-            Place(x, column.Line);
+            Place(x, column.Line, history?.Use?.Column);
             Pane.Center(Pane.Rows / 2);
             MatrixRelease();
             Correlating = false;
@@ -232,15 +264,15 @@ internal sealed partial class ViDesk
         bool protect = !reuse && Doc.Dirty && Doc != x;
         if (Panes.All.Count + (reuse ? 0 : protect ? 2 : 1) > 64) throw new IOException("Too many panes");
         foreach (var (path, document) in loaded)
-            if (document == x || document == y) Add(document, Path.GetDirectoryName(path)!);
+            if (document == x || document == y) Add(document, DirectoryFor(path));
         Normal();
         if (reuse) Panes.Activate(pair!.Value.Left);
         else if (protect) Panes.Split(true, x);
-        Place(x, column.Line);
+        Place(x, column.Line, history?.Use?.Column);
         var left = Pane;
         if (reuse) Panes.Activate(pair!.Value.Right);
         else Panes.Split(true, y);
-        Place(y, row.Line);
+        Place(y, row.Line, history?.Target?.Column);
         pair = (left, Pane);
         // Keep corresponding source positions on the same display row,
         // even when one is near the beginning of its file.
@@ -250,11 +282,11 @@ internal sealed partial class ViDesk
         MatrixRelease();
         Correlating = false;
 
-        void Place(Document document, int line)
+        void Place(Document document, int line, int? offset)
         {
             Show(document);
             Pane.ShowSource(reveal: true);
-            At = First(line - 1);
+            At = offset == null ? First(line - 1) : Math.Min(Text.End(line - 1), Text.Start(line - 1) + offset.Value - 1);
             Clamp();
         }
     }

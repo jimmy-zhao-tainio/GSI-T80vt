@@ -165,29 +165,29 @@ public sealed class SurveyTests : IDisposable
         Assert.Contains("> Publish descriptor", result.Output);
     }
 
+    private string Git(params string[] args)
+    {
+        var info = new ProcessStartInfo("git")
+        {
+            WorkingDirectory = root.FullName, UseShellExecute = false, CreateNoWindow = true,
+            RedirectStandardOutput = true, RedirectStandardError = true
+        };
+        foreach (var key in info.Environment.Keys.Where(k => k.StartsWith("GIT_", StringComparison.OrdinalIgnoreCase)).ToArray())
+            info.Environment.Remove(key);
+        foreach (var arg in new[] { "-c", "user.name=Test", "-c", "user.email=t@example.invalid",
+            "-c", "commit.gpgSign=false", "-c", "core.hooksPath=/dev/null", "-c", "core.autocrlf=false" }.Concat(args))
+            info.ArgumentList.Add(arg);
+        using var child = Process.Start(info)!;
+        var text = child.StandardOutput.ReadToEnd();
+        var error = child.StandardError.ReadToEnd();
+        child.WaitForExit();
+        Assert.True(child.ExitCode == 0, error);
+        return text.Trim();
+    }
+
     [Fact]
     public async Task CouplingReturnsTheSameFractionsAndWitnessesInViAndHeadlessMode()
     {
-        string Git(params string[] args)
-        {
-            var info = new ProcessStartInfo("git")
-            {
-                WorkingDirectory = root.FullName, UseShellExecute = false, CreateNoWindow = true,
-                RedirectStandardOutput = true, RedirectStandardError = true
-            };
-            foreach (var key in info.Environment.Keys.Where(k => k.StartsWith("GIT_", StringComparison.OrdinalIgnoreCase)).ToArray())
-                info.Environment.Remove(key);
-            foreach (var arg in new[] { "-c", "user.name=Test", "-c", "user.email=t@example.invalid",
-                "-c", "commit.gpgSign=false", "-c", "core.hooksPath=/dev/null", "-c", "core.autocrlf=false" }.Concat(args))
-                info.ArgumentList.Add(arg);
-            using var child = Process.Start(info)!;
-            var text = child.StandardOutput.ReadToEnd();
-            var error = child.StandardError.ReadToEnd();
-            child.WaitForExit();
-            Assert.True(child.ExitCode == 0, error);
-            return text.Trim();
-        }
-
         string repo = Path.Combine(root.FullName, "example");
         Directory.CreateDirectory(Path.Combine(repo, "scope"));
         const string a = "scope/one.cs", b = "other.cs", sibling = "scope/two.cs";
@@ -244,6 +244,98 @@ public sealed class SurveyTests : IDisposable
             Assert.Contains(ids[^1], Screen());
             await table.Send("N");
             Assert.Contains("> other.cs", Screen());
+        }
+        finally
+        {
+            if (OperatingSystem.IsWindows())
+                foreach (var file in root.EnumerateFiles("*", SearchOption.AllDirectories)) file.IsReadOnly = false;
+        }
+    }
+
+    [Fact]
+    public async Task BoundaryOpensPinnedSourceWithoutTouchingTheCheckout()
+    {
+        string repo = Path.Combine(root.FullName, "fixture");
+        Directory.CreateDirectory(repo);
+        Git("init", "--quiet", repo);
+        string Save(string provider, string consumer)
+        {
+            File.WriteAllText(Path.Combine(repo, "P.cs"), provider);
+            File.WriteAllText(Path.Combine(repo, "C.cs"), consumer);
+            Git("-C", repo, "add", ".");
+            Git("-C", repo, "commit", "-qm", "revision");
+            return Git("-C", repo, "rev-parse", "HEAD");
+        }
+        try
+        {
+            string first = Save("class P { public int Read(int n) => n; }", "class C { int F(P p) => p.Read(1); }");
+            string second = Save("class P { public int Read(int n) => n + 3; }", "class C { int F(P p) => p.Read(2); }");
+            Save("class P { }", "class C { }");
+            var result = await Run("--observe", Sample, "--", "boundary", "fixture", "P.cs#P.Read", second, "1");
+            Assert.True(result.Exit == 0, result.Error);
+            using var json = JsonDocument.Parse(result.Output);
+            var report = json.RootElement;
+            Assert.Equal(first, report.GetProperty("timeline")[0].GetProperty("parent").GetString());
+            var change = report.GetProperty("rows")[0].GetProperty("cells")[0].GetProperty("changes")[0];
+            Assert.True(change.GetProperty("declaration-changed").GetBoolean());
+            Assert.Equal("changed", change.GetProperty("state").GetString());
+            var site = report.GetProperty("sites")[change.GetProperty("after").GetInt32()];
+            using var image = new LispSession();
+            using var vi = new ViDesk(image, () => { });
+            vi.Open(directory: root.FullName);
+            async Task Ex(string name)
+            {
+                foreach (char ch in ":" + name) vi.Type(ch);
+                vi.Key(Keys.Enter);
+                await vi.Pending.WaitAsync(Timeout);
+            }
+            await Ex("runtime vi-observe");
+            await Ex($"boundary fixture | P.cs#P.Read | {second} | 1");
+            Assert.True(vi.Boundary != null, vi.Message);
+            var view = vi.Boundary;
+            Assert.Equal(second, view.Revision);
+            Assert.Equal(site.GetProperty("use").GetProperty("blob").GetString(), view.Use!.Blob);
+            Assert.Equal("P.cs", view.Target!.Path);
+            using var font = new VgaSurface(new Size(900, 496), 1);
+            view.Draw(font, new(Point.Empty, font.Size), null, 0);
+            var selected = view.Selected;
+            view.Key("]");
+            view.Draw(font, new(Point.Empty, font.Size), null, 10);
+            Assert.True(view.Animating);
+            view.Scroll(new Point(120, 80), false, -300);
+            view.Draw(font, new(0, 0, 192, 96), null, 11);
+            Assert.Equal(selected, view.Selected);
+            Assert.False(view.Animating);
+            vi.Type(' ');
+            Assert.Equal(first, view.Revision);
+            vi.Type('f');
+            Assert.StartsWith("FIELD ", view.Describe());
+            Assert.Equal(first, view.Revision);
+            vi.Key(Keys.Enter);
+            Assert.False(vi.Correlating);
+            Assert.Equal(2, vi.Panes.All.Count);
+            Assert.All(vi.Panes.All, pane =>
+            {
+                Assert.Null(pane.Document.Path);
+                Assert.EndsWith(first[..10], pane.Document.HistoricalName);
+                Assert.False(pane.Document.Dirty);
+            });
+            Assert.Contains("p.Read(1)", vi.Panes.All[0].Document.Text.ToString());
+            Assert.Equal("Read", vi.Panes.All[0].Document.Text.Slice(vi.Panes.All[0].Caret, 4));
+            await Ex("corr");
+            Assert.Same(view, vi.Boundary);
+            Assert.StartsWith("FIELD ", view.Describe());
+            vi.Type('s');
+            Assert.StartsWith("SPECTRUM ", view.Describe());
+            Assert.Equal(first, view.Revision);
+            vi.Type(' ');
+            vi.Key(Keys.Enter);
+            Assert.Contains("p.Read(2)", vi.Panes.All[0].Document.Text.ToString());
+            Assert.Equal(2, vi.Panes.All.Count);
+            await Ex("corr");
+            vi.Type('q');
+            Assert.False(vi.Correlating);
+            Assert.Equal("class C { }", File.ReadAllText(Path.Combine(repo, "C.cs")));
         }
         finally
         {

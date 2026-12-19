@@ -46,8 +46,21 @@
 
 (defvar *observations* nil)
 (defparameter *observation-graph* t)
+
+(defun boundary-view (args)
+  (destructuring-bind (repository selection &optional (revision "HEAD") (depth "12")) args
+    (%observe "boundary-view" *source-directory* (parse-integer depth)
+              repository selection revision)))
+
+(vi-command "boundary"
+  (vi-interactive (lambda ()
+    (boundary-view (observation-args (vi-argument)))
+    (vi-findings))))
+
 (defun show-observations (name args)
-  (observation-table (setf *observations* (observe-source name args))))
+  (if (equal name "boundary")
+      (text (boundary-view args))
+      (observation-table (setf *observations* (observe-source name args)))))
 
 (vi-command "table"
   (vi-interactive (lambda ()

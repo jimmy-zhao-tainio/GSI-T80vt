@@ -178,6 +178,8 @@ Load `:runtime vi-observe` in a C# buffer. Use `:steps A | B` to align direct ca
 
 For [change across a boundary](OBSERVATIONS.md#change-across-a-boundary), run `:coupling . | src/T80/Vi/ViDesk.cs | src/T80/Vi` from the T80 project directory. The table compares edits outside Vi during changes to ViDesk and during other work in Vi. Use Up and Down to choose a file, Space to read the commits, N for coverage and F6 to return. Append `| full-commit-id` to repeat a reading at a fixed revision.
 
+Use `:boundary . | src/T80/Vi/Rope.cs#Rope.Replace | HEAD | 4` to inspect [boundary history](OBSERVATIONS.md#boundary-history). Each column represents one commit. Press `f` for FIELD to follow a relationship across commits or `s` for SPECTRUM to locate clusters within a file. Select a mark to read a use and its declaration, Space to compare revisions and Enter to open their historical source in Vi. Use `:corr` to return to the same display.
+
 ## Structural Correlator
 
 Run `:corr .` in a source directory. Both axes follow the same files and lines in the same order. The white diagonal pairs each location with itself. A parallel streak means a run of similar expressions occurs elsewhere. Move over it to read the two excerpts. The line numbers refer to the original files.

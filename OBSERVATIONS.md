@@ -18,6 +18,7 @@ For a small comparison, open `src/T80/Terminal/Shell.cs` and run `:steps ResizeW
 | `:boundaries service \| cli` | Compare selected operations across two or more scopes. |
 | `:companions [repository]` | Compare current changes with paths that have changed together. |
 | `:coupling repo \| anchor \| scope [\| revision]` | Compare external C# edits with and without the anchor in [the same scope](#change-across-a-boundary). |
+| `:boundary repo \| selector [\| revision [\| commits]]` | Follow [uses of a declaration](#boundary-history) through committed source, including unchanged consumers. |
 
 Paths in Vi are relative to the current buffer directory. Arguments separated by `|` may contain spaces. Decisions and companions default to `.`. For coupling, anchor and scope are relative to the repository root.
 
@@ -215,6 +216,108 @@ The support threshold applies to eligible B edits in both groups combined. Rows 
 | `:timeline` | Full commit ID, committer date, parent ID, anchor touch and anchor presence per column. |
 | Row `:eligible`, `:touched` | One mark per column. Eligibility uses `1`, `0` or `?` for eligible, absent or unknown. Touches use `1` or `0` even for excluded opportunities. |
 | Row `:cells`, `:difference-pp` | Counts and denominators in the first two cells. The third displays the difference. The numeric value is unrounded or null when unavailable. |
+
+## Boundary history
+
+Which callers adopted an operation, which kept using it and which changed their expressions? Load `:runtime vi-observe` in a scratch buffer at the T80 repository root. Start with a single member.
+
+```text
+:boundary . | src/T80/Vi/Rope.cs#Rope.Replace | HEAD | 4
+```
+
+The repository is relative to the current buffer directory. Give a repository-relative C# path. The default revision is HEAD, pinned once. A full commit ID repeats a reading. The last argument selects 1 through 128 non-merge commits, default 12. Start with a small window for a large repository. Ctrl+G interrupts the worker.
+
+| Selector | Evidence |
+| --- | --- |
+| `src/T80/Vi/Rope.cs` | Named types and members declared in that file. |
+| `src/T80/Vi/Rope.cs#Rope` | Type references and member uses across all parts of the named type. |
+| `src/T80/Vi/Rope.cs#Rope.Replace` | Uses of the named member, with overloads identified separately. |
+| `path.cs#M:Namespace.Type.Read(System.Int32)` | An exact C# documentation ID copied from a report. |
+
+Use the qualified type name if more than one namespace declares the same short name. To examine references in the other direction, select a declaration in the consumer.
+
+### Reading the field
+
+Each column is a commit, oldest displayed first. A long upper tick means the anchor or a declaration file was edited. Within each consumer file and project, a horizontal lane groups uses by caller name, target project and target symbol. Press `f` or `s` to change the display. Both use the same reading, lane order, selected use, revision, zoom and gain.
+
+**FIELD** aligns the marks down the middle of each column. Read a band from left to right. Its left half records a use in the parent and its right half records a use in the child. A new use starts at the middle. A removed use ends there. A rebound marks the new target on the right. An unresolved comparison gets a cross without a band. Several uses can share a lane. A continuous band establishes presence at the sampled revisions. Check the marks and source to see whether individual expressions changed. Adjacent columns can skip intervening commits.
+
+**SPECTRUM** opens by default. Within each column, marks run from the beginning of the consumer file on the left to its end on the right. A removed use takes its position from the parent. Look for changes concentrated in one part of a file. Relative positions can shift when the file grows. A faint band under retained and changed expressions shows where the relationship continues. Its brightness is capped at 10 of 255 as gain increases.
+
+The right side lists consumers. The sign and count give the number of witnesses in the displayed state. The selected row follows its current witness. The two numbers below the subject count resolved uses before and after the edit. `UNTOUCHED` refers to the consumer file. `DECL CHANGED` refers to the token sequence of the selected declaration. A type declaration includes its body.
+
+| Mark | Reading |
+| --- | --- |
+| `+` | Added use. A cross has a trace on the later side. |
+| `-` | Removed use. An open diamond has a trace on the earlier side. |
+| `~` | Changed expression for the same target. Filled diamond. |
+| `!` | The same expression resolved to a different target. Paired strokes. |
+| `=` | Retained expression. Its trace brightens if the file or declaration changed. |
+| `?` | Unresolved evidence or unavailable comparison. A diagonal cross marks an uncertain site. |
+| `.` | No matching site in the projection. |
+
+At small scales the brightest sample survives overlapping marks. The counts and keyboard navigation retain the individual observations. Gain affects the field only.
+
+| Control | Action |
+| --- | --- |
+| `f`, `s` | Select FIELD or SPECTRUM. |
+| Pointer, click a row | Select a site or a consumer in the current commit. |
+| Left, Right | Move one commit. |
+| Up, Down, Page Up, Page Down | Move between consumers. |
+| `n`, `N` | Next or previous non-retained observation in time order. |
+| `.`, `,` | Next or previous witness at this consumer and commit, including retained uses. |
+| Space | Alternate the parent and child when both sites exist. The status shows OLD or NEW and the source revision. |
+| `d` | Advance among declaration locations of a partial type. |
+| Wheel, drag, `+`, `-`, `0` | Zoom at the pointer, pan, zoom at the selection or fit. |
+| `[`, `]`, `g` | Lower, raise or reset gain. |
+| Enter, double-click | Open the use and its declaration at the displayed revision. An unresolved site can have only one side. |
+| `q`, Esc, `:corr` | Leave the field or recall it at the same selection. |
+
+X is the expression and Y its declaration. Historical buffers have a revision suffix and no working file attached. They contain the complete captured source. Edit them as scratch buffers and supply an explicit path to save a copy.
+
+### Calibration
+
+With [Meta-BI](https://github.com/jimmy-zhao-tainio/meta-bi) beside the T80 root, examine the pivot change from the [SC-002 history](docs/sc-002/README.md).
+
+```text
+:boundary ../meta-bi | MetaTransform/Script/Sql/TransformScriptNavigator.cs#TransformScriptNavigator | fbea67c0684518897e18e96a08a9f0cc14c3fce6 | 10
+```
+
+In FIELD, follow the top band across the nine displayed commits. All 14 uses in `BusinessRuleSql.cs` are retained at each comparison. In the third row, `OutputKeys.cs` gains three uses at `b84272ca` and retains them in each of the six subsequent comparisons.
+
+![FIELD showing the Navigator history with the extractor selected](docs/images/boundary-field.png)
+
+Press `s` with the same selection. In the last column, the extractor has 19 additions. SPECTRUM separates the 14 at lines 26 through 112 from the five at lines 301 through 307. The latter occupy a single join, pivot and unpivot handling sequence. Use `.` and `,` to inspect the individual calls.
+
+![SPECTRUM with the same extractor call selected on line 303](docs/images/boundary.png)
+
+For a focused reading, append `.TryGetPivotedTableReference` to the type and set the depth to 1. The extractor adds a call on line 303. The binding dispatcher keeps its call on line 44. Both bind to the member in `TransformScriptNavigator.TableReferences.cs`, line 90. Its implementation changes. Select the dispatcher and press Space to compare the two revisions.
+
+Repeat with `.TryGetPivotedTableReferenceSourceTableReference`. The extractor adds the call on line 304. The existing call in `TransformBindingSession.TableReferences.PivotUnpivot.cs`, line 14, remains in place. Both binding files are untouched in this commit.
+
+### Lisp and command line
+
+```lisp
+(boundary "." "src/T80/Vi/Rope.cs#Rope.Replace" :revision "HEAD" :commits 4)
+```
+
+In Vi, call `(vi-findings)` in the same evaluation to display the result. In batch mode the sample's `--run` prints a summary. Use `--observe` for the whole report.
+
+```powershell
+& $machine --observe $survey -- boundary . 'src/T80/Vi/Rope.cs#Rope.Replace' HEAD 4
+```
+
+The report contains `:timeline`, `:rows`, `:sites` and `:diagnostics`. Each row identifies a consumer file and project. Cells correspond to timeline columns. A change's zero-based `:before` and `:after` indices address the shared sites array. Null means no site on that side. The earlier site belongs to the actual parent of the selected commit. Site records include the consumer location, caller, expression, target documentation ID, declaring project, declaration locations and any binding diagnostic. Lines and UTF-16 columns are one-based. Blob IDs refer to the unmodified Git input.
+
+### Interpretation and scope
+
+The worker reads local Git objects. It skips roots, shallow boundaries and changes touching more than 50 distinct paths. The report retains the counts. It inspects all selected commits, including commits without a provider edit. Both snapshots include unchanged files and generated C# sources committed to the repository. Renames appear as removal and addition.
+
+Use UTF-8 regular files. Each snapshot permits 12,000 C# and project files, 8 MiB per file and 80 MiB combined. Limits are 25,000 uses per snapshot, 40,000 distinct sites and 100,000 comparisons per report. Vi captures up to 12 MiB of compressed source. The diagnostics list retains up to 512 distinct issues.
+
+Roslyn binds explicit C# names within a static source projection. The nearest project supplies default files. The reader also handles literal project references, linked files, recursive C# directory patterns and common implicit imports. Loose sources share a compilation. The projection uses the worker's framework assemblies and default preprocessor symbols. No checkout, restore, project evaluation, generator execution or build occurs. Packages, custom targets, configuration-specific inputs and arbitrary MSBuild expressions can affect a real build. `PARTIAL` counts distinct reported issues across the two snapshots. Inspect diagnostics before interpreting an empty region. Internal references within the selected type are omitted.
+
+The comparison matches identical expressions by caller and target, then unique unchanged expressions across caller signature edits. It also checks for changed binding of identical tokens and unique edits within a caller. Several ambiguous edits can appear as separate losses and additions. A resolved site establishes a direct binding under the stated inputs. Neither a retained use nor a changed use establishes runtime compatibility, breakage or developer intent.
 
 ## Full correlation pass
 

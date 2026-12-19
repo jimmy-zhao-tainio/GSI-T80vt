@@ -13,4 +13,6 @@ public sealed record Rule(string Label, string Pattern);
 // Vi receives a frozen source line per distinct site. Headless reports keep
 // their small, bounded excerpts and never acquire an editor dependency.
 public sealed record FieldLine(string Path, int Line, string Text, string[] Names);
-public sealed record FieldReport(Report Report, FieldLine[] Lines);
+public sealed record FieldReport(Report Report, FieldLine[] Lines,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    BoundaryFrame? History = null);

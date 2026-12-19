@@ -21,9 +21,23 @@ internal static class Surveys
             return Path.GetFullPath(path, batch ? Environment.CurrentDirectory : directory);
         }
 
+        if (editor != null) editor.History = null;
         Report report;
         switch (rest)
         {
+            case [string path, string selection, string revision] when op is "boundary" or "boundary-view":
+                var frame = History.Boundary(Resolve(path), selection, revision, limit, editor != null, token);
+                var reading = frame.Reading;
+                if (editor != null)
+                {
+                    editor.Latest = null;
+                    editor.History = frame;
+                }
+                token.ThrowIfCancellationRequested();
+                if (emit != null) emit(JsonSerializer.Serialize(reading, Wire));
+                if (op == "boundary-view")
+                    return $"{reading.Rows.Length} consumers   {reading.Timeline.Length} commits   {reading.Revision}";
+                return ViSearch.Value(JsonSerializer.SerializeToElement(reading, Wire));
             case [string x, string method, string y, string other, .. var steps] when op == "procedures":
                 report = Procedures.Compare(Resolve(x), method, Resolve(y), other, Rules(steps), limit);
                 break;
