@@ -1,6 +1,6 @@
 using System.Numerics;
 using System.Runtime.InteropServices;
-using Sample = T80.Correlation.CorrelationRenderer.Sample;
+using Sample = T80.Correlation.CorrelationKernel.Sample;
 
 namespace T80.Correlation;
 
@@ -12,9 +12,15 @@ internal static class ScoredSearch
     // Keep every qualifying pair in the visited region. A dense search
     // reports a shorter scan rather than silently discarding witnesses.
     internal const int MaxMembers = 1_048_576;
+    internal const int MaxWorkers = 16;
     internal static long Total(int nx, int ny, bool self) =>
         self ? (long)nx * (nx - 1) / 2 : (long)nx * ny;
-    internal static long Budget(long total) => Math.Min(total, 256_000_000L);
+    internal static long Budget(long total, int workers = 0) => workers switch
+    {
+        0 => Math.Min(total, 256_000_000L),
+        >= 1 and <= MaxWorkers => total,
+        _ => throw new ArgumentOutOfRangeException(nameof(workers))
+    };
 
     internal static double[] Channels(Fingerprint a, Fingerprint b)
     {
@@ -27,15 +33,19 @@ internal static class ScoredSearch
     }
 
     internal static SearchFamily[] Run(SourceIndex x, SourceIndex y, Weights compare,
-        double minimum, Action<long> progress, CancellationToken token, Action<int>? grouping = null)
+        double minimum, Action<long> progress, CancellationToken token, Action<int>? grouping = null,
+        int workers = 0)
     {
         token.ThrowIfCancellationRequested();
         if (minimum is not (>= 0 and <= 1)) throw new ArgumentOutOfRangeException(nameof(minimum));
         if (compare.Table is { Length: not 6561 }) throw new ArgumentException("Invalid comparison table.", nameof(compare));
-        long budget = Budget(Total(x.Points.Length, y.Points.Length, x == y));
+        long budget = Budget(Total(x.Points.Length, y.Points.Length, x == y), workers);
         if (budget == 0) { progress(0); return []; }
 
-        var hits = Scan(x, y, compare, minimum, budget, progress, token);
+        var a = Prepare(x, token);
+        var b = x == y ? a : Prepare(y, token);
+        var hits = workers == 0 ? Scan(a, b, compare, minimum, budget, progress, token)
+            : Exhaustive(a, b, compare, minimum, workers, progress, token);
         token.ThrowIfCancellationRequested();
         grouping?.Invoke(hits.Count);
         if (hits.Count == 0) return [];
@@ -48,28 +58,27 @@ internal static class ScoredSearch
         return Rank(pairs, roots, token);
     }
 
+    private static Sample[] Prepare(SourceIndex index, CancellationToken token)
+    {
+        var samples = new Sample[index.Points.Length];
+        for (int i = 0; i < samples.Length; i++)
+        {
+            if ((i & 4095) == 0) token.ThrowIfCancellationRequested();
+            samples[i] = new(index.Points[i].Print);
+        }
+        return samples;
+    }
+
     // Visit entire diagonals so a sampled passage retains its neighbors.
     // Start at equal coordinates (offset one for self), then step around
     // the offset range by a coprime stride. Every diagonal occurs once.
-    private static List<SearchPair> Scan(SourceIndex x, SourceIndex y, Weights compare,
+    private static List<SearchPair> Scan(Sample[] a, Sample[] b, Weights compare,
         double minimum, long budget, Action<long> progress, CancellationToken token)
     {
-        Sample[] Prepare(SourceIndex index)
-        {
-            var samples = new Sample[index.Points.Length];
-            for (int i = 0; i < samples.Length; i++)
-            {
-                if ((i & 4095) == 0) token.ThrowIfCancellationRequested();
-                samples[i] = new(index.Points[i].Print);
-            }
-            return samples;
-        }
-        var a = Prepare(x);
-        var b = x == y ? a : Prepare(y);
-        int diagonals = x == y ? a.Length - 1 : a.Length + b.Length - 1;
+        int diagonals = a == b ? a.Length - 1 : a.Length + b.Length - 1;
         int stride = Math.Max(1, (int)(diagonals * .61803398875));
         while (Gcd(stride, diagonals) != 1) stride++;
-        int offset = x == y ? 1 : 0;
+        int offset = a == b ? 1 : 0;
         var hits = new List<SearchPair>();
         long visited = 0;
         while (visited < budget && hits.Count < MaxMembers)
@@ -78,7 +87,7 @@ internal static class ScoredSearch
             int end = (int)Math.Min(Math.Min(a.Length, b.Length - offset), start + budget - visited);
             for (int i = start; i < end; i++)
             {
-                float score = CorrelationRenderer.Compare(a[i], b[i + offset], compare);
+                float score = CorrelationKernel.Compare(a[i], b[i + offset], compare);
                 visited++;
                 if (score >= minimum)
                 {
@@ -96,6 +105,62 @@ internal static class ScoredSearch
         }
         progress(visited);
         return hits;
+    }
+
+    // Distribute whole diagonals round-robin. Joining the lists in worker
+    // order keeps every streak contiguous, independent of thread scheduling.
+    private static List<SearchPair> Exhaustive(Sample[] a, Sample[] b, Weights compare,
+        double minimum, int workers, Action<long> progress, CancellationToken token)
+    {
+        var lists = new List<SearchPair>[workers];
+        int first = a == b ? 1 : 1 - a.Length;
+        long visited = 0;
+        int matches = 0;
+        void Report(int count)
+        {
+            lock (lists)
+            {
+                token.ThrowIfCancellationRequested();
+                progress(visited += count);
+            }
+        }
+        var options = new ParallelOptions { CancellationToken = token, MaxDegreeOfParallelism = workers };
+        Parallel.For(0, workers, options, (worker, loop) =>
+        {
+            var hits = lists[worker] = new List<SearchPair>();
+            int pending = 0;
+            for (int offset = first + worker; offset < b.Length && !loop.IsStopped; offset += workers)
+            {
+                int end = Math.Min(a.Length, b.Length - offset);
+                for (int i = Math.Max(0, -offset); i < end; i++)
+                {
+                    float score = CorrelationKernel.Compare(a[i], b[i + offset], compare);
+                    pending++;
+                    if (score >= minimum)
+                    {
+                        if (Interlocked.Increment(ref matches) > MaxMembers)
+                        {
+                            loop.Stop();
+                            break;
+                        }
+                        hits.Add(new(i, i + offset, score));
+                    }
+                    if (pending == 65536)
+                    {
+                        Report(pending);
+                        pending = 0;
+                        if (loop.IsStopped) break;
+                    }
+                }
+            }
+            if (pending > 0) Report(pending);
+        });
+        token.ThrowIfCancellationRequested();
+        if (matches > MaxMembers)
+            throw new InvalidOperationException($"Exhaustive search exceeded the match limit of {MaxMembers}. Raise the minimum or narrow the input.");
+        var result = new List<SearchPair>(matches);
+        foreach (var hits in lists) result.AddRange(hits);
+        return result;
     }
 
     private static int Gcd(int a, int b)

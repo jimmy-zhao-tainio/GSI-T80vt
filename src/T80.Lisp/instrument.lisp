@@ -93,9 +93,11 @@
 (defun corr-search (source &key (against source)
                                (normalize '(whitespace comments local-identifiers))
                                (compare 'expression-structure)
-                               (support 3) (gain 0) (minimum 0.8d0) (count 20))
+                               (support 3) (gain 0) (minimum 0.8d0) (count 20) exhaustive)
   "Start a background comparison and return its search reference."
-  (apply #'%vi-editor "search" "start" minimum count
+  (unless (or (null exhaustive) (eq exhaustive t) (typep exhaustive '(integer 1 16)))
+    (error "Expected NIL, T or 1 to 16 workers"))
+  (apply #'%vi-editor "search" "start" minimum count (if (eq exhaustive t) -1 (or exhaustive 0))
          (%correlation-recipe source against normalize compare support t gain)))
 
 (defun corr-page (ref &key (offset 0) (count 0))

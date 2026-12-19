@@ -139,12 +139,10 @@ internal sealed class Findings(string id, CorrelationSnapshot snapshot, SearchFa
         };
     }
 
-    internal CorrelationView Locate(Address address)
+    internal (CorrelationSnapshot Snapshot, int X, int Y) Locate(Address address)
     {
         var (f, m) = Resolve(address);
         var pair = Pair(f, m);
-        var view = new CorrelationView(snapshot);
-        view.Camera.Locate(pair.X, pair.Y, center: true);
-        return view;
+        return (snapshot, pair.X, pair.Y);
     }
 }

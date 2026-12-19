@@ -10,9 +10,11 @@
   <ItemGroup>
     <PackageReference Include="DotCL.Runtime" Version="0.1.38" />
     <Compile Include="../T80/Lisp/Protocol.cs" Link="Protocol.cs" />
-    <Compile Include="../T80/Correlation/Recipe.cs" Link="Recipe.cs" />
+    <ProjectReference Include="../T80.Analysis/T80.Analysis.csproj" />
+    <Compile Include="../T80/Correlation/*.cs" Exclude="../T80/Correlation/CorrelationRenderer.cs;../T80/Correlation/CorrelationView.cs;../T80/Correlation/MatrixCamera.cs" Link="Correlation/%(Filename)%(Extension)" />
     <Compile Include="../T80/Vi/Rope.cs" Link="Rope.cs" />
     <EmbeddedResource Include="instrument.lisp" LogicalName="instrument.lisp" />
+    <EmbeddedResource Include="observations.lisp" LogicalName="observations.lisp" />
     <EmbeddedResource Include="vi.lisp" LogicalName="vi.lisp" />
     <None Update="vi.lisp" CopyToOutputDirectory="PreserveNewest" />
     <None Update="DotCL.LICENSE.txt" CopyToOutputDirectory="PreserveNewest" />

@@ -172,6 +172,10 @@ Type to narrow the list. Matching ignores case and treats punctuation literally.
 
 Opening uses the original command and records its quoted path in history. Normal checks for unsaved changes apply. Take care with `:e!`, which explicitly permits discarding edits.
 
+## Source observations
+
+Load `:runtime vi-observe` in a C# buffer. Use `:steps A | B` to align direct calls in methods A and B, `:failures A` for the enclosing handlers and `:decisions .` for repeated decisions. The [instrument manual](OBSERVATIONS.md) describes the matrix, the publication recipe, contract mentions, ownership boundaries, historical companions and headless operation.
+
 ## Structural Correlator
 
 Run `:corr .` in a source directory. Both axes follow the same files and lines in the same order. The white diagonal pairs each location with itself. A parallel streak means a run of similar expressions occurs elsewhere. Move over it to read the two excerpts. The line numbers refer to the original files.
@@ -289,6 +293,8 @@ A streak joins consecutive qualifying pairs one indexed line down and across wit
 While the job is `running`, order is provisional. The full ranked list becomes available together after grouping, before pagination. A `complete` search with zero families is distinct from `cancelled`, `expired` and `failed`. Check `:error` on failure. The `:gaps` count comes from the independent omission detector.
 
 Compare `:visited` with `:total` for the indexed axes. Coverage is `pending` before indexing finishes, `partial` during work, `exact` for all eligible pairs or `sample` for a completed subset. The search walks diagonals in a fixed dispersed order, starting at equal coordinates across trees or one line apart within a tree. It stops at 256,000,000 comparisons or 1,048,576 qualifying pairs. The last diagonal may be partial. Unvisited pairs may change ranks, extend streaks or supply more witnesses. `:matched` counts pairs before grouping, `:found` counts families and `:remaining` counts visible families. Check `:skipped` separately. `:skipped-inputs` gives paths and reasons for up to eight skipped entries per axis.
+
+For a [full pass](OBSERVATIONS.md#full-correlation-pass), add `:exhaustive t` to `corr-search` or specify a worker count from 1 through 16. The complete pair space becomes the budget. The pass fails if more than 1,048,576 pairs qualify. All workers contribute to the same grouping and ranking. Check `:coverage`, `:workers`, `:error` and `:skipped` in the status.
 
 ### Scope
 

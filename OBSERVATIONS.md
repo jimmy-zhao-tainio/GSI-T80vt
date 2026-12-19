@@ -1,0 +1,168 @@
+# Source observations
+
+The instruments read saved C# files and Git history. Vi, the editor's Lisp image and the command-line runner use the same analysis routines. Each result includes the scope, the observations and their evidence. Source files are parsed without loading projects or running their builds.
+
+## First reading
+
+Open a C# file in Vi. Review [vi-observe.lisp](samples/vi-observe.lisp), then load it with `:runtime vi-observe`. For two methods in the current file, use `:steps CreateAsync | PublishAsync`. To examine publication using the supplied SC-001 vocabulary, use `:publication`.
+
+| Vi command | Observation |
+| --- | --- |
+| `:steps A \| B [\| other.cs]` | Align calls in A with those in B in the current file or a second file. |
+| `:publication [file]` | Align staging, publication, verification and release in CreateAsync and PublishAsync. |
+| `:failures A` | Show the catch and finally regions around each call in A. |
+| `:decisions [path]` | Group repeated decisions and predicates in a file or directory. |
+| `:mentions left \| right \| Name \| Kind` | Count occurrences of each supplied term in both scopes. |
+| `:boundaries service \| cli` | Compare selected operations across two or more scopes. |
+| `:companions [repository]` | Compare current changes with paths that have changed together. |
+
+Paths in Vi are relative to the current buffer directory. Arguments separated by `|` may contain spaces. A scope can be one file or a directory. Decisions and history default to `.`.
+
+| Mark | Reading |
+| --- | --- |
+| `+` | A direct match. A number gives the observed count. |
+| `~` | A conditional site or an applicable catch candidate. |
+| `.` | No aligned occurrence or no match in the examined scope. |
+| `?` | Insufficient evidence. A trailing question mark marks a partial count. |
+| `7/9` | Seven of the nine eligible commits touching the selected path also touched the companion. |
+
+Up, Down, the wheel, Page Up, Page Down, Home and End select rows. Left and Right move across columns. Space pages through source evidence and Backspace goes back. N switches between observations and scope notes. Press F6 to return to Vi. The sample retains the report in `*observations*` and the selected row in `*point*`. A later evaluation can use either directly.
+
+## Command-line operation
+
+Run these commands from the T80 project directory. The working directory determines relative input paths. The script directory remains available as `*source-directory*`. Arguments following `--` are Lisp strings. Review scripts before execution. They run with the current account's permissions.
+
+```powershell
+$machine = '.\out\lisp\t80-lisp.exe'
+$survey = '.\out\samples\vi-observe.lisp'
+$src = '.\src\T80.Analysis'
+& $machine --run $survey space -- steps "$src\Consumers.cs" Contracts Compare
+& $machine --observe $survey -- decisions $src
+& $machine --observe $survey -- failures "$src\Sources.cs" Parse
+& $machine --observe $survey -- mentions "$src\History.cs" "$src\Consumers.cs" Count Partial
+& $machine --observe $survey -- boundaries .\src\T80 .\src\T80.Lisp
+& $machine --observe $survey -- companions . src/T80.Lisp/Program.cs
+```
+
+The sample takes an operation name followed by separate arguments. For steps and failures the first argument after the operation is the source file. For publication use `publication path` or just `path`. In batch mode a single path selects the publication recipe.
+
+`--run` prints the logical display and accepts events. `--observe` emits one UTF-8 JSON object per line for each of the six analysis calls, in evaluation order. The record is the native report before any further Lisp transformation. The ordinary Lisp printer, panel contents and progress polling are excluded. Explicit `corr-page`, `corr-members` and `corr-inspect` calls each emit a record with `instrument` set to `correlator`, the `operation` and its `result`. References belong to the current process. Request all dependent pages and evidence in the same script. A script error or a run with no observations exits with status 2. Check the exit status even if earlier records have arrived.
+
+```powershell
+$report = & $machine --observe $survey -- boundaries .\src\T80 .\src\T80.Lisp |
+    ConvertFrom-Json
+if ($LASTEXITCODE) { throw 'Observation failed' }
+$report.rows | ForEach-Object {
+    [pscustomobject]@{ Operation = $_.label; Window = $_.cells[0].count; Worker = $_.cells[1].count }
+}
+```
+
+## Lisp interface
+
+These functions are built in. The sample only supplies Vi commands, vocabulary and batch argument handling. Each function accepts `:limit` from 1 through 200, default 64. Use `(observation-table report)` to return a live instrument.
+
+A report is a property list. The corresponding wire field uses the lowercase keyword name without its colon.
+
+| Property | Meaning |
+| --- | --- |
+| `:instrument`, `:columns` | Operation name and column order. |
+| `:rows`, `:total` | Returned observations and the count before limiting rows. |
+| `:notes` | Scope, skipped inputs, ranking and interpretation. |
+| Row `:label`, `:cells`, `:detail` | One observation, cells in column order and optional description. |
+| Cell `:state`, `:sites`, `:detail` | State, evidence and optional description. States are `present`, `conditional`, `absent` and `unknown`. |
+| Cell `:count`, `:denominator`, `:partial` | Numeric measurements where applicable and the coverage flag. |
+| Site `:path`, `:line`, `:text`, `:context` | Path, physical one-based line, excerpt and surrounding condition or declaration. Line zero denotes repository evidence. Commit examples put the commit ID in context. |
+
+```lisp
+(let ((report (asymmetry "Publisher.cs" "Create" "Update"
+                :steps '(("stage" "^Check[(]stage,")
+                         ("publish" "^File[.](Move|Replace)[(]")
+                         ("verify" "^Check[(]root,")))))
+  (loop for row in (getf report :rows)
+        when (some (lambda (cell) (equal (getf cell :state) "absent"))
+                   (getf row :cells))
+          collect row))
+```
+
+### Structural asymmetry
+
+`(asymmetry file method other-method :against other-file :steps rules)` compares two methods. Omit `:against` for one file. Select by name, by a qualified suffix such as `Store.Write`, or by the method name's physical line as in `Store.Write:82`. Ambiguous selectors and files with syntax errors stop the comparison.
+
+By default the comparison aligns calls with the same name. The ordered alignment preserves repeated calls, favors identical arguments and keeps catch and cleanup calls separate from ordinary calls. A gap may indicate reordering. The detail records differing arguments or surrounding conditions. The first site is the direct occurrence. Further sites may show a possible same-type or local helper declaration and its first eight calls. Helper matching uses spelling and leaves the direct alignment intact.
+
+Supply up to 64 label and pattern pairs to name the steps of interest. Patterns use case-sensitive .NET non-backtracking regular expressions, up to 512 characters. The first matching rule labels the step. Calls are visited in order of closing parenthesis. Trivia between tokens becomes one space. Chained calls are examined separately. A rule absent on both sides still gets a row. Each method admits 2,048 selected calls and two million characters of invocation spans.
+
+The [publication recipe](samples/vi-observe.lisp) distinguishes a read at `stagePath` from a read at `rootPath`, even when both use the same helper. A paired verification row establishes which calls appear. Inspect the helper and test the saved data to establish the behavior.
+
+### Failure paths
+
+```lisp
+(failure-paths "Publisher.cs" "Update"
+  :steps '(("write" "^Write") ("replace" "^File[.]Replace") ("verify" "^Check")))
+```
+
+Read each row as a possible failure at that call. The other columns describe enclosing catch and explicit finally regions, innermost first. Evidence includes source intervals, filters, assignments, calls, throws and returns. Each handler column retains up to 24 sites. A catch cannot catch its own failures. An executing finally is excluded from subsequent cleanup at that site. Implicit disposal, type matching, runtime reachability and success of cleanup require separate verification.
+
+### Repeated decisions
+
+```lisp
+(duplicate-decisions "src" :minimum 8)
+(duplicate-decisions "src"
+  :concepts '(("past due" "[.] Due < today|today > .* [.] Deadline")))
+```
+
+The default groups predicates and complete decisions separately. Local and parameter spellings are numbered by first use. Member names, literal spellings, operators and reuse of a local remain visible. Longest repeated structures come first. With `:concepts`, the caller supplies the vocabulary. The first matching rule groups a predicate by name. Its input is the normalized tokens separated by spaces. For example, `x.Due < today` becomes `$1 . Due < today` when x is a parameter and today is a member. These groups are candidates for reviewing the same business decision across implementations.
+
+The minimum is 8 tokens by default and 3 with concepts. Choose 3 through 256. At most 50,000 candidates are examined. Larger expressions and curtailed scans appear in the notes.
+
+### Contract mentions and ownership boundaries
+
+```lisp
+(contract-mentions '("Model" "Reader" "Writer") '("Currency" "Scale" "Required"))
+(boundaries '("old/Service" "old/Cli" "new/Service" "new/Cli")
+  '(("Write files" "call:(^|[.])File[.]Write")
+    ("Transactions" "call:[.](Commit|Rollback)$")
+    ("Branching" "control:^(if|switch|when)$")))
+```
+
+Choose 2 through 16 scopes and 1 through 64 distinct terms or rules. Mentions use exact case-sensitive identifiers and decoded literals. Supply the terms from the owning model. A mention can be incidental. A generic consumer can support a property without spelling its name.
+
+Boundary rules match written qualified names and control keywords. The optional prefix selects `call:`, `new:`, `set:`, `using:`, `declare:`, `ref:` or `control:`. A pattern has at most 256 characters. Compare counts across saved revisions in the same scope order. The operator supplies the ownership boundaries. A count alone does not establish a transfer of responsibility.
+
+Both comparisons put present versus absent rows first and retain up to three source lines per cell. A scope containing unreadable or malformed inputs can establish a hit. It returns unknown for an unmatched term. An empty scope also returns unknown.
+
+### Change propagation
+
+```lisp
+(change-propagation "." :commits 500 :support 3)
+(change-propagation "." :changed '("src/Owner.cs" "tests/OwnerTests.cs") :support 2)
+```
+
+The default anchors are the staged, unstaged and untracked paths of the working tree. Supply repository-relative paths to test a proposed change set. Git runs locally with optional locks, lazy fetching and working-tree filters disabled. A path is compared with files changed in the same eligible commits. Companions outside the change set sort first, then shared count and proportion. Each pair includes up to three commit examples.
+
+The window covers the latest 500 non-merge commits by default, up to 5,000. The minimum shared count defaults to three. Commits changing more than 50 paths and apparent roots of shallow histories are excluded. Renames count as deletion and addition. Each Git call has a 30-second deadline and a 16-million-character output bound. A companion may have been intentionally left unchanged.
+
+## Full correlation pass
+
+```powershell
+& $machine --observe .\out\samples\disagreement.lisp -- .\src
+& $machine --observe .\out\samples\disagreement.lisp -- .\src .\tests
+```
+
+[disagreement.lisp](samples/disagreement.lisp) scores every eligible pair using the SC-001 function and a minimum of 0.70. Independent workers visit whole diagonals. The correlator groups all retained pairs together before ranking. One tree excludes the self-diagonal and its mirror. Two distinct paths compare the complete rectangle.
+
+```lisp
+(let ((ref (corr-search "." :exhaustive 4 :minimum 0.95d0)))
+  (corr-wait ref :seconds 600)
+  (let* ((page (corr-page ref :count 5))
+         (first-family (first (getf page :families))))
+    (when first-family
+      (corr-members (getf first-family :ref))
+      (corr-inspect (getf first-family :representative)))))
+```
+
+`:exhaustive t` uses up to eight workers. An integer selects 1 through 16. The default retains the [ordinary search budget](VI.md#ranking-and-coverage). An exhaustive pass fails if more than 1,048,576 pairs qualify. Increase the minimum or narrow the input. Check coverage and skipped inputs separately. `corr-wait` returns the complete status or signals a condition on failure, cancellation, expiry or timeout. The default wait is 600 seconds. A timeout leaves the search available in the running image. In Vi, `corr-status` allows other Lisp commands to run between polls.
+
+## Input scope
+
+The C# instruments use Roslyn syntax trees. They do not execute the examined source, bind symbols, resolve project-specific preprocessor definitions or model all control flow. Deferred bodies and implicit calls are outside the procedure alignment. Use UTF-8 or BOM-marked UTF-16 or UTF-32. Tree traversal reads `.cs` files in ordinal order and skips links and common version-control, dependency and output directories. Limits per scope are 32,768 files, 64 directory levels, 128 MiB of input and 8 MiB per file. The [correlation index](VI.md#scope) has its own file selection rules.

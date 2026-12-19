@@ -76,6 +76,16 @@ The [comparison function](samples/vi-correlator.lisp) can be supplied in Lisp. T
 
 [Ranked investigations](VI.md#ranked-investigations) run in the background. Vi Lisp and the Codex bridge can inspect the same evidence, set aside repeated passages and open a selected pair in the editor.
 
+## Source observations
+
+Open a C# file and load [the observation commands](samples/vi-observe.lisp) with `:runtime vi-observe`. Use `:steps CreateAsync | PublishAsync` to align two methods. A period marks an unpaired occurrence. Space displays the source evidence for the selected row.
+
+The [six instruments](OBSERVATIONS.md) compare procedures, repeated decisions, contract mentions, failure paths, ownership boundaries and Git history. The same Lisp functions run without a window. The following command compares file operations and control flow in the terminal and the Lisp worker.
+
+```powershell
+.\out\lisp\t80-lisp.exe --observe .\out\samples\vi-observe.lisp -- boundaries .\src\T80 .\src\T80.Lisp
+```
+
 ## Common Lisp
 
 Each terminal window maintains a Lisp image. An evaluated form can return an interactive display. F6 switches between the display and its source. F5 in the source restarts the instrument in the same transcript block.

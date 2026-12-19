@@ -80,7 +80,7 @@ internal sealed class ScopeWire
 // A Vi invocation may make several synchronous calls into the window before
 // returning its one final Reply. These packets never advance ScopeWire.
 internal sealed record SearchCall(string Op, string Ref = "", int Offset = 0, int Count = 20,
-    double Minimum = 0.8, Correlation.Recipe? Recipe = null);
+    double Minimum = 0.8, Correlation.Recipe? Recipe = null, int Workers = 0);
 internal sealed record SearchQuery(int Id, SearchCall Call);
 internal sealed record SearchAnswer(int Id, string? Json = null, string? Error = null);
 

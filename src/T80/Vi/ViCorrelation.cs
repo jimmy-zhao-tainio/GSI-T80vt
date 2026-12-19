@@ -27,7 +27,9 @@ internal sealed partial class ViDesk
 
     private void VisitSearch(string reference)
     {
-        var view = searches.Locate(reference);
+        var (snapshot, x, y) = searches.Locate(reference);
+        var view = new CorrelationView(snapshot);
+        view.Camera.Locate(x, y, center: true);
         try { Visit(view); }
         catch { view.Dispose(); throw; }
         scan?.Cancel();

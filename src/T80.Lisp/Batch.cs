@@ -1,20 +1,49 @@
+using System.Text.Json;
+using T80.Correlation;
+
 namespace T80.Lisp;
 
 // A second operator can exercise the same callbacks without a window or
 // screen scraping. Report the logical surface, excluding pixels and paths.
 internal static class Batch
 {
-    internal static int Run(string path, string[] events)
+    internal static int Run(string path, string[] events, bool observe = false)
     {
         try
         {
             string file = Path.GetFullPath(path);
             string source = File.ReadAllText(file);
             int split = Array.IndexOf(events, "--");
-            var image = new Image(new Output(), split < 0 ? [] : events[(split + 1)..]);
+            using var book = new SearchBook();
+            int records = 0;
+            void EmitRecord(string json)
+            {
+                Console.WriteLine(json);
+                records++;
+            }
+            string Search(SearchCall call)
+            {
+                string json = book.Call(call, Environment.CurrentDirectory);
+                if (observe && call.Op is "page" or "members" or "inspect")
+                {
+                    using var response = JsonDocument.Parse(json);
+                    EmitRecord(JsonSerializer.Serialize(new
+                        { instrument = "correlator", operation = call.Op, result = response.RootElement }));
+                }
+                return json;
+            }
+            var image = new Image(new Output(), split < 0 ? [] : events[(split + 1)..],
+                Search, observe ? EmitRecord : null);
             if (split >= 0) events = events[..split];
+            if (observe && events.Length > 0) throw new ArgumentException("Expected -- before script arguments.");
             var reply = image.Run(new Request("eval", source,
                 Directory: Path.GetDirectoryName(file) + Path.DirectorySeparatorChar));
+            if (observe)
+            {
+                if (reply.Error != null) throw new InvalidOperationException(reply.Error);
+                if (records == 0) throw new InvalidOperationException("The script returned no observations.");
+                return 0;
+            }
             Emit(reply, "EVAL");
             foreach (var ev in events)
             {

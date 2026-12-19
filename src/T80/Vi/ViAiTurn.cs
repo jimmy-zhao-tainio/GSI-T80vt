@@ -67,6 +67,15 @@ internal sealed class ViAiTurn(LispSession image, int generation, Rope snapshot,
             "inspect S1.F1" reads evidence, "members S1.F1 0 20" lists witnesses. Page offsets start at zero.
             "dismiss REF" and "undo REF" apply to a family or one member (e.g. S1.F1.M1). "cancel S1" stops work,
             "release S1" expires results. Only "visit REF" takes focus. Visit only at the user's explicit request.
+            :exhaustive t on corr-search scores every indexed pair or fails at the match ceiling. Prefer polling.
+
+            For saved C# files t80_lisp returns evidence as property lists. Use (asymmetry file "A" "B"
+            :against other-file :steps '(("verify" "^Verify[(]root"))) or (failure-paths file "A").
+            Steps are optional. (duplicate-decisions path), (contract-mentions (list dir1 dir2) '("Name")),
+            (boundaries (list dir1 dir2) '(("write" "call:File[.]Write"))) and (change-propagation repo)
+            also return :columns, :rows, :notes and :total. Limit large results with :limit 5. Inspect row
+            :cells for :state and :sites. These describe syntax and history. Verify behavior separately.
+            (observation-table report) displays a matrix on request.
 
             t80_lisp evaluates Common Lisp forms in the editor's running DotCL image. Definitions survive.
             You can make several calls, inspect results and correct errors. Evaluate forms, do not quote them.

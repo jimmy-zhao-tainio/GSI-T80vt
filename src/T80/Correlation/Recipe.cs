@@ -14,4 +14,6 @@ internal sealed record Recipe(string X, string Y, Normalization Normalize, Weigh
     int Support = 3, bool Background = false, double GainDb = 0)
 {
     internal const double MinimumGain = -24, MaximumGain = 36;
+    internal bool SameSource => string.Equals(X, Y, OperatingSystem.IsWindows()
+        ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
 }

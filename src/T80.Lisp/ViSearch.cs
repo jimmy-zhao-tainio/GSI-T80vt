@@ -21,12 +21,14 @@ internal static class ViSearch
         SearchCall call;
         switch (args)
         {
-            case ["start", var minimum, var count, .. var recipe]:
+            case ["start", var minimum, var count, var parallel, .. var recipe]:
                 if (minimum is not (int or long or float or double) || Convert.ToDouble(minimum) is not (>= 0 and <= 1))
                     throw new ArgumentException("Expected a minimum score from 0 to 1.");
                 int size = Index(count);
                 if (size == 0) throw new ArgumentException("Search count must be positive.");
-                call = new("start", Count: size, Minimum: Convert.ToDouble(minimum), Recipe: ViCorrelation.Read(recipe));
+                int workers = parallel is -1 or -1L ? Math.Min(Environment.ProcessorCount, 8) : Index(parallel);
+                call = new("start", Count: size, Minimum: Convert.ToDouble(minimum),
+                    Recipe: ViCorrelation.Read(recipe), Workers: workers);
                 break;
             case [string op, var id, var offset, var count] when op is "page" or "members":
                 call = new(op, Reference(id), Index(offset), Index(count));
@@ -43,9 +45,9 @@ internal static class ViSearch
         return call.Op == "start" ? Reference(root.GetProperty("ref").GetString()) : Value(root);
     }
 
-    // Only the window's field names become keywords. Paths and excerpts
+    // Only the instrument's field names become keywords. Paths and excerpts
     // are strings, never passed to the reader even if they look like code.
-    private static object? Value(JsonElement value)
+    internal static object? Value(JsonElement value)
     {
         switch (value.ValueKind)
         {

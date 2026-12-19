@@ -190,6 +190,13 @@ $machine = '.\out\lisp\t80-lisp.exe'
 
 An event is a key name or `click,part,x,y`. Words following `--` populate the Lisp list `*arguments*`. The runner emits the initial state and one state per event in order. Each panel line gives the event, child-index path, kind and text or graphics metadata separated by tabs. Paths describe that frame only. A program's own printed output may also appear. Exit 2 indicates a runner or evaluation error. Each invocation gets a fresh image.
 
+Use `--observe` for one machine-readable record per source observation or requested search result. The [instrument manual](OBSERVATIONS.md) covers the report fields, C# comparison rules, Git history and exhaustive searches. For example, these commands group repeated decisions and compare two trees without opening the editor.
+
+```powershell
+& $machine --observe .\out\samples\vi-observe.lisp -- decisions .\src\T80.Analysis
+& $machine --observe .\out\samples\disagreement.lisp -- .\src .\tests
+```
+
 ## Lifetime and limits
 
 The [runtime comparison](LISP-RUNTIMES.md) explains the choice of DotCL. The worker serializes user evaluation and callbacks. The window retains the last complete frame. Scrolling, resizing, ordinary repaint and cursor blinking never run application code. A slow handler can delay the next operation in the image. At most eight result gestures can be outstanding, after which additional input is dropped.

@@ -17,9 +17,11 @@ internal static class Program
     {
         Console.InputEncoding = Console.OutputEncoding = new UTF8Encoding(false);
         if (args is ["--run", var path, .. var events]) return Batch.Run(path, events);
+        if (args is ["--observe", var script, .. var options]) return Batch.Run(script, options, observe: true);
         if (args is not ["--worker"])
         {
             Console.Error.WriteLine("t80-lisp --run FILE [EVENT ...] [-- ARG ...]");
+            Console.Error.WriteLine("t80-lisp --observe FILE [-- ARG ...]");
             return 2;
         }
         var input = Console.In;
@@ -125,8 +127,12 @@ internal sealed class Image
 
     private readonly Func<SearchCall, string>? search;
 
-    public Image(Output writer, string[]? arguments = null, Func<SearchCall, string>? search = null)
+    private readonly bool observing;
+
+    public Image(Output writer, string[]? arguments = null, Func<SearchCall, string>? search = null,
+        Action<string>? emit = null)
     {
+        observing = emit != null;
         output = writer;
         this.search = search;
         Initialize();
@@ -135,8 +141,14 @@ internal sealed class Image
         SetStandardOutput(output);
         SetErrorOutput(output);
         Instruments.Register();
-        Register("%vi-editor", args => (editor ?? throw new InvalidOperationException(
-            "This function needs an active Vi invocation.")).Call(args));
+        Register("%observe", args => Surveys.Invoke(args, arguments != null, emit));
+        Register("%vi-editor", args =>
+        {
+            if (editor != null) return editor.Call(args);
+            if (arguments != null && search != null && args is ["search", .. var query])
+                return ViSearch.Invoke(query, search);
+            throw new InvalidOperationException("This function needs an active Vi invocation.");
+        });
         Register("%bounds", a =>
         {
             start = Convert.ToInt32(a[0]);
@@ -156,6 +168,7 @@ internal sealed class Image
             return reader.ReadToEnd();
         }
         EvalString(Resource("instrument.lisp"));
+        EvalString(Resource("observations.lisp"));
         vi.Install(Resource("vi.lisp"));
         if (arguments is { Length: > 0 }) SetSpecial("*arguments*", ToLispList(arguments));
     }
@@ -216,6 +229,7 @@ internal sealed class Image
     private Reply Evaluate(Request r)
     {
         var result = Call("cl-user::%run-source", r.Source, r.Directory);
+        if (observing) return new Reply();
         var values = ToClrArray<object>(result);
         if (values.Length > 0 && Instruments.IsView(values[0])) return Retain(values[0]);
         var shown = new StringBuilder(output.Take());

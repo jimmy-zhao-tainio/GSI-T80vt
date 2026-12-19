@@ -5,7 +5,7 @@ using T80.Lisp;
 
 namespace T80.Correlation;
 
-// A Vi session owns investigations. Neither a bridge turn, a Lisp variable
+// A Vi session or batch invocation owns investigations. Neither a bridge turn, a Lisp variable
 // nor the most recently displayed map owns the evidence or its dismissals.
 internal sealed class SearchBook : IDisposable
 {
@@ -14,7 +14,7 @@ internal sealed class SearchBook : IDisposable
     private bool closed;
     internal string References => string.Join(' ', jobs.Keys);
 
-    private sealed class Job(string id, Recipe recipe, int count, double minimum)
+    private sealed class Job(string id, Recipe recipe, int count, double minimum, int workers)
     {
         private readonly CancellationTokenSource stop = new();
         private readonly Stopwatch clock = Stopwatch.StartNew();
@@ -48,7 +48,7 @@ internal sealed class SearchBook : IDisposable
                     indexed = true;
                 }
                 var families = ScoredSearch.Run(snapshot.X, snapshot.Y, recipe.Compare, minimum,
-                    done => Interlocked.Exchange(ref visited, done), token, hits => { lock (this) matched = hits; });
+                    done => Interlocked.Exchange(ref visited, done), token, hits => { lock (this) matched = hits; }, workers);
                 token.ThrowIfCancellationRequested();
                 var result = new Findings(id, snapshot, families);
                 lock (this)
@@ -86,7 +86,7 @@ internal sealed class SearchBook : IDisposable
 
         private object Summary(bool page, int offset, int limit)
         {
-            long done = Interlocked.Read(ref visited), budget = ScoredSearch.Budget(total);
+            long done = Interlocked.Read(ref visited), budget = ScoredSearch.Budget(total, workers);
             string coverage = !indexed ? "pending" : state != "complete" ? "partial" :
                 done == total ? "exact" : "sample";
             string? omission = coverage != "sample" ? null :
@@ -96,8 +96,8 @@ internal sealed class SearchBook : IDisposable
             {
                 @ref = id, state, error, coverage, provisional = state == "running",
                 phase = state != "running" ? state : !indexed ? "indexing" : matched == null ? "scoring" : "grouping",
-                columns, rows, self = string.Equals(recipe.X, recipe.Y, StringComparison.OrdinalIgnoreCase),
-                visited = done, total, budget, matchLimit = ScoredSearch.MaxMembers, omission,
+                columns, rows, self = recipe.SameSource,
+                visited = done, total, budget, workers, exhaustive = workers > 0, matchLimit = ScoredSearch.MaxMembers, omission,
                 skipped, skippedInputs, gaps, minimum, count, elapsedMs = clock.ElapsedMilliseconds,
                 matched = indexed && total == 0 ? 0 : matched,
                 found = findings?.Count ?? 0, remaining = findings?.Remaining ?? 0,
@@ -123,7 +123,7 @@ internal sealed class SearchBook : IDisposable
             }
         }
 
-        internal CorrelationView Locate(Address address)
+        internal (CorrelationSnapshot Snapshot, int X, int Y) Locate(Address address)
         {
             lock (this)
                 return findings?.Locate(address) ?? throw new IOException("Search " + state);
@@ -139,6 +139,8 @@ internal sealed class SearchBook : IDisposable
         {
             if (call.Minimum is not (>= 0 and <= 1) || call.Count == 0 || call.Recipe is not { } recipe)
                 throw new IOException("Expected a comparison, a minimum from 0 to 1 and a positive count");
+            if (call.Workers is < 0 or > ScoredSearch.MaxWorkers)
+                throw new IOException($"Use zero for sampling or 1 to {ScoredSearch.MaxWorkers} workers for exhaustive search");
             string Resolve(string path) => Path.TrimEndingDirectorySeparator(Path.GetFullPath(path, folder));
             var weights = recipe.Compare;
             recipe = recipe with
@@ -147,7 +149,7 @@ internal sealed class SearchBook : IDisposable
                 Compare = weights with { Table = weights.Table?.ToArray() }
             };
             string id = "S" + Guid.NewGuid().ToString("N")[..10].ToUpperInvariant();
-            var job = new Job(id, recipe, call.Count, call.Minimum);
+            var job = new Job(id, recipe, call.Count, call.Minimum, call.Workers);
             jobs.Add(id, job);
             job.Start();
             return JsonSerializer.Serialize(new { @ref = id });
@@ -166,7 +168,7 @@ internal sealed class SearchBook : IDisposable
         return JsonSerializer.Serialize(search.Read(call, address), Wire);
     }
 
-    internal CorrelationView Locate(string reference)
+    internal (CorrelationSnapshot Snapshot, int X, int Y) Locate(string reference)
     {
         var address = Address.Parse(reference);
         if (!jobs.TryGetValue(address.Search, out var job)) throw new IOException("Search expired");
