@@ -98,7 +98,13 @@ internal sealed record ViContext(string? Text, int Id, string? File, int Point, 
 internal sealed record ViSplice(int Start, int End, string Text);
 internal sealed record ViUpdate(ViSplice[] Changes, int? Point, int? Mark, string? Status, string? Message, bool? Wrap,
     Correlation.Recipe? Correlation = null, string? SearchVisit = null, bool Searched = false,
-    Analysis.FieldReport? Field = null);
+    Analysis.FieldReport? Field = null, BoundaryAction? Boundary = null);
+
+// Site numbers are meaningful only in their original reading and column.
+// Only identities cross back from Lisp. Paths and file data stay with Vi.
+internal sealed record BoundaryRef(int Id, bool Before);
+internal sealed record BoundaryLinks(int Site, bool NameOnly, int[] Prior, int[] Peers);
+internal sealed record BoundaryAction(string Reading, BoundaryRef X, BoundaryRef? Y = null, BoundaryLinks[]? Rows = null);
 
 internal sealed record ViBinding(bool Command, string Key, string? Action);
 

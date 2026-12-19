@@ -21,6 +21,8 @@ internal sealed class ViInvocation(ViContext context, string source, Func<Search
     internal Report? Latest { private get; set; }
     internal BoundaryFrame? History { private get; set; }
     private FieldReport? field;
+    private BoundaryAction? boundary;
+    private readonly List<BoundaryLinks> links = [];
 
     private int Position(object? value)
     {
@@ -53,6 +55,19 @@ internal sealed class ViInvocation(ViContext context, string source, Func<Search
                 field = null;
                 correlation = ViCorrelation.Read(recipe);
                 searchVisit = null;
+                return null;
+            case ["boundary-row", var site, var nameOnly, var count, .. var ids]:
+                int n = ViSearch.Index(count);
+                if (n > ids.Length) throw new ArgumentException("Missing prior site.");
+                links.Add(new(ViSearch.Index(site), nameOnly != null,
+                    [.. ids.Take(n).Select(ViSearch.Index)], [.. ids.Skip(n).Select(ViSearch.Index)]));
+                return null;
+            case ["boundary-map", string reading, var selected]:
+                boundary = new(reading, new(ViSearch.Index(selected), false), Rows: [.. links]);
+                links.Clear();
+                return null;
+            case ["boundary-visit", string referenceId, var x, var oldX, var y, var oldY]:
+                boundary = new(referenceId, new(ViSearch.Index(x), oldX != null), new(ViSearch.Index(y), oldY != null));
                 return null;
             case ["search", .. var query]:
                 var result = ViSearch.Invoke(query, search ?? throw new InvalidOperationException("Search unavailable."));
@@ -118,8 +133,14 @@ internal sealed class ViInvocation(ViContext context, string source, Func<Search
         }
     }
 
-    internal ViUpdate? Finish() => changes.Count == 0 && !moved && status == null && message == null &&
-        wrap == null && correlation == null && !searched && field == null ? null :
-        new([.. changes], moved ? point : null, selected ? end : null, status, message, wrap,
-            correlation, searchVisit, searched, field);
+    internal ViUpdate? Finish()
+    {
+        if (boundary != null && (changes.Count != 0 || moved || wrap != null ||
+            correlation != null || field != null || searchVisit != null))
+            throw new InvalidOperationException("Run the boundary action on its own.");
+        return boundary == null && changes.Count == 0 && !moved && status == null && message == null &&
+            wrap == null && correlation == null && !searched && field == null ? null :
+            new([.. changes], moved ? point : null, selected ? end : null, status, message, wrap,
+                correlation, searchVisit, searched, field, boundary);
+    }
 }

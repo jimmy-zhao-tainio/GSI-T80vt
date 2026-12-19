@@ -19,6 +19,7 @@ internal sealed partial class BoundaryView
         area.Height -= h;
         font.Fill(strip, White);
         font.Print(" " + (error ?? Describe()), strip.X, strip.Y, strip.Width, Black, White);
+        if (Map != null) { Map.Draw(font, area, Lines, ticks); return; }
         if (Rows == 0)
         {
             font.Print(report.Selector, area.X, area.Y, area.Width);

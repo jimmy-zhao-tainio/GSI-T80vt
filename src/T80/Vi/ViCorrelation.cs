@@ -171,10 +171,20 @@ internal sealed partial class ViDesk
 
     private void MatrixKey(string token)
     {
+        if (Boundary is { } current)
+        {
+            if (token == ":") { BeginPrompt(":"); return; }
+            if (current.Map != null && token is "<Esc>" or "q" or "f" or "s")
+            {
+                current.ReturnToHistory();
+                if (token is "f" or "s") current.Key(token);
+                return;
+            }
+        }
         if (token is "<Esc>" or "q") { MatrixRelease(); Correlating = false; return; }
         if (token == "<CR>")
         {
-            if (Boundary is { } history) VisitHistory(history);
+            if (Boundary is { } history) VisitHistory(history, history.Primary, history.Secondary);
             else if (Field is { } chart)
             {
                 var (first, second) = chart.Targets();
@@ -195,43 +205,51 @@ internal sealed partial class ViDesk
     {
         Matrix?.Scroll(pt, horizontal, delta);
         Field?.Scroll(pt, horizontal, delta);
-        Boundary?.Scroll(pt, horizontal, delta);
+        if (Boundary is { } history)
+        {
+            epoch++;
+            history.Scroll(pt, horizontal, delta);
+        }
         redraw();
     }
 
     internal void MatrixMove(Point pt)
     {
-        if (Matrix?.Move(pt) == true || Field?.Move(pt) == true || Boundary?.Move(pt) == true) redraw();
+        if (Boundary is { } history)
+        {
+            if (prompt == null && history.Move(pt)) { epoch++; Message = null; redraw(); }
+        }
+        else if (Matrix?.Move(pt) == true || Field?.Move(pt) == true) redraw();
     }
 
     private void Visit(CorrelationView view) => Visit(view.Column, view.Row);
 
-    private void VisitHistory(BoundaryView history)
+    private void VisitHistory(BoundaryView history, HistoricalSite x, HistoricalSite? y)
     {
-        if (history.Use is not { } x) throw new IOException("No historical source at this position");
         static SourcePoint Point(Analysis.SourceLocation site) => new(site.Path, site.Line, site.Text, default);
-        Visit(Point(x), history.Target is { } y ? Point(y) : null, history);
+        Visit(Point(x.Use), y == null ? null : Point(y.Use), history, x, y);
     }
 
-    private void Visit(SourcePoint column, SourcePoint? row, BoundaryView? history = null)
+    private void Visit(SourcePoint column, SourcePoint? row, BoundaryView? history = null,
+        HistoricalSite? first = null, HistoricalSite? second = null)
     {
         // Load both sides before changing the layout. Never reload a dirty
         // buffer or silently jump to a different line after an edit.
         var loaded = new Dictionary<string, Document>(history == null ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
         var folder = Folder;
         string DirectoryFor(string path) => history == null ? Path.GetDirectoryName(path)! : folder;
-        Document Source(SourcePoint point)
+        Document Source(SourcePoint point, HistoricalSite? site)
         {
-            if (history != null)
+            if (site != null)
             {
-                if (loaded.TryGetValue(point.Path, out var other)) return other;
-                string label = $"{point.Path}@{history.Revision[..10]}";
-                var previous = buffers.FirstOrDefault(b => b.HistoricalName == label && b.HistoricalRevision == history.Revision &&
+                string key = site.Revision + ":" + point.Path;
+                if (loaded.TryGetValue(key, out var other)) return other;
+                string label = $"{point.Path}@{site.Revision[..10]}";
+                var previous = buffers.FirstOrDefault(b => b.HistoricalName == label && b.HistoricalRevision == site.Revision &&
                     b.Path == null && !b.Dirty);
                 if (previous != null) return previous;
-                var location = point == column ? history.Use! : history.Target!;
-                var snapshot = Document.Snapshot(label, history.Revision, string.Join("\n", history.Lines(location)));
-                loaded.Add(point.Path, snapshot);
+                var snapshot = Document.Snapshot(label, site.Revision, string.Join("\n", history!.Lines(site.Use)));
+                loaded.Add(key, snapshot);
                 return snapshot;
             }
             if (!File.Exists(point.Path)) throw new IOException("Missing " + point.Path);
@@ -243,21 +261,21 @@ internal sealed partial class ViDesk
                 throw new IOException("Source changed at " + Path.GetFileName(point.Path) + ":" + point.Line);
             return open ?? disk;
         }
-        var x = Source(column);
+        var x = Source(column, first);
         if (row == null)
         {
             bool split = Doc.Dirty && Doc != x;
             if (split && Panes.All.Count >= 64) throw new IOException("Too many panes");
-            if (loaded.GetValueOrDefault(column.Path) == x) Add(x, DirectoryFor(column.Path));
+            if (loaded.ContainsValue(x)) Add(x, DirectoryFor(column.Path));
             Normal();
             if (split) Panes.Split(true, x);
-            Place(x, column.Line, history?.Use?.Column);
+            Place(x, column.Line, first?.Use.Column);
             Pane.Center(Pane.Rows / 2);
             MatrixRelease();
             Correlating = false;
             return;
         }
-        var y = Source(row);
+        var y = Source(row, second);
         bool reuse = pair is { } old && Panes.All.Contains(old.Left) && Panes.All.Contains(old.Right)
             && (!old.Left.Document.Dirty || old.Left.Document == x)
             && (!old.Right.Document.Dirty || old.Right.Document == y);
@@ -268,11 +286,11 @@ internal sealed partial class ViDesk
         Normal();
         if (reuse) Panes.Activate(pair!.Value.Left);
         else if (protect) Panes.Split(true, x);
-        Place(x, column.Line, history?.Use?.Column);
+        Place(x, column.Line, first?.Use.Column);
         var left = Pane;
         if (reuse) Panes.Activate(pair!.Value.Right);
         else Panes.Split(true, y);
-        Place(y, row.Line, history?.Target?.Column);
+        Place(y, row.Line, second?.Use.Column);
         pair = (left, Pane);
         // Keep corresponding source positions on the same display row,
         // even when one is near the beginning of its file.

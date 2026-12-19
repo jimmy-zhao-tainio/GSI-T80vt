@@ -38,6 +38,9 @@ internal sealed partial class ViDesk
         if (name.StartsWith('b') && name.Length > 1 && int.TryParse(name.AsSpan(1), out _) &&
             map.Command(name) == null) { name = "b"; i = 1; }
         var action = map.Command(name) ?? throw new IOException("Unknown command " + name);
+        if (Boundary != null && action is not ("runtime" or "source" or "eval" or "lisp" or "correlate-stop") &&
+            !action.StartsWith("lisp:interactive:", StringComparison.Ordinal))
+            throw new IOException("Leave the boundary display for this command");
         bool bang = i < line.Length && line[i] == '!' && action != "substitute";
         string arg = line[(bang ? i + 1 : i)..].TrimStart();
         if (range != null && action is not ("substitute" or "eval" or "lisp" or "ai") &&
@@ -289,13 +292,16 @@ internal sealed partial class ViDesk
                 catch (Exception ex) when (FileError(ex)) { Message = ex.Message; }
             }
             else Message = answer.Editor?.Message ??
-                (request.Key == "runtime" || answer.Editor is { Searched: false } || answer.Value.Length == 0 ? null : answer.Value);
+                (request.Key == "runtime" || answer.Editor is { Searched: false } or { Boundary: not null } ||
+                answer.Value.Length == 0 ? null : answer.Value);
         }
         redraw();
     }
 
     private void ApplyUpdate(ViUpdate update)
     {
+        if (Boundary != null && (update.Changes.Length != 0 || update.Point != null || update.Wrap != null))
+            throw new IOException("Leave the boundary display before editing the source");
         // The worker has validated the entire edit sequence on the same
         // rope revision. No prefix of a failed or superseded call is sent.
         int before = At;
@@ -318,6 +324,12 @@ internal sealed partial class ViDesk
             preferred = -1;
             anchor = update.Mark is int end ? Back(end) : -1;
             lineVisual = false;
+        }
+        if (update.Boundary is { } action)
+        {
+            var view = boundary ?? throw new IOException("No boundary reading");
+            if (view.Apply(action) is { } sites) VisitHistory(view, sites.X, sites.Y);
+            else { Correlating = true; unread = false; }
         }
         if (update.SearchVisit is { } visit) VisitSearch(visit);
         if (update.Field is { } data) ShowField(data);

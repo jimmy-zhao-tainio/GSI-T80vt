@@ -16,11 +16,12 @@ internal sealed class ViAiTurn(LispSession image, int generation, Rope snapshot,
     private Correlation.Recipe? correlation;
     private string? searchVisit;
     private Analysis.FieldReport? field;
+    private BoundaryAction? boundary;
     private bool searched;
     private Result? view;
     private bool evaluating;
     internal string Code => string.Join("\n\n", forms);
-    internal ViUpdate Update => new([.. changes], point, mark, status, message, wrap, correlation, searchVisit, searched, field);
+    internal ViUpdate Update => new([.. changes], point, mark, status, message, wrap, correlation, searchVisit, searched, field, boundary);
 
     internal void Retarget(Rope text, ViContext editor, string folder, bool markdown)
     {
@@ -35,6 +36,7 @@ internal sealed class ViAiTurn(LispSession image, int generation, Rope snapshot,
         correlation = null;
         searchVisit = null;
         field = null;
+        boundary = null;
         searched = false;
     }
 
@@ -55,6 +57,9 @@ internal sealed class ViAiTurn(LispSession image, int generation, Rope snapshot,
             current panes (use empty value for queries). Inspect returned state. Correct errors before reporting
             success. Native commands take effect immediately. The next tool acts on the newly focused pane.
             After an action the user sees the result directly and can recall your concise reply with :ai.
+            In boundary history, use (vi-boundary-reading) for the current column or (vi-boundary-cursor)
+            for the selection. Run "runtime vi-semantic" then "semantic" for the added sites in this file.
+            PageUp and PageDown select an earlier use. Enter visits the displayed historical pair.
             When asked to compare structures use "corr ." for the current on-disk folder, "corr path | path"
             for two trees or trace files. "corr" recalls the last matrix. In a matrix use keys "n" or "N"
             for candidate one-line gaps, "<CR>" for the two sources, "]" or "[" for display gain (+/-3 dB),
@@ -214,8 +219,8 @@ internal sealed class ViAiTurn(LispSession image, int generation, Rope snapshot,
         status = update.Status ?? status;
         message = update.Message ?? message;
         wrap = update.Wrap ?? wrap;
-        if (update.Correlation != null || update.SearchVisit != null || update.Field != null)
-            (correlation, searchVisit, field) = (update.Correlation, update.SearchVisit, update.Field);
+        if (update.Correlation != null || update.SearchVisit != null || update.Field != null || update.Boundary != null)
+            (correlation, searchVisit, field, boundary) = (update.Correlation, update.SearchVisit, update.Field, update.Boundary);
         searched |= update.Searched;
         context = context with
         {

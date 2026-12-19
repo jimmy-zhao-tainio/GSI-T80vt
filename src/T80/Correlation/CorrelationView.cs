@@ -193,13 +193,13 @@ internal sealed class CorrelationView : IDisposable
         => Excerpt(font, rect, axis, root, index.Points, cursor, fade);
 
     internal static void Excerpt(VgaSurface font, Rectangle rect, char axis, string root, SourcePoint[] lines, int cursor,
-        PlotFade fade)
+        PlotFade fade, string? revision = null)
     {
         int w = font.CellWidth, h = font.CellHeight;
         if (rect.Height < h || rect.Width < 3 * w) return;
         var here = lines[cursor];
         string name = root == here.Path ? Path.GetFileName(root) : Path.GetRelativePath(root, here.Path);
-        string file = $"{name}:{here.Line}";
+        string file = revision == null ? $"{name}:{here.Line}" : $"{name}:{here.Line}  {revision}";
         int room = rect.Width / w - 3;
         if (file.Length > room && room > 1) file = "~" + file[^(room - 1)..];
         font.Fill(new(rect.X, rect.Y, rect.Width, h), VgaSurface.Dim);

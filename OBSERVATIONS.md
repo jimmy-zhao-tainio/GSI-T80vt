@@ -295,6 +295,63 @@ For a focused reading, append `.TryGetPivotedTableReference` to the type and set
 
 Repeat with `.TryGetPivotedTableReferenceSourceTableReference`. The extractor adds the call on line 304. The existing call in `TransformBindingSession.TableReferences.PivotUnpivot.cs`, line 14, remains in place. Both binding files are untouched in this commit.
 
+### SEMANTIC
+
+In the [calibration](#calibration) above, keep the full Navigator type selected. In the last column choose the extractor in row 7. Select line 301 with `.` or `,`. From line 303, one press of `,` reaches 301. Enter these commands on the display.
+
+```text
+:runtime vi-semantic
+:semantic
+```
+
+Two traces converge on the selected call. Press **Page Down**. X shows `TryGetWrappedTable` at line 301. Y moves from `ScanTableReference` at 453 to `VisitTable` at 586 in the parent revision. **Enter** opens the two revisions at the selected columns. Both buffers come from the original reading. Type `:corr` to return.
+
+![SEMANTIC with the second earlier use selected. The two calls at 453 and 586 converge at 301.](docs/images/semantic.png)
+
+The centre lists additions in report order. Left endpoints follow line positions in the parent file. A dot joins equal compiler symbol IDs in the same provider project. A ring marks a qualified name match alone. A diamond marks a name unseen in the parent file. Curves on the right lead to retained uses in untouched files, ordered by file and source position. A gap separates files. The number at the right of each finding counts these links.
+
+| Control | Operation |
+| --- | --- |
+| Up, Down, wheel, `j`, `k` | Select an addition. Home and End reach the first and last. |
+| Space | Isolate the caller or restore the previous set. |
+| Page Up, Page Down | Select an earlier use for Y. |
+| Left, Right | Select an untouched caller for Y. Tab exchanges the two kinds of evidence. |
+| Pointer | Follow a trace or select a row. Double-click to open the pair. |
+| `[`, `]`, `g` | Adjust gain in 3 dB steps or reset it. |
+| `q`, Esc, `f`, `s` | Return to history at the selected site. `f` selects FIELD and `s` selects SPECTRUM. |
+
+With line 301 selected, press Space. The five calls in this helper include four pivot and unpivot lookups. Keep the calls with no retained match in an untouched file.
+
+```text
+:eval (sc-pipe (sc-keep #'sc-unmatched))
+```
+
+Only 301 remains. Enter the following separately to restore all 19 additions, then require a changed declaration for each link on the right. The 45 links across 11 files reduce to four across two files.
+
+```text
+:eval (sc-replay)
+:eval (sc-pipe (sc-link :peers #'sc-target #'sc-changed))
+```
+
+#### Reading a selection from Lisp
+
+[vi-semantic.lisp](samples/vi-semantic.lisp) supplies the matching rules. `(sc-current)` returns the current `:selection`, `:site`, `:prior`, `:peer` and `:reading`. Use `(sc-visit)` or `(sc-visit :peer)` to open a pair. `sc-pipe` applies a rule to the selection while retaining the whole comparison for lookups. `sc-replay` runs the current definition of `sc-question` against that comparison.
+
+| Vi Lisp | Result |
+| --- | --- |
+| `(vi-boundary-reading)` | Selected column, file, project, site numbers, opaque `:ref` and a single-column report under `:reading`. The original site indices are preserved. Slots outside this column are NIL. |
+| `(vi-boundary-cursor)` | Selection and endpoint numbers alone. Site zero is valid. |
+| `(vi-boundary-map reading rows selected)` | Display Lisp-supplied rows of `(after-site name-only-p before-sites peer-sites)` and select the specified after-site. |
+| `(vi-boundary-visit reading x y)` | Open X from the commit and Y from the parent. Set `:x-side` or `:y-side` to `:before` or `:after` to change the revision of either endpoint. |
+
+Pass the outer result of `vi-boundary-reading` as `reading`. The reference identifies the captured report and column. Vi rejects references from another reading and indices outside the requested side. The original source stays in Vi.
+
+For a separate headless reading, supply a repository, selector, consumer path and revision. The standalone Lisp scope accepts the same selection keys.
+
+```powershell
+.\out\lisp\t80-lisp.exe --run .\out\samples\vi-semantic.lisp end up up up up space pagedown -- ..\meta-bi 'MetaTransform/Script/Sql/TransformScriptNavigator.cs#TransformScriptNavigator' 'MetaDataQuality/Core/MetaDataQualityCandidateDiscoveryService.TransformScriptExtraction.cs' fbea67c0684518897e18e96a08a9f0cc14c3fce6
+```
+
 ### Lisp and command line
 
 ```lisp

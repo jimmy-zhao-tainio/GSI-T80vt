@@ -58,7 +58,7 @@ internal sealed partial class ViDesk
         Task<string> EvaluateLisp(string source, CancellationToken token)
         {
             if (!Current()) throw new IOException("Editor changed during AI request");
-            if (Correlating) throw new IOException("Leave the matrix before using Vi Lisp");
+            if (Correlating && Boundary == null) throw new IOException("Leave the matrix before using Vi Lisp");
             return turn.Evaluate(source, token);
         }
 
@@ -134,7 +134,7 @@ internal sealed partial class ViDesk
             if (!current) return;
             ApplyUpdate(update);
             if (pendingInstrument != null) ShowInstrument();
-            else if (operated || update.Correlation != null || update.SearchVisit != null || update.Field != null)
+            else if (operated || update.Correlation != null || update.SearchVisit != null || update.Field != null || update.Boundary != null)
             {
                 aiReady = false;
                 Message = update.Message ?? Message;

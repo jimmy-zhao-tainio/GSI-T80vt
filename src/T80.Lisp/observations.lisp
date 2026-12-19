@@ -4,6 +4,26 @@
   "Open the latest observation made in this Vi invocation."
   (%vi-editor "field"))
 
+(defun vi-boundary-reading ()
+  "Borrow the selected comparison, with the original site numbers, from Vi."
+  (%vi-editor "search" "boundary-reading"))
+
+(defun vi-boundary-cursor ()
+  "Return the current cursor and selection without transferring the report."
+  (%vi-editor "search" "boundary-cursor"))
+
+(defun vi-boundary-visit (reading x y &key (x-side :after) (y-side :before))
+  "Visit two site numbers from READING. Each side is :before or :after."
+  (flet ((old (side) (ecase side (:before t) (:after nil))))
+    (%vi-editor "boundary-visit" (getf reading :ref) x (old x-side) y (old y-side))))
+
+(defun vi-boundary-map (reading rows &optional (selected (getf reading :after)))
+  "Show rows of (after-site name-only-p before-sites peer-sites) on the Vi display."
+  (dolist (row rows)
+    (destructuring-bind (site name-only prior peers) row
+      (apply #'%vi-editor "boundary-row" site name-only (length prior) (append prior peers))))
+  (%vi-editor "boundary-map" (getf reading :ref) (or selected 0)))
+
 (defun %observation-rules (steps)
   (loop for pair in steps
         unless (and (listp pair) (= 2 (length pair)) (every #'stringp pair))

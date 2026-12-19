@@ -21,8 +21,12 @@ internal sealed partial class ViDesk
         else if (Boundary is { } history)
         {
             state.AppendLine(history.Describe()).AppendLine(history.Selected);
-            if (history.Use is { } x) state.AppendLine($"X {history.Revision} {x.Path}:{x.Line}:{x.Column}");
-            if (history.Target is { } y) state.AppendLine($"Y {history.Revision} {y.Path}:{y.Line}:{y.Column}");
+            if (history.Use != null || history.Map != null)
+            {
+                var x = history.Primary;
+                state.AppendLine($"X {x.Revision} {x.Use.Path}:{x.Use.Line}:{x.Use.Column}");
+            }
+            if (history.Secondary is { } y) state.AppendLine($"Y {y.Revision} {y.Use.Path}:{y.Use.Line}:{y.Use.Column}");
         }
         else if (Field is { } chart)
         {
@@ -86,7 +90,7 @@ internal sealed partial class ViDesk
                     Panes.Activate(Panes.All[index - 1]);
                 });
             case "ex":
-                if (Correlating) throw new IOException("Leave the matrix before running Ex commands");
+                if (Correlating && Boundary == null) throw new IOException("Leave the matrix before running Ex commands");
                 string line = value.TrimStart();
                 if (line.StartsWith(':')) line = line[1..].TrimStart();
                 if (line.Length == 0 || line.Contains('\n') || line.Contains('\r'))

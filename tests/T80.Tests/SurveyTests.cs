@@ -344,5 +344,143 @@ public sealed class SurveyTests : IDisposable
         }
     }
 
+    [Fact]
+    public async Task SemanticBorrowsOneColumnAndVisitsTwoRevisionsOfTheSameFile()
+    {
+        const string parent = """
+            class C {
+              int A(P p) => p.Read(1);
+              int B(P p) => p.Read(2);
+            }
+            """;
+        const string child = """
+            class C {
+              int Combined(P p) => p.Read(3) + p.Next();
+            }
+            """;
+        string repo = Path.Combine(root.FullName, "semantic");
+        Git("init", "--quiet", repo);
+        string Commit(string text)
+        {
+            File.WriteAllText(Path.Combine(repo, "C.cs"), text);
+            Git("-C", repo, "add", ".");
+            Git("-C", repo, "commit", "-qm", "revision");
+            return Git("-C", repo, "rev-parse", "HEAD");
+        }
+        try
+        {
+            File.WriteAllText(Path.Combine(repo, "P.cs"),
+                "class P { public int Read(int n) => n; public int Next() => 5; }");
+            File.WriteAllText(Path.Combine(repo, "Peer.cs"), "class Peer { int X(P p) => p.Next(); }");
+            Commit("class C {}");
+            string old = Commit(parent);
+            string current = Commit(child);
+            using var image = new LispSession();
+            using var vi = new ViDesk(image, () => { });
+            vi.Open(directory: root.FullName);
+            async Task Ex(string name)
+            {
+                foreach (char ch in ":" + name) vi.Type(ch);
+                vi.Key(Keys.Enter);
+                await vi.Pending.WaitAsync(Timeout);
+            }
+            await Ex("runtime vi-observe");
+            await Ex("boundary semantic | P.cs#P | HEAD | 2");
+            Assert.True(vi.Boundary != null, vi.Message);
+            var view = vi.Boundary;
+            vi.Key(Keys.Right);
+            Assert.Equal(current, view.Revision);
+            Assert.Equal("C.cs", view.Use!.Path);
+            // Remove access to the repository before the first Lisp read.
+            Directory.Move(repo, Path.Combine(root.FullName, "detached"));
+            await Ex("runtime vi-semantic");
+            Assert.Null(vi.Message);
+            await Ex("semantic");
+            Assert.True(view.Map != null, vi.Message);
+            var map = view.Map;
+            Assert.Equal(2, map.Selection.Count());
+            Assert.Equal(2, map.X.Use.Line);
+            Assert.Equal(2, map.Y!.Use.Line);
+            using var font = new VgaSurface(new Size(900, 496), 1);
+            void Draw(long ticks) => view.Draw(font, new(Point.Empty, font.Size), null, ticks);
+            Draw(0);
+            Assert.True(view.Press(new Point((int)(.46 * view.Plot.Width), view.Plot.Height * 3 / 4)));
+            Assert.Equal("Peer.cs", map.Y!.Use.Path);
+            Assert.True(view.Move(new Point((int)(.46 * view.Plot.Width), view.Plot.Height / 4)));
+            Assert.Equal(2, map.Y!.Use.Line);
+            vi.Type(']');
+            Draw(10);
+            Assert.True(view.Animating);
+            Assert.Contains("+3 dB", view.Describe());
+            vi.Key(Keys.PageDown);
+            Assert.Equal(3, map.Y!.Use.Line);
+            Assert.Equal(old, map.Y.Revision);
+            vi.Type(' ');
+            Assert.Equal(3, map.Y.Use.Line);
+            Draw(200);
+            await Ex("eval (vi-message \"~D\" (getf (sc-previous (getf (sc-current) :prior)) :line))");
+            Assert.Equal("3", vi.Message);
+
+            void AssertPair()
+            {
+                Assert.False(vi.Correlating, vi.Message);
+                Assert.Equal(2, vi.Panes.All.Count);
+                var x = vi.Panes.All[0];
+                var y = vi.Panes.All[1];
+                Assert.NotSame(x.Document, y.Document);
+                Assert.Equal(current, x.Document.HistoricalRevision);
+                Assert.Equal(old, y.Document.HistoricalRevision);
+                Assert.Equal(child.ReplaceLineEndings("\n"), x.Document.Text.ToString().TrimEnd('\n'));
+                Assert.Equal(parent.ReplaceLineEndings("\n"), y.Document.Text.ToString().TrimEnd('\n'));
+                Assert.Equal(1, x.Document.Text.LineAt(x.Caret));
+                Assert.Equal(2, y.Document.Text.LineAt(y.Caret));
+                Assert.Equal("Read", x.Document.Text.Slice(x.Caret, 4));
+                Assert.Equal("Read", y.Document.Text.Slice(y.Caret, 4));
+            }
+            vi.Key(Keys.Enter);
+            AssertPair();
+            await Ex("corr");
+            Assert.Same(map, vi.Boundary?.Map);
+            await Ex("eval (sc-visit)");
+            Assert.Null(vi.Message);
+            AssertPair();
+            await Ex("corr");
+            await Ex("eval (sc-pipe (sc-keep #'sc-unmatched))");
+            Assert.Null(vi.Message);
+            Assert.Single(view.Map!.Selection);
+            Assert.Equal(3, view.Map.Y!.Use.Line);
+            await Ex("eval (sc-replay)");
+            Assert.Equal(2, view.Map!.Selection.Count());
+            Assert.Contains("+3 dB", view.Describe());
+            await Ex("eval (sc-pipe (sc-keep (constantly nil)))");
+            Assert.Equal("0 selected", vi.Message);
+            Assert.Equal(2, view.Map.Selection.Count());
+            vi.Key(Keys.End);
+            Assert.Null(view.Map.Prior);
+            Assert.Equal("Peer.cs", view.Map.Y!.Use.Path);
+            await Ex("eval (sc-visit :peer)");
+            Assert.Equal(current, vi.Panes.Current.Document.HistoricalRevision);
+            Assert.Contains("class Peer", vi.Panes.Current.Document.Text.ToString());
+            await Ex("corr");
+            await Ex("eval (defparameter *saved* (vi-boundary-cursor))");
+            vi.Type('q');
+            Assert.Same(view, vi.Boundary);
+            Assert.Null(view.Map);
+            Assert.Equal("p.Next()", view.Use!.Text.Substring(view.Use.Column - 3, 8));
+            vi.Key(Keys.Left);
+            await Ex("eval (vi-boundary-visit *saved* 0 1)");
+            Assert.Contains("changed", vi.Message);
+            Assert.True(vi.Correlating);
+            await Ex("eval (vi-boundary-visit (vi-boundary-cursor) 999999 0)");
+            Assert.Contains("outside", vi.Message);
+            Assert.True(vi.Correlating);
+        }
+        finally
+        {
+            if (OperatingSystem.IsWindows())
+                foreach (var file in root.EnumerateFiles("*", SearchOption.AllDirectories)) file.IsReadOnly = false;
+        }
+    }
+
     public void Dispose() => root.Delete(true);
 }

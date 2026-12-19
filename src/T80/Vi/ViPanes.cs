@@ -238,21 +238,30 @@ internal sealed class ViPanes : IDisposable
         {
             // Prompts and transient messages borrow the bottom row. Never
             // resize splits or move a scrolled paragraph to display one.
-            font.Fill(strip, VgaSurface.Black);
-            int start = 0, column = 0;
-            if (command)
-            {
-                start = promptCaret < 0 ? text!.Length : promptCaret;
-                while (start > 0 && column + 1 < strip.Width / cw)
-                {
-                    start -= start >= 2 && char.IsSurrogatePair(text!, start - 2) ? 2 : 1;
-                    column++;
-                }
-            }
-            font.Print(text![start..], strip.X, strip.Y, strip.Width, command ? VgaSurface.White : VgaSurface.Dim);
-            if (command && cursor && strip.Width >= cw)
-                font.Fill(new Rectangle(strip.X + column * cw, strip.Y, font.Scale, height), VgaSurface.White);
+            DrawPrompt(font, strip, cursor, text!, promptCaret, command);
         }
+    }
+
+    internal static void DrawPrompt(VgaSurface font, Rectangle area, bool cursor, string text,
+        int caret, bool command = true)
+    {
+        int cw = font.CellWidth, height = font.CellHeight;
+        if (area.Height < height) return;
+        var strip = new Rectangle(area.X, area.Bottom - height, area.Width, height);
+        font.Fill(strip, VgaSurface.Black);
+        int start = 0, column = 0;
+        if (command)
+        {
+            start = caret < 0 ? text.Length : caret;
+            while (start > 0 && column + 1 < strip.Width / cw)
+            {
+                start -= start >= 2 && char.IsSurrogatePair(text, start - 2) ? 2 : 1;
+                column++;
+            }
+        }
+        font.Print(text[start..], strip.X, strip.Y, strip.Width, command ? VgaSurface.White : VgaSurface.Dim);
+        if (command && cursor && strip.Width >= cw)
+            font.Fill(new Rectangle(strip.X + column * cw, strip.Y, font.Scale, height), VgaSurface.White);
     }
 
     public void Dispose()

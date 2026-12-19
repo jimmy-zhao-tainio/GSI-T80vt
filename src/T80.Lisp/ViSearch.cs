@@ -9,7 +9,7 @@ internal static class ViSearch
         value is string s && !string.IsNullOrWhiteSpace(s) ? s :
         throw new ArgumentException("Expected a search, family or occurrence reference.");
 
-    private static int Index(object? value) => value switch
+    internal static int Index(object? value) => value switch
     {
         int i when i >= 0 => i,
         long n when n is >= 0 and <= int.MaxValue => (int)n,
@@ -21,6 +21,9 @@ internal static class ViSearch
         SearchCall call;
         switch (args)
         {
+            case [string op] when op is "boundary-reading" or "boundary-cursor":
+                call = new(op);
+                break;
             case ["start", var minimum, var count, var parallel, .. var recipe]:
                 if (minimum is not (int or long or float or double) || Convert.ToDouble(minimum) is not (>= 0 and <= 1))
                     throw new ArgumentException("Expected a minimum score from 0 to 1.");

@@ -28,7 +28,9 @@ internal sealed partial class ViDesk : IDisposable
         this.image = image;
         this.redraw = redraw;
         Panes = new ViPanes(Add(new Document(), Environment.CurrentDirectory));
-        image.Search = call => searches.Call(call, Folder);
+        image.Search = call => call.Op is "boundary-reading" or "boundary-cursor"
+            ? (boundary ?? throw new IOException("No boundary reading")).Borrow(call.Op == "boundary-cursor")
+            : searches.Call(call, Folder);
         image.Replied += map.Apply;
         image.Resetting += ResetImage;
     }
@@ -128,7 +130,12 @@ internal sealed partial class ViDesk : IDisposable
     {
         if (Matrix is { } view) { view.Draw(font, area, Message); return; }
         if (Field is { } chart) { chart.Draw(font, area, Message); return; }
-        if (Boundary is { } history) { history.Draw(font, area, Message); return; }
+        if (Boundary is { } history)
+        {
+            history.Draw(font, area, Message ?? (Pending.IsCompleted ? null : "LISP ..."));
+            if (prompt != null) ViPanes.DrawPrompt(font, area, cursor, prompt, promptCaret);
+            return;
+        }
         var (lo, hi) = Visual ? Selection() : (highlight, highlightEnd);
         string mode = insert ? "INSERT" : Visual ? (lineVisual ? "V-LINE" : "VISUAL") : "NORMAL";
         ViStatus? status = statusLine ? new ViStatus(mode, recorder, !Pending.IsCompleted, AiStatus, ScanStatus) : null;
@@ -301,6 +308,7 @@ internal sealed partial class ViDesk : IDisposable
 
     private void DispatchKey(string token)
     {
+        if (Boundary != null && prompt != null) { PromptKey(prompt, token); return; }
         if (Correlating) { MatrixKey(token); return; }
         highlight = highlightEnd = -1;
         playbackBudget = 100_000;

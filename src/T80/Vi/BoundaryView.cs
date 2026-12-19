@@ -97,13 +97,14 @@ internal sealed partial class BoundaryView
     internal SourceLocation? Use => Site?.Use;
     internal SourceLocation? Target => Site?.Declarations.ElementAtOrDefault(declaration);
     internal string Revision => Rows == 0 ? report.Revision : earlier ? Commit.Parent : Commit.Id;
-    internal bool Animating => fade.Animating;
-    internal Rectangle Plot => camera.Bounds;
-    internal string Selected => Rows == 0 ? report.Selector :
-        $"{Commit.Id} {Consumer.Project} {Consumer.Path} {Site?.Symbol} {Site?.Diagnostic}";
+    internal bool Animating => Map?.Animating ?? fade.Animating;
+    internal Rectangle Plot => Map?.Plot ?? camera.Bounds;
+    internal string Selected => Map?.Selected ?? (Rows == 0 ? report.Selector :
+        $"{Commit.Id} {Consumer.Project} {Consumer.Path} {Site?.Symbol} {Site?.Diagnostic}");
 
     internal string Describe()
     {
+        if (Map != null) return Map.Describe();
         if (Rows == 0) return $"BOUNDARY   {report.Revision[..8]}   {(report.Diagnostics.Length == 0 ? "NO DIRECT USE" : "NO RESOLVED USE / PARTIAL")}   {Columns} COMMITS";
         string state = Change?.State.ToUpperInvariant() ?? (Commit.Available ? "NO MATCH" : "UNKNOWN");
         string where = Change == null ? "" : $"  {item + 1}/{Cell.Changes.Length}";
@@ -135,6 +136,7 @@ internal sealed partial class BoundaryView
     internal void Key(string key)
     {
         if (Rows == 0) return;
+        if (Map != null) { Map.Key(key); return; }
         switch (key)
         {
             case "f" or "s":
@@ -201,6 +203,7 @@ internal sealed partial class BoundaryView
     internal bool Press(Point point)
     {
         if (Rows == 0) return false;
+        if (Map != null) return Map.Pick(point);
         if (list.Contains(point)) { Select(listFirst + (point.Y - list.Top) / lineHeight, column); return true; }
         if (!Plot.Contains(point)) return false;
         Pick(point);
@@ -210,6 +213,7 @@ internal sealed partial class BoundaryView
 
     internal bool Move(Point pt)
     {
+        if (Map != null) return Map.Move(pt);
         if (Rows == 0) return false;
         if (drag is Point last)
         {
@@ -228,6 +232,7 @@ internal sealed partial class BoundaryView
     internal void Scroll(Point pt, bool horizontal, int delta)
     {
         if (Rows == 0) return;
+        if (Map != null) { Map.Scroll(horizontal, delta); return; }
         if (list.Contains(pt)) Select(row + Math.Sign(delta), column);
         else if (Plot.Contains(pt))
         {
