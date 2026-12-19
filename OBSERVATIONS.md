@@ -181,6 +181,8 @@ The window covers the latest 500 non-merge commits by default, up to 5,000. The 
 
 ## Change across a boundary
 
+The [SC-002 calibration report](docs/sc-002/README.md) includes the measured histories, screenshots and a downloadable package for repeating the comparison.
+
 From the project directory, load `:runtime vi-observe` and run the following command.
 
 ```text
