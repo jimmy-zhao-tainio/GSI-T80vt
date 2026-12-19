@@ -13,6 +13,8 @@ internal sealed partial class ObservationField
     private int[] pixels = [], selectedPixels = [];
     private float[] light = [];
     private int selection = -1, secondSelection = -1;
+    private readonly PlotFade fade = new();
+    internal bool Animating => fade.Animating;
 
     private (SourcePoint[], int) Preview(int id)
     {
@@ -55,16 +57,18 @@ internal sealed partial class ObservationField
             $"{GainDb:+0.#;-0.#;0} dB   {Camera.Zoom:F2}x{partial}";
     }
 
-    internal void Draw(VgaSurface font, Rectangle area, string? error)
+    internal void Draw(VgaSurface font, Rectangle area, string? error, long? ticks = null)
     {
         int w = font.CellWidth, h = cellHeight = font.CellHeight;
-        if (area.Height < 3 * h || area.Width < 8 * w) return;
+        if (area.Height < 3 * h || area.Width < 8 * w) { fade.Reset(); return; }
         var strip = new Rectangle(area.X, area.Bottom - h, area.Width, h);
         area.Height -= h;
         int span = Math.Min(4096, Math.Min(area.Height, Math.Max(area.Width / 2, area.Width - w * 33)));
         var plot = new Rectangle(area.X, area.Y + (area.Height - span) / 2, span, span);
         Camera.Place(plot);
-        Render(font, plot);
+        fade.Begin(Camera, layout, GainDb, selectedPixels, (Index, member), ticks);
+        Render(plot);
+        fade.Blit(font, plot, selectedPixels);
 
         int x = plot.Right + w, y = area.Y, width = area.Right - x;
         int lineCount = area.Height / h;
@@ -88,12 +92,13 @@ internal sealed partial class ObservationField
             lineCount--;
             list.Y += h;
         }
+        fade.Highlight('L', y + (Index - listFirst) * h);
         for (int i = listFirst; i < listFirst + listRows; i++, y += h)
         {
             var item = report.Rows[i];
             bool current = i == Index;
-            int paper = current ? White : Black, ink = current ? Black : White;
-            if (current) font.Fill(new Rectangle(x, y, width, h), paper);
+            int paper = fade.Paper('L', y), ink = current ? Black : White;
+            if (paper != Black) font.Fill(new Rectangle(x, y, width, h), paper);
             string measure = methods ? string.Concat(item.Cells.Select(c =>
                 Mark(c).Length >= columnWidth ? ">".PadRight(columnWidth) : Mark(c).PadRight(columnWidth))) : Measure(item);
             int prefix = (digits + 1) * w, tail = (measure.Length + 1) * w;
@@ -133,10 +138,10 @@ internal sealed partial class ObservationField
         else if (upper.Lines.Length > 0)
         {
             int top = lower.Lines.Length == 0 || lines < 4 ? lines : lines / 2;
-            CorrelationView.Excerpt(font, new(x, y, width, top * h), 'X', upper.Lines[upper.At].Path, upper.Lines, upper.At);
+            CorrelationView.Excerpt(font, new(x, y, width, top * h), 'X', upper.Lines[upper.At].Path, upper.Lines, upper.At, fade);
             if (lines > top)
                 CorrelationView.Excerpt(font, new(x, y + top * h, width, (lines - top) * h),
-                    'Y', lower.Lines[lower.At].Path, lower.Lines, lower.At);
+                    'Y', lower.Lines[lower.At].Path, lower.Lines, lower.At, fade);
         }
         else
         {
@@ -182,9 +187,9 @@ internal sealed partial class ObservationField
 
     // Add coverage before applying gain. Intersections become bright only
     // because several pieces of evidence pass through the same pixel.
-    private void Render(VgaSurface font, Rectangle plot)
+    private void Render(Rectangle plot)
     {
-        if (layout != 0) { PaintTraces(font, plot); return; }
+        if (layout != 0) { PaintTraces(plot); return; }
         int side = plot.Width;
         var state = (side, Camera.Left, Camera.Top, Camera.Zoom, GainDb);
         if (frame != state)
@@ -226,7 +231,6 @@ internal sealed partial class ObservationField
                 Spot(selectedPixels, Primary, 3, 255, side);
             }
         }
-        font.Blit(plot, selectedPixels);
     }
 
     private void Spot(int[] dst, int id, int radius, int intensity, int size)

@@ -149,7 +149,7 @@ internal sealed partial class ObservationField
     }
 
     private (int, int) shown = (-1, -1);
-    private void PaintTraces(VgaSurface font, Rectangle plot)
+    private void PaintTraces(Rectangle plot)
     {
         int side = plot.Width;
         var state = (side, Camera.Left, Camera.Top, Camera.Zoom, GainDb);
@@ -180,7 +180,6 @@ internal sealed partial class ObservationField
             Array.Clear(light);
             if (Current is { } pair) PaintTrace(Array.IndexOf(traces, pair), 1.85f, true);
         }
-        font.Blit(plot, selectedPixels);
     }
 
     private void PaintTrace(int index, float intensity, bool highlight)

@@ -85,6 +85,12 @@ internal sealed class TerminalWindow : Form
                 animation.Stop();
                 return;
             }
+            if (vi?.Visible == true || lisp?.Visible == true)
+            {
+                if (lisp?.Visible != true && vi?.PlotAnimating == true) Invalidate(canvas.Area);
+                else animation.Stop();
+                return;
+            }
             foreach (var p in canvas.Transcript.Placements)
                 if (p.Tile.Animating) Invalidate(Rectangle.Intersect(canvas.Area, p.Body));
         };
@@ -293,8 +299,8 @@ internal sealed class TerminalWindow : Form
         }
         else if (vi?.Visible == true)
         {
-            animation.Stop();
             canvas.Paint(e.Graphics, Focused, vi: vi);
+            animation.Enabled = vi.PlotAnimating;
             statusFrames.Enabled = !StatusStripBounds().IsEmpty;
         }
         else if (e.ClipRectangle == canvas.CaretBounds && canvas.Transcript.Focus == null)

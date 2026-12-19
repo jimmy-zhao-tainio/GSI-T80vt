@@ -168,6 +168,37 @@ public sealed class ViCorrelationTests : IDisposable
     }
 
     [Fact]
+    public async Task MatrixGainAndExcerptLightSettleWithoutChangingTheHit()
+    {
+        await Run("corr .");
+        var view = Assert.IsType<CorrelationView>(vi.Matrix);
+        using var font = new VgaSurface(new Size(900, 416), 1);
+        void Draw(long time) => view.Draw(font, new(Point.Empty, font.Size), null, time);
+        view.Camera.Locate(0, 0);
+        Draw(0);
+        Assert.False(vi.PlotAnimating);
+        view.Key("<Right>");
+        Draw(10);
+        Assert.True(vi.PlotAnimating);
+        Assert.Equal(1, view.Camera.X);
+        Draw(130);
+        Assert.False(vi.PlotAnimating);
+        var hit = view.Column;
+        view.Key("[");
+        Draw(135);
+        Assert.True(vi.PlotAnimating);
+        Assert.Equal(-3, view.GainDb);
+        Assert.Equal(hit, view.Column);
+        Draw(260);
+        Assert.False(vi.PlotAnimating);
+        view.Key("g");
+        Draw(270);
+        Assert.True(vi.PlotAnimating);
+        Feed("q");
+        Assert.False(vi.PlotAnimating);
+    }
+
+    [Fact]
     public async Task DisplayGainPreservesSourceSelectionZoomAndGapEvidence()
     {
         await Run("lisp (correlate \".\" :gain 9.5)");

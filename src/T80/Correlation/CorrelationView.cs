@@ -18,6 +18,8 @@ internal sealed class CorrelationView : IDisposable
     private readonly (string Name, Weights Compare)[] modes;
     private int mode, gap = -1;
     private CorrelationRenderer? renderer;
+    private readonly PlotFade fade = new();
+    internal bool Animating => fade.Animating;
     private int[] pixels = [];
     private (int Size, double Left, double Top, double Zoom, int Mode, double Gain) rendered;
     private Point? drag;
@@ -124,10 +126,10 @@ internal sealed class CorrelationView : IDisposable
             (Skipped == 0 ? "" : $"   {Skipped} SKIPPED");
     }
 
-    internal void Draw(VgaSurface font, Rectangle area, string? error)
+    internal void Draw(VgaSurface font, Rectangle area, string? error, long? ticks = null)
     {
         int w = font.CellWidth, h = font.CellHeight;
-        if (area.Height < 2 * h || area.Width < 2 * w) return;
+        if (area.Height < 2 * h || area.Width < 2 * w) { fade.Reset(); return; }
         var strip = new Rectangle(area.X, area.Bottom - h, area.Width, h);
         area.Height -= h;
 
@@ -139,6 +141,7 @@ internal sealed class CorrelationView : IDisposable
         span = Math.Max(1, Math.Min(4096, span));
         var matrix = new Rectangle(area.X + (side ? 0 : (area.Width - span) / 2), area.Y, span, span);
         Camera.Place(matrix);
+        fade.Begin(Camera, mode, GainDb, pixels, null, ticks);
         var key = (span, Camera.Left, Camera.Top, Camera.Zoom, mode, GainDb);
         if (rendered != key)
         {
@@ -150,7 +153,7 @@ internal sealed class CorrelationView : IDisposable
                 Camera.Left / x.Stride, Camera.Top / y.Stride, Camera.StepX / x.Stride, Camera.StepY / y.Stride, GainDb);
             rendered = key;
         }
-        font.Blit(matrix, pixels);
+        fade.Blit(font, matrix, pixels);
         var p = Camera.Cursor;
         if (matrix.Contains(p))
         {
@@ -186,10 +189,11 @@ internal sealed class CorrelationView : IDisposable
         font.Print(" " + (error ?? Describe()), strip.X, strip.Y, strip.Width, VgaSurface.Black, VgaSurface.White);
     }
 
-    private static void Excerpt(VgaSurface font, Rectangle rect, char axis, string root, SourceIndex index, int cursor)
-        => Excerpt(font, rect, axis, root, index.Points, cursor);
+    private void Excerpt(VgaSurface font, Rectangle rect, char axis, string root, SourceIndex index, int cursor)
+        => Excerpt(font, rect, axis, root, index.Points, cursor, fade);
 
-    internal static void Excerpt(VgaSurface font, Rectangle rect, char axis, string root, SourcePoint[] lines, int cursor)
+    internal static void Excerpt(VgaSurface font, Rectangle rect, char axis, string root, SourcePoint[] lines, int cursor,
+        PlotFade fade)
     {
         int w = font.CellWidth, h = font.CellHeight;
         if (rect.Height < h || rect.Width < 3 * w) return;
@@ -207,6 +211,7 @@ internal sealed class CorrelationView : IDisposable
         while (end < lines.Length && end - first < count && lines[end].Path == here.Path) end++;
         while (first > 0 && end - first < count && lines[first - 1].Path == here.Path) first--;
         int digits = lines[end - 1].Line.ToString().Length;
+        fade.Highlight(axis, rect.Y + (1 + cursor - first) * h);
         int indent = int.MaxValue;
         for (int i = first; i < end; i++)
             if (!string.IsNullOrWhiteSpace(lines[i].Text))
@@ -215,8 +220,8 @@ internal sealed class CorrelationView : IDisposable
         {
             int y = rect.Y + (1 + i - first) * h;
             bool match = i == cursor;
-            int paper = match ? VgaSurface.White : VgaSurface.Black;
-            if (match) font.Fill(new(rect.X, y, rect.Width, h), paper);
+            int paper = fade.Paper(axis, y);
+            if (paper != VgaSurface.Black) font.Fill(new(rect.X, y, rect.Width, h), paper);
             font.Print(lines[i].Line.ToString().PadLeft(digits), rect.X, y, rect.Width,
                 match ? VgaSurface.Black : VgaSurface.Dim, paper);
             int margin = (digits + 1) * w;

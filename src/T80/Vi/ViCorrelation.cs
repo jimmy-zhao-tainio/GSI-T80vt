@@ -57,6 +57,7 @@ internal sealed partial class ViDesk
     internal Task ScanPending { get; private set; } = Task.CompletedTask;
     internal CorrelationView? Matrix => Correlating && !showingField ? correlation : null;
     internal ObservationField? Field => Correlating && showingField ? field : null;
+    internal bool PlotAnimating => Field?.Animating == true || Matrix?.Animating == true;
 
     private void ShowField(Analysis.FieldReport report, bool reveal = true)
     {

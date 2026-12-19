@@ -85,6 +85,24 @@ internal sealed class VgaSurface : IDisposable
                 .CopyTo(pixels.AsSpan(y * Size.Width + clip.Left));
     }
 
+    // Both frames are monochrome. Interpolate intensity directly into the
+    // backing store, leaving the renderer's quantized target untouched.
+    internal void BlitFade(Rectangle destination, int[] target, byte[] origin, int weight)
+    {
+        var clip = Rectangle.Intersect(destination, new Rectangle(Point.Empty, Size));
+        for (int y = clip.Top; y < clip.Bottom; y++)
+        {
+            int from = (y - destination.Top) * destination.Width + clip.Left - destination.Left;
+            int to = y * Size.Width + clip.Left;
+            for (int x = 0; x < clip.Width; x++)
+            {
+                int value = target[from] & 255;
+                value += ((origin[from++] - value) * weight + 128) >> 8;
+                pixels[to++] = Black | value * 0x010101;
+            }
+        }
+    }
+
     // A scope renders directly at its fitted size. Expand its single intensity
     // channel into the VGA backing store without filtering or resampling.
     internal void Blit(Rectangle destination, byte[] intensity)
