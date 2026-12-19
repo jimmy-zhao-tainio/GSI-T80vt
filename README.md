@@ -74,6 +74,8 @@ Use `:corr before | after` to compare two directories or two recorded text trace
 
 The [comparison function](samples/vi-correlator.lisp) can be supplied in Lisp. The native index records token, expression, context and name features. OpenGL evaluates the visible portion of the matrix.
 
+[Ranked investigations](VI.md#ranked-investigations) run in the background. Vi Lisp and the Codex bridge can inspect the same evidence, set aside repeated passages and open a selected pair in the editor.
+
 ## Common Lisp
 
 Each terminal window maintains a Lisp image. An evaluated form can return an interactive display. F6 switches between the display and its source. F5 in the source restarts the instrument in the same transcript block.

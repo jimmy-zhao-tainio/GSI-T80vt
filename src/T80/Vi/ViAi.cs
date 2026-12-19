@@ -50,10 +50,10 @@ internal sealed partial class ViDesk
         var doc = Doc;
         long revision = doc.Revision, ticket = epoch;
         int generation = image.Generation;
-        bool operated = false;
+        bool operated = false, searched = false;
         using var turn = new ViAiTurn(image, generation, Text, context, Folder, Pane.Markdown);
-        bool Current() => !disposed && Visible && ticket == epoch && doc == Doc && revision == doc.Revision &&
-            generation == image.Generation && aiRequest == request && !request.IsCancellationRequested;
+        bool Active() => !disposed && generation == image.Generation && aiRequest == request && !request.IsCancellationRequested;
+        bool Current() => Active() && Visible && ticket == epoch && doc == Doc && revision == doc.Revision;
 
         Task<string> EvaluateLisp(string source, CancellationToken token)
         {
@@ -65,19 +65,29 @@ internal sealed partial class ViDesk
         async Task<string> Editor(string operation, string value, CancellationToken token)
         {
             token.ThrowIfCancellationRequested();
+            if (operation == "search" && Active())
+            {
+                searched = true;
+                // Read frozen evidence without applying staged edits or
+                // rebasing a stale turn onto the user's current document.
+                if (!SearchVisitsEditor(value)) return SearchCommand(value);
+            }
             if (!Current()) throw new IOException("Editor changed during AI request");
             if (operation == "state") return EditorState();
             if (operation == "commands") return map.Describe();
-            var run = PrepareEditorAction(operation, value, token);
+            if (!Pending.IsCompleted) throw new IOException("Lisp busy");
+            var run = operation == "search" ? null : PrepareEditorAction(operation, value, token);
             // A native command may read, save, switch or close this document.
             // It must see any preceding staged Lisp edits in the same order.
             var update = turn.Update;
             ApplyUpdate(update);
             bool sameRegion = update.Changes.Length == 0;
             long before = Doc.Revision;
+            string? reply = null;
             try
             {
-                await run();
+                if (run == null) reply = SearchCommand(value);
+                else await run();
                 operated = true;
             }
             finally
@@ -101,7 +111,7 @@ internal sealed partial class ViDesk
                 }
             }
             if (ticket != epoch) throw new IOException("Editor changed during AI request");
-            return Visible ? EditorState() : "Editor closed or displaying an instrument.";
+            return reply ?? (Visible ? EditorState() : "Editor closed or displaying an instrument.");
         }
 
         try
@@ -124,14 +134,14 @@ internal sealed partial class ViDesk
             if (!current) return;
             ApplyUpdate(update);
             if (pendingInstrument != null) ShowInstrument();
-            else if (operated || update.Correlation != null)
+            else if (operated || update.Correlation != null || update.SearchVisit != null)
             {
                 aiReady = false;
                 Message = update.Message ?? Message;
             }
             else if (update.Changes.Length != 0 || update.Point != null || update.Message != null || update.Status != null)
                 Message = update.Message;
-            else ShowAnswer();
+            else if (!searched && !update.Searched) ShowAnswer();
         }
         catch (OperationCanceledException) when (request.IsCancellationRequested) { }
         catch (Exception ex) when (FileError(ex) || ex is InvalidOperationException or TimeoutException)

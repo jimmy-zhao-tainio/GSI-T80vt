@@ -27,6 +27,7 @@ internal sealed partial class ViDesk : IDisposable
         this.image = image;
         this.redraw = redraw;
         Panes = new ViPanes(Add(new Document(), Environment.CurrentDirectory));
+        image.Search = call => searches.Call(call, Folder);
         image.Replied += map.Apply;
         image.Resetting += ResetImage;
     }
@@ -297,6 +298,8 @@ internal sealed partial class ViDesk : IDisposable
     public void Dispose()
     {
         disposed = true;
+        image.Search = null;
+        searches.Dispose();
         StopScan();
         ResetAi();
         image.Replied -= map.Apply;

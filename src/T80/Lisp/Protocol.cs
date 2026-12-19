@@ -77,8 +77,16 @@ internal sealed class ScopeWire
     }
 }
 
+// A Vi invocation may make several synchronous calls into the window before
+// returning its one final Reply. These packets never advance ScopeWire.
+internal sealed record SearchCall(string Op, string Ref = "", int Offset = 0, int Count = 20,
+    double Minimum = 0.8, Correlation.Recipe? Recipe = null);
+internal sealed record SearchQuery(int Id, SearchCall Call);
+internal sealed record SearchAnswer(int Id, string? Json = null, string? Error = null);
+
 internal sealed record Request(string Op, string Source = "", int Handle = 0, string Key = "",
-    int X = 0, int Y = 0, string Part = "", string Directory = "", ViContext? Editor = null);
+    int X = 0, int Y = 0, string Part = "", string Directory = "", ViContext? Editor = null,
+    SearchAnswer? Answer = null);
 
 // Offsets are measured in the LF-normalized source. Each splice addresses
 // the result of earlier splices in the same invocation.
@@ -86,10 +94,10 @@ internal sealed record ViContext(string? Text, int Id, string? File, int Point, 
     bool Region, int Count, string Argument, bool Modified, bool Wrap);
 internal sealed record ViSplice(int Start, int End, string Text);
 internal sealed record ViUpdate(ViSplice[] Changes, int? Point, int? Mark, string? Status, string? Message, bool? Wrap,
-    Correlation.Recipe? Correlation = null);
+    Correlation.Recipe? Correlation = null, string? SearchVisit = null, bool Searched = false);
 
 internal sealed record ViBinding(bool Command, string Key, string? Action);
 
 internal sealed record Reply(string Value = "", Panel? View = null, int Handle = 0, string? Error = null,
     int Offset = 0, int End = 0, string[]? Bindings = null, string? Replacement = null,
-    ViBinding[]? Vi = null, ViUpdate? Editor = null);
+    ViBinding[]? Vi = null, ViUpdate? Editor = null, SearchQuery? Query = null);

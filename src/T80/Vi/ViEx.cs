@@ -59,13 +59,14 @@ internal sealed partial class ViDesk
         }
         anchor = preferred = -1;
         if (arg.Length > 0 && action is not ("edit" or "split" or "vsplit" or "write" or "write-quit" or
-            "save-quit" or "set" or "substitute" or "buffer" or "eval" or "lisp" or "source" or "runtime" or "ai" or "correlate") &&
+            "save-quit" or "set" or "substitute" or "buffer" or "eval" or "lisp" or "source" or "runtime" or "ai" or "correlate" or "correlate-visit") &&
             !action.StartsWith("lisp:interactive:", StringComparison.Ordinal))
             throw new IOException("Unexpected argument");
         switch (action)
         {
             case "correlate": Correlate(arg, force); break;
             case "correlate-stop": StopScan(); break;
+            case "correlate-visit": VisitSearch(arg); break;
             case "ai": AskEditor(arg, range); break;
             case "ai-stop": aiRequest?.Cancel(); break;
             case "ai-code": ShowAiCode(); break;
@@ -242,7 +243,16 @@ internal sealed partial class ViDesk
         if (disposed || generation != image.Generation) return;
         bool same = Visible && ticket == epoch && Doc == doc && Doc.Revision == revision;
         if (same && answer.Error == null && answer.Editor is { } update)
-            ApplyUpdate(update);
+        {
+            try { ApplyUpdate(update); }
+            catch (Exception ex) when (FileError(ex))
+            {
+                if (answer.Handle != 0) _ = image.Ask(new Request("drop", Handle: answer.Handle), generation);
+                Message = ex.Message;
+                redraw();
+                return;
+            }
+        }
         if (answer.View != null)
         {
             var result = new Result(image, generation, answer, request.Source.Split('\n', 2)[0]) { RunKey = runKey };
@@ -264,7 +274,7 @@ internal sealed partial class ViDesk
                 catch (Exception ex) when (FileError(ex)) { Message = ex.Message; }
             }
             else Message = answer.Editor?.Message ??
-                (request.Key == "runtime" || answer.Editor != null || answer.Value.Length == 0 ? null : answer.Value);
+                (request.Key == "runtime" || answer.Editor is { Searched: false } || answer.Value.Length == 0 ? null : answer.Value);
         }
         redraw();
     }
@@ -294,5 +304,6 @@ internal sealed partial class ViDesk
             anchor = update.Mark is int end ? Back(end) : -1;
             lineVisual = false;
         }
+        if (update.SearchVisit is { } visit) VisitSearch(visit);
     }
 }

@@ -14,10 +14,12 @@ internal sealed class ViAiTurn(LispSession image, int generation, Rope snapshot,
     private string? status, message;
     private bool? wrap;
     private Correlation.Recipe? correlation;
+    private string? searchVisit;
+    private bool searched;
     private Result? view;
     private bool evaluating;
     internal string Code => string.Join("\n\n", forms);
-    internal ViUpdate Update => new([.. changes], point, mark, status, message, wrap, correlation);
+    internal ViUpdate Update => new([.. changes], point, mark, status, message, wrap, correlation, searchVisit, searched);
 
     internal void Retarget(Rope text, ViContext editor, string folder, bool markdown)
     {
@@ -30,6 +32,8 @@ internal sealed class ViAiTurn(LispSession image, int generation, Rope snapshot,
         status = message = null;
         wrap = null;
         correlation = null;
+        searchVisit = null;
+        searched = false;
     }
 
     internal const string Instructions = """
@@ -55,6 +59,14 @@ internal sealed class ViAiTurn(LispSession image, int generation, Rope snapshot,
             "g" to reset gain, "q" to return. Gaps are lexical
             leads, not proof of a bug. For custom similarity use (correlate (source-tree ".") :against
             (source-tree "other") :compare '(3 4 5 0)) in Vi Lisp. Weights are tokens, shape, context, names.
+
+            For ranked investigations use t80_lisp (corr-search "." :minimum 0.8d0 :count 20), optionally
+            :against "other" or :compare (lambda (tokens shape context names) ...). Keep the returned search
+            reference for later turns. Use t80_editor operation "search" with value "status S1" or "page S1 0 20"
+            for JSON. Report coverage, skipped inputs and provisional order. Use the actual refs returned.
+            "inspect S1.F1" reads evidence, "members S1.F1 0 20" lists witnesses. Page offsets start at zero.
+            "dismiss REF" and "undo REF" apply to a family or one member (e.g. S1.F1.M1). "cancel S1" stops work,
+            "release S1" expires results. Only "visit REF" takes focus. Visit only at the user's explicit request.
 
             t80_lisp evaluates Common Lisp forms in the editor's running DotCL image. Definitions survive.
             You can make several calls, inspect results and correct errors. Evaluate forms, do not quote them.
@@ -190,7 +202,9 @@ internal sealed class ViAiTurn(LispSession image, int generation, Rope snapshot,
         status = update.Status ?? status;
         message = update.Message ?? message;
         wrap = update.Wrap ?? wrap;
-        correlation = update.Correlation ?? correlation;
+        if (update.Correlation != null || update.SearchVisit != null)
+            (correlation, searchVisit) = (update.Correlation, update.SearchVisit);
+        searched |= update.Searched;
         context = context with
         {
             Start = start, End = end, Region = context.Region || mark.HasValue,

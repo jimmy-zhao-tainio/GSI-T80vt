@@ -100,7 +100,7 @@ internal static class CodexClient
 
     private sealed class Session(Process child, CancellationToken token)
     {
-        private static readonly string[] Operations = ["state", "commands", "ex", "keys", "focus"];
+        private static readonly string[] Operations = ["state", "commands", "ex", "keys", "focus", "search"];
         private readonly Task<string> errors = DrainErrors(child.StandardError);
 
         private static string? Field(JsonNode? node) =>
@@ -111,7 +111,7 @@ internal static class CodexClient
             "state" or "commands" => value.Length == 0,
             "focus" => !value.AsSpan().ContainsAnyExceptInRange('0', '9')
                 && int.TryParse(value, out int index) && index > 0,
-            "ex" => !string.IsNullOrWhiteSpace(value) && !value.AsSpan().ContainsAny('\0', '\r', '\n'),
+            "ex" or "search" => !string.IsNullOrWhiteSpace(value) && !value.AsSpan().ContainsAny('\0', '\r', '\n'),
             "keys" => value.Length > 0 && !value.Contains('\0'),
             _ => false
         };
@@ -187,7 +187,8 @@ internal static class CodexClient
                         type = "function", name = "t80_editor", deferLoading = false,
                         description = "Inspect or operate the live T80 editor. state returns actual state, commands lists " +
                             "available mappings. Use an empty value for both. ex executes ONE Ex command (e.g. mdsplit), " +
-                            "keys sends keys (e.g. <C-w>h), and focus selects a one-based pane number. Actions return actual state.",
+                            "keys sends keys (e.g. <C-w>h), and focus selects a one-based pane number. Actions return actual state. " +
+                            "search returns JSON for a corr-search reference, e.g. 'page S1 0 20' or 'inspect S1.F1'.",
                         inputSchema = new
                         {
                             type = "object", properties = new

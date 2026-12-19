@@ -235,6 +235,61 @@ A four-argument Lisp function can instead return a score between zero and one. T
 
 Review [vi-correlator.lisp](samples/vi-correlator.lisp) and load it with `:runtime vi-correlator`. It adds `:divergence [path]` for this comparison and `:omissions [path]` for a background search with eight witnesses.
 
+### Ranked investigations
+
+Load `:runtime vi-correlator` and issue `:departures .` in the directory to examine. The command returns a search reference and stores it in `*departures*`. Continue editing. Use `:finding 1` for progress or the strongest remaining result, `:finding 2` for the next. The message gives an occurrence reference, score, pair count and coverage. Use `:corrvisit S0123456789.F1.M1` with the returned reference to open the two lines. Use `:corr` to see the same point on the map.
+
+For example, if sixteen receivers call `Validate` and one calls `Record` between the same steps, the omission count can be zero. The sample ranks differing expressions in similar surroundings. All sixteen comparisons with the exception can occupy one place.
+
+```lisp
+(setf *departures*
+      (corr-search "." :compare #'context-disagreement :minimum 0.7d0 :count 20))
+(corr-status *departures*)
+```
+
+The comparison, normalization and source paths are fixed at submission. The background job reads each file from disk once during indexing. It keeps those indexed lines and the original comparison even if the buffer, Lisp definition or displayed map changes. Use `:against "other"` for a second tree. The score threshold is inclusive and defaults to 0.8. The default page holds 20 families. The map and the search use the same individual line scores. A custom function uses the nearest eighth on each channel, rounding ties up, followed by the stored eight-bit score divided by 255.
+
+After completion, evaluate these forms individually. Keep the occurrence reference when sharing a pair.
+
+```lisp
+(defparameter *family* (first (getf (corr-page *departures*) :families)))
+(defparameter *pair* (getf *family* :representative))
+(corr-inspect *pair*)
+(corr-members (getf *family* :ref) :offset 0 :count 16)
+(corr-dismiss *pair*)
+(corr-page *departures*)
+(corr-undo *pair*)
+(corr-visit *pair*)
+```
+
+#### References and operations
+
+Vi Lisp returns keyword property lists, lists and scalar values. State and coverage values are strings. On the Codex bridge, start with `t80_lisp` and the same `corr-search` form. Later turns can recover search references from `t80_editor` state. Use its `search` operation with the following values for JSON results. Substitute the returned references for S, F and M.
+
+| Vi Lisp | Bridge value | Result |
+| --- | --- | --- |
+| `(corr-status s)` | `status S` | Phase, counts, coverage and elapsed milliseconds |
+| `(corr-page s :offset 0 :count 20)` | `page S 0 20` | Ranked families with source ranges, representative, score, counts and reason |
+| `(corr-members f :offset 0 :count 20)` | `members F 0 20` | All occurrences in original score order, including dismissed ones, paged |
+| `(corr-inspect m)` | `inspect M` | Exact occurrence reference, four raw channels, score and numbered excerpts |
+| `(corr-dismiss f)` | `dismiss F` | Set aside a family. Supply M instead for one occurrence |
+| `(corr-undo f)` | `undo F` | Restore that decision. Individual decisions survive a family dismissal |
+| `(corr-visit m)` | `visit M` | Open both sources and retain the map for recall |
+| `(corr-cancel s)` | `cancel S` | Stop a running search and retain its cancelled status |
+| `(corr-release s)` | `release S` | Stop work and expire the search and its references |
+
+A family reference such as `S0123456789.F1` follows the strongest active occurrence. Its suffix is permanent even when its rank changes. A member such as `S0123456789.F1.M3` always selects the same coordinates, including after dismissal. Re-read the same page after a dismissal to fill the vacancy. Offsets start at zero. Counts are limited to 256 per page. Page count zero uses the original search count.
+
+Only a visit moves the crosshair or opens panes. Both target lines must still match on disk and in any open buffers. Inspection reads the frozen source, with up to two indexed neighbors on either side. Each excerpt line carries its original line number, length in UTF-16 units and a truncation flag. The text field holds up to 1,024 units. A search-only AI turn leaves its reply available through `:ai`. Searches belong to the window. Release them when finished. A recalled map remains available until replaced or closed with `:corrstop`.
+
+#### Ranking and coverage
+
+A streak joins consecutive qualifying pairs one indexed line down and across within the same two files. Repeated streaks of the same length join when one location is shared and the other normalized passage repeats, or when both normalized passages and their immediate flanks repeat. These links are transitive. Grouping uses ordered line fingerprints. Each family's strongest active pair sets its rank. Ties use ascending X and then Y in index order. A self-comparison uses X less than Y. Distinct axes retain both directions and equal coordinates.
+
+While the job is `running`, order is provisional. The full ranked list becomes available together after grouping, before pagination. A `complete` search with zero families is distinct from `cancelled`, `expired` and `failed`. Check `:error` on failure. The `:gaps` count comes from the independent omission detector.
+
+Compare `:visited` with `:total` for the indexed axes. Coverage is `pending` before indexing finishes, `partial` during work, `exact` for all eligible pairs or `sample` for a completed subset. The search walks diagonals in a fixed dispersed order, starting at equal coordinates across trees or one line apart within a tree. It stops at 256,000,000 comparisons or 1,048,576 qualifying pairs. The last diagonal may be partial. Unvisited pairs may change ranks, extend streaks or supply more witnesses. `:matched` counts pairs before grouping, `:found` counts families and `:remaining` counts visible families. Check `:skipped` separately. `:skipped-inputs` gives paths and reasons for up to eight skipped entries per axis.
+
 ### Scope
 
 The index uses lexical patterns. It approximates local identifiers without resolving bindings. Blank and delimiter-only lines drop out. At overview scale each pixel compares groups of lines using locally prominent features. Zooming in reaches individual lines. The displayed percentage always uses the selected line pair. OpenGL computes the visible matrix. A software path supplies the same display on machines without a suitable driver.

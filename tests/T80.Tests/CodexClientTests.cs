@@ -6,12 +6,12 @@ using Xunit;
 namespace T80.Tests;
 
 // A private stdio peer. The tests never discover or start a real Codex installation.
-public sealed class CodexClientTests : IDisposable
+internal sealed class CodexPeer : IDisposable
 {
     private readonly DirectoryInfo scratch = Directory.CreateTempSubdirectory("T80 AI stub ");
     private string Script => Path.Combine(scratch.FullName, "stub.ps1");
 
-    private Task<string> Ask(string script, Func<string, CancellationToken, Task<string>>? evaluate = null,
+    internal Task<string> Ask(string script, Func<string, CancellationToken, Task<string>>? evaluate = null,
         string prompt = "hello", CancellationToken token = default,
         Func<string, string, CancellationToken, Task<string>>? editor = null)
     {
@@ -54,7 +54,7 @@ public sealed class CodexClientTests : IDisposable
             if ($spec.name -ne 't80_editor' -or $spec.type -ne 'function' -or
                 $spec.inputSchema.properties.value.type -ne 'string' -or
                 $spec.inputSchema.properties.operation.type -ne 'string' -or
-                ($spec.inputSchema.properties.operation.enum -join ',') -ne 'state,commands,ex,keys,focus' -or
+                ($spec.inputSchema.properties.operation.enum -join ',') -ne 'state,commands,ex,keys,focus,search' -or
                 ($spec.inputSchema.required -join ',') -ne 'operation,value' -or
                 $spec.inputSchema.additionalProperties) {throw 'editor tool schema'}
             Send-Frame @{method='thread/started'; params=@{}}
@@ -70,6 +70,18 @@ public sealed class CodexClientTests : IDisposable
         return CodexClient.Run(start, prompt, evaluate ?? ((_, _) => throw new Exception("Unexpected Lisp call")),
             editor ?? ((_, _, _) => throw new Exception("Unexpected editor call")), token);
     }
+
+    public void Dispose()
+    {
+        File.Delete(Script);
+        scratch.Delete();
+    }
+}
+
+public sealed class CodexClientTests : IDisposable
+{
+    private readonly CodexPeer peer = new();
+    public void Dispose() => peer.Dispose();
 
     [Fact]
     public async Task EvaluatesDuringTheTurnAndReturnsOnlyTheFinalMessage()
@@ -97,7 +109,7 @@ public sealed class CodexClientTests : IDisposable
         string prompt = "Grön, '\"$env:PATH (5;6) 🖥\n" + new string('x', 90_000);
         var ui = Environment.CurrentManagedThreadId;
         var calls = new List<string>();
-        string answer = await Ask("""
+        string answer = await peer.Ask("""
             [Console]::Error.WriteLine('noise' * 20000)
             Send-Answer 'thinking' 'commentary'
             $r = Send-Tool 41 '(error "oops")'
@@ -132,7 +144,7 @@ public sealed class CodexClientTests : IDisposable
     public async Task EditorOperationsPreserveKeySequencesAndRecoverFromCommandErrors()
     {
         var calls = new List<(string, string)>();
-        string reply = await Ask("""
+        string reply = await peer.Ask("""
             $r = Send-Editor 1 @{operation='commands'; value=''}
             if ($r.result.contentItems[0].text -ne 'mdsplit') {throw 'commands'}
             $r = Send-Editor 2 @{operation='focus'; value='5'}
@@ -155,7 +167,7 @@ public sealed class CodexClientTests : IDisposable
     [Fact]
     public async Task RefusesMalformedAndOutOfScopeEditorOperations()
     {
-        await Ask("""
+        await peer.Ask("""
             $fields = @{operation='ex'; value='mdsplit'}
             if (!(Send-Editor 1 $fields -thread 'other').error) {throw 'thread'}
             if (!(Send-Editor 2 $fields -turn 'old').error) {throw 'turn'}
@@ -169,7 +181,8 @@ public sealed class CodexClientTests : IDisposable
                 @{operation='keys'}, @{operation='focus';value=1}, @{operation='focus';value='0'},
                 @{operation='other';value=''}, @{operation='ex';value="one`ntwo"}, @{operation='focus';value='+2'},
                 @{operation='commands';value='q'}, @{operation='state';value=''; extra='1'},
-                @{operation='keys';value=''}, @{source='(print 1)'}
+                @{operation='keys';value=''}, @{operation='search';value=' '},
+                @{operation='search';value="page S1`nvisit S1.F1"}, @{source='(print 1)'}
             )) {
                 if (!(Send-Editor $id $bad).error) {throw 'invalid arguments'}
                 $id++
@@ -183,7 +196,7 @@ public sealed class CodexClientTests : IDisposable
     public async Task RefusesUnrelatedRequestsAndDuplicateCalls()
     {
         int calls = 0;
-        var answer = await Ask("""
+        var answer = await peer.Ask("""
             $first = Send-Tool 1 'first'
             if (!$first.result.success) {throw 'first'}
             if (!(Send-Tool 2 'duplicate' -call 1).error) {throw 'duplicate'}
@@ -210,7 +223,7 @@ public sealed class CodexClientTests : IDisposable
     [InlineData("$writer.WriteLine('not a message')", "Invalid Codex")]
     public async Task IncompleteRepliesRemainFailures(string command, string reason)
     {
-        var ex = await Assert.ThrowsAsync<IOException>(() => Ask(command));
+        var ex = await Assert.ThrowsAsync<IOException>(() => peer.Ask(command));
         Assert.Contains(reason, ex.Message);
     }
 
@@ -219,7 +232,7 @@ public sealed class CodexClientTests : IDisposable
     {
         using var cancel = new CancellationTokenSource(TimeSpan.FromSeconds(20));
         var active = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var request = Ask("""
+        var request = peer.Ask("""
             $response = Send-Tool 1 ([string]$PID)
             Start-Sleep -Seconds 30
             """, (source, _) => { active.SetResult(int.Parse(source)); return Task.FromResult("ok"); }, token: cancel.Token);
@@ -239,7 +252,7 @@ public sealed class CodexClientTests : IDisposable
         using var cancel = new CancellationTokenSource(TimeSpan.FromSeconds(15));
         var stopped = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var request = Ask("$r = Send-Tool 1 'wait'", async (_, token) =>
+        var request = peer.Ask("$r = Send-Tool 1 'wait'", async (_, token) =>
         {
             cancel.Cancel();
             try { token.ThrowIfCancellationRequested(); return "unexpected"; }
@@ -256,11 +269,5 @@ public sealed class CodexClientTests : IDisposable
         }
         finally { release.SetResult(); }
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => request);
-    }
-
-    public void Dispose()
-    {
-        File.Delete(Script);
-        scratch.Delete();
     }
 }

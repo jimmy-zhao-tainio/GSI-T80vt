@@ -1,5 +1,21 @@
 namespace T80.Correlation;
 
+// Shared by the map and headless investigations. No camera, gain controls,
+// mutable documents or graphics resources are part of the indexed evidence.
+internal sealed record CorrelationSnapshot(Recipe Recipe, SourceIndex X, SourceIndex Y, Gap[] Gaps,
+    FeatureScale Across, FeatureScale Down)
+{
+    internal static CorrelationSnapshot Read(Recipe recipe, CancellationToken token)
+    {
+        var x = SourceIndex.Read(recipe.X, recipe.Normalize, token);
+        var y = string.Equals(recipe.X, recipe.Y, StringComparison.OrdinalIgnoreCase)
+            ? x : SourceIndex.Read(recipe.Y, recipe.Normalize, token);
+        var gaps = x.FindGaps(y, recipe.Support, token);
+        var (across, down) = FeatureScale.Create(x.Points, y.Points, token);
+        return new(recipe, x, y, gaps, across, down);
+    }
+}
+
 // The index and the live documents have different lifetimes. Only paths and
 // source coordinates are used to enter Vi. No copy of the input is editable.
 internal sealed class CorrelationView : IDisposable
@@ -22,14 +38,16 @@ internal sealed class CorrelationView : IDisposable
     private (int Size, double Left, double Top, double Zoom, int Mode, double Gain) rendered;
     private Point? drag;
 
-    private CorrelationView(Recipe recipe, SourceIndex x, SourceIndex y, Gap[] gaps, CancellationToken token)
+    internal CorrelationView(CorrelationSnapshot snapshot)
     {
+        var (recipe, x, y, gaps, horizontal, vertical) = snapshot;
+        if (x.Points.Length == 0 || y.Points.Length == 0) throw new IOException("No source lines");
         Recipe = recipe;
         GainDb = recipe.GainDb;
         X = x;
         Y = y;
         Gaps = gaps;
-        (across, down) = FeatureScale.Create(x.Points, y.Points, token);
+        (across, down) = (horizontal, vertical);
         Camera = new(x.Points.Length, y.Points.Length);
         (string Name, Weights Compare)[] choices =
         [
@@ -45,17 +63,8 @@ internal sealed class CorrelationView : IDisposable
         if (gaps.Length != 0 && recipe.Background) NextGap(1);
     }
 
-    internal static CorrelationView Build(Recipe recipe, CancellationToken token)
-    {
-        var x = SourceIndex.Read(recipe.X, recipe.Normalize, token);
-        var y = string.Equals(recipe.X, recipe.Y, StringComparison.OrdinalIgnoreCase)
-            ? x : SourceIndex.Read(recipe.Y, recipe.Normalize, token);
-        if (x.Points.Length == 0 || y.Points.Length == 0) throw new IOException("No source lines");
-        token.ThrowIfCancellationRequested();
-        var gaps = x.FindGaps(y, recipe.Support, token);
-        token.ThrowIfCancellationRequested();
-        return new(recipe, x, y, gaps, token);
-    }
+    internal static CorrelationView Build(Recipe recipe, CancellationToken token) =>
+        new(CorrelationSnapshot.Read(recipe, token));
 
     internal void NextGap(int direction)
     {

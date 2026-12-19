@@ -152,3 +152,4 @@
 (vi-command "correlate" "correlate")
 (vi-command "corr" "correlate")
 (vi-command "corrstop" "correlate-stop")
+(vi-command "corrvisit" "correlate-visit")

@@ -5,7 +5,7 @@ namespace T80.Lisp;
 
 // A private, temporary copy of the active buffer. The image may inspect its
 // own edits immediately. Only successful calls deliver a change set to Vi.
-internal sealed class ViInvocation(ViContext context, string source)
+internal sealed class ViInvocation(ViContext context, string source, Func<SearchCall, string>? search)
 {
     private readonly List<ViSplice> changes = [];
     private Rope? buffer;
@@ -15,6 +15,8 @@ internal sealed class ViInvocation(ViContext context, string source)
     private string? status, message;
     private bool? wrap;
     private Recipe? correlation;
+    private bool searched;
+    private string? searchVisit;
 
     private int Position(object? value)
     {
@@ -37,9 +39,19 @@ internal sealed class ViInvocation(ViContext context, string source)
     {
         switch (args)
         {
-            case ["correlate", ..]:
-                correlation = ViCorrelation.Read(args);
+            case ["correlate", .. var recipe]:
+                correlation = ViCorrelation.Read(recipe);
+                searchVisit = null;
                 return null;
+            case ["search", .. var query]:
+                var result = ViSearch.Invoke(query, search ?? throw new InvalidOperationException("Search unavailable."));
+                searched = true;
+                return result;
+            case ["search-visit", var reference]:
+                searchVisit = ViSearch.Reference(reference);
+                correlation = null;
+                searched = true;
+                return searchVisit;
             case ["buffer"]: return buffer?.ToString() ?? context.Text ?? source;
             case ["file"]: return context.File;
             case ["id"]: return context.Id;
@@ -94,6 +106,8 @@ internal sealed class ViInvocation(ViContext context, string source)
         }
     }
 
-    internal ViUpdate? Finish() => changes.Count == 0 && !moved && status == null && message == null && wrap == null && correlation == null
-        ? null : new([.. changes], moved ? point : null, selected ? end : null, status, message, wrap, correlation);
+    internal ViUpdate? Finish() => changes.Count == 0 && !moved && status == null && message == null &&
+        wrap == null && correlation == null && !searched ? null :
+        new([.. changes], moved ? point : null, selected ? end : null, status, message, wrap,
+            correlation, searchVisit, searched);
 }

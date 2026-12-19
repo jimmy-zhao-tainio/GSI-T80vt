@@ -8,7 +8,7 @@ internal static class ViCorrelation
 {
     internal static Recipe Read(object?[] args)
     {
-        if (args is not [_, string x, string y, var threshold, var background, var gain, var whitespace,
+        if (args is not [string x, string y, var threshold, var background, var gain, var whitespace,
                 var comments, var locals, var literals, ..] ||
             string.IsNullOrWhiteSpace(x) || string.IsNullOrWhiteSpace(y))
             throw new ArgumentException("Expected two nonempty source paths.");
@@ -18,7 +18,7 @@ internal static class ViCorrelation
         if (gain is not (double or float or int or long) ||
             Convert.ToDouble(gain) is not (>= Recipe.MinimumGain and <= Recipe.MaximumGain))
             throw new ArgumentException("Expected gain from -24 to +36 dB.");
-        var weights = args[10..] switch
+        var weights = args[9..] switch
         {
             [LispFunction fn] => new Weights(0, 0, 0, 0, Sample(fn)),
             [var t, var s, var c, var n] => new Weights(Natural(t), Natural(s), Natural(c), Natural(n)),

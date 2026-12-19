@@ -19,6 +19,8 @@ internal sealed partial class ViDesk
             state.Append("Y ").Append(view.Row.Path).Append(':').Append(view.Row.Line).AppendLine();
         }
         else if (ScanStatus != null) state.AppendLine(ScanStatus);
+        string searches = SearchRefs();
+        if (searches.Length > 0) state.Append("Searches ").AppendLine(searches);
         state.Append("Mode ").Append(insert ? "insert" : Visual ? "visual" : "normal")
             .Append(", ").Append(statusLine ? "statusline" : "nostatusline")
             .Append(", ").Append(shifted ? "jkl;" : "hjkl").AppendLine();
@@ -43,9 +45,20 @@ internal sealed partial class ViDesk
         return state.ToString();
     }
 
+    private static bool SearchVisitsEditor(string value)
+    {
+        if (value.Length is 0 or > 8192 || value.AsSpan().ContainsAny('\0', '\r', '\n'))
+            throw new IOException("Invalid search input");
+        return value.Split((char[]?)null, 2, StringSplitOptions.RemoveEmptyEntries).FirstOrDefault()?.ToLowerInvariant() switch
+        {
+            "status" or "page" or "inspect" or "members" or "dismiss" or "undo" or "cancel" or "release" => false,
+            "visit" => true,
+            _ => throw new IOException("Unknown search command")
+        };
+    }
+
     private Func<Task> PrepareEditorAction(string operation, string value, CancellationToken token)
     {
-        if (!Pending.IsCompleted) throw new IOException("Lisp busy");
         if (value.Length is 0 or > 8192 || value.Contains('\0')) throw new IOException("Invalid editor input");
         switch (operation)
         {

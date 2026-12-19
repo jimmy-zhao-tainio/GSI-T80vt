@@ -12,7 +12,7 @@ internal sealed class CorrelationRenderer : IDisposable
     // Three RGBA32UI texels: four 64-bit masks, then four population counts.
     // The sentinel must remain distinct from an in-bounds empty line.
     [StructLayout(LayoutKind.Sequential)]
-    private readonly record struct Sample(Fingerprint Bits, int Tokens, int Shape, int Context, int Names)
+    internal readonly record struct Sample(Fingerprint Bits, int Tokens, int Shape, int Context, int Names)
     {
         internal Sample(Fingerprint b) : this(b, BitOperations.PopCount(b.Tokens), BitOperations.PopCount(b.Shape),
             BitOperations.PopCount(b.Context), BitOperations.PopCount(b.Names)) { }
@@ -35,7 +35,7 @@ internal sealed class CorrelationRenderer : IDisposable
 
     // D = 2 * intersection / (count A + count B). A pair of absent
     // features contributes no evidence to the weighted mean.
-    private static float Compare(in Sample a, in Sample b, in Weights w)
+    internal static float Compare(in Sample a, in Sample b, in Weights w)
     {
         int t = BitOperations.PopCount(a.Bits.Tokens & b.Bits.Tokens), dt = a.Tokens + b.Tokens;
         int s = BitOperations.PopCount(a.Bits.Shape & b.Bits.Shape), ds = a.Shape + b.Shape;

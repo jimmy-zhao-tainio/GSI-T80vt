@@ -64,11 +64,7 @@
   (check-type path string)
   path)
 
-(defun correlate (source &key (against source)
-                             (normalize '(whitespace comments local-identifiers))
-                             (compare 'expression-structure)
-                             (support 3) background (gain 0))
-  "Launch a Vi correlation. COMPARE accepts a preset, four weights or a function."
+(defun %correlation-recipe (source against normalize compare support background gain)
   (dolist (item normalize)
     (unless (member item '(whitespace comments local-identifiers literals))
       (error "Unknown normalization ~A" item)))
@@ -81,10 +77,40 @@
                    (otherwise (if (functionp compare) (list compare) compare)))))
     (unless (and (listp weights) (member (length weights) '(1 4)))
       (error "Unknown comparison ~A" compare))
-    (apply #'%vi-editor "correlate" source against support (not (null background)) gain
-           (append (mapcar (lambda (item) (not (null (member item normalize))))
-                           '(whitespace comments local-identifiers literals))
-                   weights))))
+    (append (list source against support (not (null background)) gain)
+            (mapcar (lambda (item) (not (null (member item normalize))))
+                    '(whitespace comments local-identifiers literals))
+            weights)))
+
+(defun correlate (source &key (against source)
+                             (normalize '(whitespace comments local-identifiers))
+                             (compare 'expression-structure)
+                             (support 3) background (gain 0))
+  "Launch a Vi correlation. COMPARE accepts a preset, four weights or a function."
+  (apply #'%vi-editor "correlate"
+         (%correlation-recipe source against normalize compare support background gain)))
+
+(defun corr-search (source &key (against source)
+                               (normalize '(whitespace comments local-identifiers))
+                               (compare 'expression-structure)
+                               (support 3) (gain 0) (minimum 0.8d0) (count 20))
+  "Start a background comparison and return its search reference."
+  (apply #'%vi-editor "search" "start" minimum count
+         (%correlation-recipe source against normalize compare support t gain)))
+
+(defun corr-page (ref &key (offset 0) (count 0))
+  "Return ranked families. A zero COUNT uses the original search count."
+  (%vi-editor "search" "page" ref offset count))
+(defun corr-members (ref &key (offset 0) (count 20))
+  (%vi-editor "search" "members" ref offset count))
+(defun corr-inspect (ref) (%vi-editor "search" "inspect" ref))
+(defun corr-dismiss (ref) (%vi-editor "search" "dismiss" ref))
+(defun corr-undo (ref) (%vi-editor "search" "undo" ref))
+(defun corr-status (ref) (%vi-editor "search" "status" ref))
+(defun corr-cancel (ref) (%vi-editor "search" "cancel" ref))
+(defun corr-release (ref) (%vi-editor "search" "release" ref))
+(defun corr-visit (ref) (%vi-editor "search-visit" ref))
+
 (defun vi-wrap (&optional (on nil supplied-p))
   (if supplied-p (%vi-editor "wrap" on) (%vi-editor "wrap")))
 

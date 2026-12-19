@@ -1,9 +1,44 @@
 using T80.Correlation;
+using System.Text.Json;
 
 namespace T80.Vi;
 
 internal sealed partial class ViDesk
 {
+    private readonly SearchBook searches = new();
+    private string SearchRefs() => searches.References;
+
+    internal string SearchCommand(string value)
+    {
+        var args = value.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+        if (args.Length < 2) throw new IOException("Expected an operation and a search reference");
+        string op = args[0].ToLowerInvariant();
+        if (op is not ("page" or "status" or "inspect" or "members" or "dismiss" or "undo" or "cancel" or "release" or "visit")
+            || args.Length > (op is "page" or "members" ? 4 : 2)) throw new IOException("Invalid search command");
+        if (op == "visit")
+        {
+            VisitSearch(args[1]);
+            return JsonSerializer.Serialize(new { @ref = args[1], visited = true });
+        }
+        int Number(int index, int fallback) => args.Length <= index ? fallback :
+            int.TryParse(args[index], out int n) && n >= 0 ? n : throw new IOException("Expected a nonnegative integer");
+        return searches.Call(new(op, args[1], Number(2, 0), Number(3, op == "page" ? 0 : 20)), Folder);
+    }
+
+    private void VisitSearch(string reference)
+    {
+        var view = searches.Locate(reference);
+        try { Visit(view); }
+        catch { view.Dispose(); throw; }
+        scan?.Cancel();
+        scan = null;
+        correlation?.Dispose();
+        correlation = view;
+        scanError = null;
+        unread = false;
+        redraw();
+    }
+
     private CancellationTokenSource? scan;
     private CorrelationView? correlation;
     private (ViPane Left, ViPane Right)? pair;
@@ -112,15 +147,17 @@ internal sealed partial class ViDesk
     {
         // Load both sides before changing the layout. Never reload a dirty
         // buffer or silently jump to a different line after an edit.
+        var loaded = new Dictionary<string, Document>(StringComparer.OrdinalIgnoreCase);
         Document Source(SourcePoint point)
         {
             if (!File.Exists(point.Path)) throw new IOException("Missing " + point.Path);
-            var document = Get(point.Path);
-            var text = document.Text;
+            var open = buffers.FirstOrDefault(b => Same(b.Path, point.Path));
             int n = point.Line - 1;
-            if (n >= text.Lines || text.Slice(text.Start(n), text.End(n) - text.Start(n)) != point.Text)
+            bool Matches(Rope text) => n < text.Lines && text.Slice(text.Start(n), text.End(n) - text.Start(n)) == point.Text;
+            if (!loaded.TryGetValue(point.Path, out var disk)) loaded.Add(point.Path, disk = Document.Open(point.Path));
+            if (!Matches(disk.Text) || open != null && !Matches(open.Text))
                 throw new IOException("Source changed at " + Path.GetFileName(point.Path) + ":" + point.Line);
-            return document;
+            return open ?? disk;
         }
         var x = Source(view.Column);
         var y = Source(view.Row);
@@ -129,6 +166,8 @@ internal sealed partial class ViDesk
             && (!old.Right.Document.Dirty || old.Right.Document == y);
         bool protect = !reuse && Doc.Dirty && Doc != x;
         if (Panes.All.Count + (reuse ? 0 : protect ? 2 : 1) > 64) throw new IOException("Too many panes");
+        foreach (var (path, document) in loaded)
+            if (document == x || document == y) Add(document, Path.GetDirectoryName(path)!);
         Normal();
         if (reuse) Panes.Activate(pair!.Value.Left);
         else if (protect) Panes.Split(true, x);

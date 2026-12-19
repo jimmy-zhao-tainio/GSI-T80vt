@@ -15,6 +15,7 @@ internal sealed class LispSession : IDisposable
     internal int Generation { get; private set; }
     internal event Action<Reply>? Replied;
     internal event Action? Resetting;
+    internal Func<SearchCall, string>? Search { get; set; }
 
     internal string? Prepare()
     {
@@ -59,13 +60,22 @@ internal sealed class LispSession : IDisposable
             // Interrupt only while this invocation owns the image. Keep
             // reading through its reply to preserve the protocol framing.
             using var interrupt = token.Register(() => _ = Interrupt());
-            string? line = await worker.StandardOutput.ReadLineAsync();
-            if (image != Generation) return new Reply(Error: "Lisp image was reset.");
-            if (line == null) throw new IOException("Lisp worker exited.");
-            var reply = JsonSerializer.Deserialize<Reply>(line) ?? throw new IOException("Invalid Lisp response.");
-            reply = scopes.Decode(reply);
-            Replied?.Invoke(reply);
-            return reply;
+            while (true)
+            {
+                string? line = await worker.StandardOutput.ReadLineAsync();
+                if (image != Generation) return new Reply(Error: "Lisp image was reset.");
+                if (line == null) throw new IOException("Lisp worker exited.");
+                var reply = JsonSerializer.Deserialize<Reply>(line) ?? throw new IOException("Invalid Lisp response.");
+                if (reply.Query is { } query)
+                {
+                    var answer = InvokeSearch(query, request, token);
+                    await Write(worker, new Request("search-answer", Answer: answer));
+                    continue;
+                }
+                reply = scopes.Decode(reply);
+                Replied?.Invoke(reply);
+                return reply;
+            }
         }
         catch (Exception ex) when (ex is IOException or InvalidDataException or InvalidOperationException or JsonException or System.ComponentModel.Win32Exception)
         {
@@ -73,6 +83,27 @@ internal sealed class LispSession : IDisposable
             return new Reply(Error: "Lisp image lost. " + ex.Message);
         }
         finally { turns.Release(); }
+    }
+
+    private SearchAnswer InvokeSearch(SearchQuery query, Request request, CancellationToken token)
+    {
+        try
+        {
+            if (token.IsCancellationRequested) throw new IOException("Search call interrupted.");
+            if (request.Editor == null || Search == null) throw new IOException("Search unavailable.");
+            var call = query.Call;
+            // The active pane can change while Lisp samples the comparison.
+            if (call.Recipe is { } recipe && Path.IsPathFullyQualified(request.Directory))
+                call = call with { Recipe = recipe with
+                {
+                    X = Path.GetFullPath(recipe.X, request.Directory),
+                    Y = Path.GetFullPath(recipe.Y, request.Directory)
+                }};
+            return new(query.Id, Search(call));
+        }
+        // A host error belongs to this form. Return it before reading more
+        // output so the waiting image can unwind and keep its definitions.
+        catch (Exception ex) { return new(query.Id, Error: ex.Message); }
     }
 
     internal async Task Interrupt()

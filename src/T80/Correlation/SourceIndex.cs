@@ -9,13 +9,17 @@ internal sealed class SourceIndex
 {
     internal SourcePoint[] Points { get; }
     internal int Skipped { get; }
+    internal readonly record struct SkippedInput(string Path, string Reason);
+    internal SkippedInput[] SkippedInputs { get; }
     private readonly ulong[] signatures;
+    internal ReadOnlySpan<ulong> Signatures => signatures;
 
-    private SourceIndex(SourcePoint[] points, ulong[] signatures, int skipped)
+    private SourceIndex(SourcePoint[] points, ulong[] signatures, int skipped, SkippedInput[] skippedInputs)
     {
         Points = points;
         this.signatures = signatures;
         Skipped = skipped;
+        SkippedInputs = skippedInputs;
     }
 
     private const int MiB = 1024 * 1024, MaxPoints = 1_000_000;
@@ -40,19 +44,25 @@ internal sealed class SourceIndex
         var points = new List<SourcePoint>();
         var keys = new List<ulong>();
         int skipped = 0, files = 0;
+        var skippedInputs = new List<SkippedInput>();
+        void Skip(FileSystemInfo input, string reason)
+        {
+            skipped++;
+            if (skippedInputs.Count < 8) skippedInputs.Add(new(input.FullName, reason));
+        }
         long remaining = 128 * MiB;
         string root = Path.GetFullPath(path);
         if (!Directory.Exists(root)) Append(new FileInfo(root), true);
         else Walk(new DirectoryInfo(root), 0);
         token.ThrowIfCancellationRequested();
-        return new(points.ToArray(), keys.ToArray(), skipped);
+        return new(points.ToArray(), keys.ToArray(), skipped, skippedInputs.ToArray());
 
         void Walk(DirectoryInfo directory, int depth)
         {
             token.ThrowIfCancellationRequested();
             if (depth > 64 || files >= 32768 || points.Count >= MaxPoints || remaining <= 0)
             {
-                skipped++;
+                Skip(directory, "Index limit");
                 return;
             }
             var entries = new List<FileSystemInfo>();
@@ -68,7 +78,7 @@ internal sealed class SourceIndex
             }
             catch (Exception ex) when (depth != 0 && ex is IOException or UnauthorizedAccessException)
             {
-                skipped++;
+                Skip(directory, "Unreadable directory");
                 return;
             }
             entries.Sort((a, b) => string.CompareOrdinal(a.Name, b.Name));
@@ -81,7 +91,7 @@ internal sealed class SourceIndex
                     try { Append((FileInfo)entry, false); }
                     catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
                     {
-                        skipped++;
+                        Skip(entry, ex is InvalidDataException ? ex.Message : "Unreadable file");
                     }
                 }
             }
@@ -89,13 +99,13 @@ internal sealed class SourceIndex
 
         void Append(FileInfo file, bool single)
         {
-            if (++files > 32768 || points.Count >= MaxPoints || remaining <= 0) { skipped++; return; }
+            if (++files > 32768 || points.Count >= MaxPoints || remaining <= 0) { Skip(file, "Index limit"); return; }
             using var stream = file.Open(FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
             long length = stream.Length;
             if (length > (single ? 32 : 8) * MiB || length > remaining)
             {
                 if (single) throw new InvalidDataException("Source file exceeds 32 MiB");
-                skipped++;
+                Skip(file, "Input size limit");
                 return;
             }
             remaining -= length;
@@ -118,7 +128,7 @@ internal sealed class SourceIndex
                 if (points.Count + lines.Count >= MaxPoints)
                 {
                     if (single) throw new InvalidDataException("Source exceeds 1000000 points");
-                    skipped++;
+                    Skip(file, "Line limit");
                     return;
                 }
                 lines.Add((number, raw, code));

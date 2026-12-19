@@ -6,8 +6,8 @@ using static DotCL.DotclHost;
 
 namespace T80.Lisp;
 
-// A single evaluation thread owns the entire image. Only the interrupt
-// request crosses threads. stdin/stdout are private to the parent process.
+// A single evaluation thread owns the entire image. The reader can handle
+// interrupts and answers to reverse calls even while that thread is busy.
 internal static class Program
 {
     private static readonly object gate = new();
@@ -29,6 +29,7 @@ internal static class Program
         Console.SetOut(writer);
         Console.SetError(writer);
         using var queue = new BlockingCollection<(int, Request)>();
+        using var answers = new BlockingCollection<SearchAnswer>();
         var reader = new Thread(() =>
         {
             try
@@ -44,17 +45,30 @@ internal static class Program
                             cancelled = received;
                             if (evaluating) ConditionSystem.RequestInterrupt();
                         }
+                        else if (request.Op == "search-answer" && request.Answer is { } answer)
+                            answers.Add(answer);
                         else queue.Add((++received, request));
                     }
                 }
             }
             catch (Exception ex) when (ex is IOException or JsonException) { }
-            finally { queue.CompleteAdding(); }
+            finally { answers.CompleteAdding(); queue.CompleteAdding(); }
         }) { IsBackground = true };
         reader.Start();
         try
         {
-            var host = new Image(writer);
+            int nextQuery = 0;
+            string Search(SearchCall call)
+            {
+                var query = new SearchQuery(++nextQuery, call);
+                wire.WriteLine(JsonSerializer.Serialize(new Reply(Query: query)));
+                var answer = answers.Take();
+                if (answer.Id != query.Id) throw new InvalidDataException("Mismatched search answer.");
+                if (answer.Error != null) throw new IOException(answer.Error);
+                return answer.Json ?? throw new InvalidDataException("Missing search answer.");
+            }
+
+            var host = new Image(writer, search: Search);
             var scopes = new ScopeWire();
             foreach (var (sequence, request) in queue.GetConsumingEnumerable())
             {
@@ -109,9 +123,12 @@ internal sealed class Image
     private ViInvocation? editor;
     private int next, start, end;
 
-    public Image(Output writer, string[]? arguments = null)
+    private readonly Func<SearchCall, string>? search;
+
+    public Image(Output writer, string[]? arguments = null, Func<SearchCall, string>? search = null)
     {
         output = writer;
+        this.search = search;
         Initialize();
         LoadCore(Path.Combine(AppContext.BaseDirectory, "dotcl.core"));
         SetThrowingDebuggerHook();
@@ -150,7 +167,7 @@ internal sealed class Image
         Reply answer;
         try
         {
-            if (r.Editor != null) editor = new ViInvocation(r.Editor, r.Source);
+            if (r.Editor != null) editor = new ViInvocation(r.Editor, r.Source, search);
             answer = r.Op switch
             {
                 "eval" => Evaluate(r),
