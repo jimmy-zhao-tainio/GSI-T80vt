@@ -39,14 +39,14 @@ Vi preserves the encoding and line endings of UTF-8 and BOM-marked UTF-16 and UT
 
 At revision `fbea67c0`, T80 marks 19 calls to `TransformScriptNavigator` as additions in the Meta-BI SQL extractor. Where in the file did they land?
 
-For all four displays, use a clone of [Meta-BI at `fbea67c0`](https://github.com/jimmy-zhao-tainio/meta-bi/tree/fbea67c0684518897e18e96a08a9f0cc14c3fce6) beside `GSI-T80vt`. Enter these commands in the `VI.md` source pane.
+Place a clone of [Meta-BI at `fbea67c0`](https://github.com/jimmy-zhao-tainio/meta-bi/tree/fbea67c0684518897e18e96a08a9f0cc14c3fce6) beside `GSI-T80vt`. Enter these commands in the `VI.md` source pane.
 
 ```text
 :runtime vi-observe
 :boundary ../meta-bi | MetaTransform/Script/Sql/TransformScriptNavigator.cs#TransformScriptNavigator | fbea67c0684518897e18e96a08a9f0cc14c3fce6 | 10
 ```
 
-Each column compares a commit with its parent, oldest first. With the last column selected, click row 7, `TransformScriptExtraction`, in the list on the right. Press `.` until the status line reads `ADDED 16/102`. Both displays below show the call to `TryGetPivotedTableReference` on line 303.
+Each column compares a commit with its parent, oldest first. With the last column selected, click row 7, `TransformScriptExtraction`, in the list on the right. Press `.` until the status line reads `ADDED 16/102`. FIELD and SPECTRUM now show the call to `TryGetPivotedTableReference` on line 303.
 
 ### FIELD · persistence
 
@@ -60,11 +60,28 @@ Press `f`. Row 7 reads `+19`. Now read across the top band. All 14 uses in `Busi
 
 Press `s` to spread the marks by source line within each column. The same call stays selected. Fourteen of the new calls fall between lines 26 and 112. The other five sit together on lines 301 through 307, where the extractor handles joins, pivots and unpivots.
 
-Step through the five calls with `.` and `,`. Press **Enter** on [line 303](OBSERVATIONS.md#calibration) to open the call beside its declaration on line 90. In the left pane, look up four lines. All five calls belong to one method, `TryGetWrappedTable`.
+### SEMANTIC · reuse
+
+The first of the five calls used to be two.
+
+From [line 303](OBSERVATIONS.md#calibration), press `,` once to select line 301. Enter these commands in SPECTRUM, then press **Page Down**.
+
+```text
+:runtime vi-semantic
+:semantic
+```
+
+![SEMANTIC showing two earlier calls at lines 453 and 586 converging on line 301. The bright trace selects the second call in VisitTable.](docs/images/semantic.png)
+
+The 19 additions run down the centre. Follow the two curves that meet at the crosshair. In the parent revision, `ScanTableReference` at line 453 and `VisitTable` at line 586 both asked the Navigator to look inside a parenthesized join. Both now call `TryGetWrappedTable`. The join lookup is on line 301.
+
+Press **Space** to isolate the five calls in `TryGetWrappedTable`. Each diamond below the crosshair marks a name with no earlier match in the extractor. Follow the four curves to the right. They end in two unchanged files where the binding code already used these operations.
+
+Press **Enter** to open line 301 beside line 586. Vi reads both revisions from the [same observation](OBSERVATIONS.md#semantic).
 
 ## Structural Correlator
 
-The first call looks inside a parenthesized join. That leaves four calls for two operations, `PIVOT` and `UNPIVOT`. How closely do the two branches match?
+In the left pane, look two lines below the join lookup. The four calls form two branches, one for `PIVOT` and one for `UNPIVOT`. How closely do they match?
 
 From either source pane, enter `:corr ../meta-bi/MetaDataQuality/Core`. Both axes follow the same files in line order. The white diagonal pairs each line with itself. A parallel streak marks a passage that repeats elsewhere.
 
@@ -123,6 +140,7 @@ Use `:corr before | after` to compare two directories or two recorded text trace
 | Which scopes mention a name or perform an operation? | [`:mentions` and `:boundaries`](OBSERVATIONS.md#contract-mentions-and-ownership-boundaries) compare supplied names or rules. |
 | Which files tend to change together? | [`:companions`](OBSERVATIONS.md#change-propagation) finds historical co-edits. [`:coupling`](OBSERVATIONS.md#change-across-a-boundary) compares edits with and without a selected file. |
 | Which consumers use a declaration at each revision? | [`:boundary`](OBSERVATIONS.md#boundary-history) follows direct bindings through local Git history. |
+| Who already called this method? | [`:semantic`](OBSERVATIONS.md#semantic) connects it to earlier calls in the same file and retained calls in untouched files. |
 
 To retrieve the two calls to `TryGetWrappedTable` from PowerShell, select the predicate by name in the [machine-readable report](OBSERVATIONS.md#command-line-operation).
 
