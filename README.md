@@ -125,8 +125,6 @@ lisp .\samples\lens.lisp
   <img src="docs/images/lens.png" alt="Two equal masses orbit in front of a synthetic star field. Five circles mark images of one reference star at a total magnification of 186.86 times.">
 </picture>
 
-[One complete orbit · 16 seconds · 60 fps · WebM](https://raw.githubusercontent.com/jimmy-zhao-tainio/GSI-T80vt/main/docs/images/lens-orbit.webm)
-
 The crosses mark the two masses. The five circles mark **one star**. Press **Right** once. Three images merge into one. The count falls from five to three and the magnification drops from 186.86 to 73.98. **Left** reverses the step.
 
 Click to move the pair across the sky. Press **Space** to remove the lens. Press it again to restore the field.
