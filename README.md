@@ -83,13 +83,15 @@ Press **Enter** to open line 301 beside line 586. Vi reads both revisions from t
 
 In the left pane, look two lines below the join lookup. The four calls form two branches, one for `PIVOT` and one for `UNPIVOT`. How closely do they match?
 
-From either source pane, enter `:corr ../meta-bi/MetaDataQuality/Core`. Both axes follow the same files in line order. The white diagonal pairs each line with itself. A parallel streak marks a passage that repeats elsewhere.
+From either source pane, enter [`:corr ../meta-bi/MetaDataQuality/Core`](VI.md#structural-correlator). Both axes follow the same files in line order. The white diagonal pairs each line with itself. A parallel streak marks a passage that repeats elsewhere.
 
 ### MATRIX · correlation
 
 ![MATRIX comparing the PIVOT and UNPIVOT branches of TryGetWrappedTable at lines 303 and 306. The selected pair scores 70.8 percent at +12 dB.](docs/images/correlator.png)
 
-Point 78% of the way down the diagonal. Use the arrow keys to align both excerpts on line 303 of `TransformScriptExtraction`. Press **Down** three times to move Y to line 306. Press `]` four times to raise the gain to +12 dB.
+Point 78% of the way down the diagonal. Use the arrow keys to align both excerpts on line 303 of `TransformScriptExtraction`. Press **Down** three times to move Y to line 306.
+
+Read the score, then press `]` four times. At [+12 dB](VI.md#gain), the faint streaks brighten. The score for lines 303 and 306 holds at **70.8%**.
 
 Step **Right**, then **Down**, to advance both excerpts one line. Repeat once.
 
@@ -115,25 +117,11 @@ The label survives in two places. Line 283 records the path to the join in `Scop
 
 Use `:corr` to return to the selected arc.
 
-### Matrix controls
-
-| Control | Operation |
-| --- | --- |
-| Wheel, drag | Magnify about the pointer, pan |
-| `[`, `]` | Lower or raise gain in 3 dB steps |
-| `g`, `0` | Reset gain, fit both axes |
-| `n`, `N` | Visit the next or previous candidate omission |
-| **Enter** | Open the two locations in adjacent Vi panes |
-| `:corr` | Return to the same selection, magnification and gain |
-
-Gain changes the brightness after scoring. Lines 303 and 306 measure 70.8% at any gain setting.
-
-Use `:corr before | after` to compare two directories or two recorded text traces. Add `!` to run a [background search](VI.md#ranked-investigations) while editing. The [comparison function](samples/vi-correlator.lisp) can be supplied in Lisp.
-
 ## C# and Git observations
 
 | Question | Instrument |
 | --- | --- |
+| Where do two revisions diverge? | [`:corr before \| after`](VI.md#structural-correlator) compares two directories or recorded traces. Use `:corr!` to scan while editing. |
 | Which calls occur in only one procedure? | [`:steps`](OBSERVATIONS.md#structural-asymmetry) aligns two call sequences. |
 | Which handlers surround a call? | [`:failures`](OBSERVATIONS.md#failure-paths) lists enclosing catch and explicit finally regions. |
 | Where does a predicate recur? | [`:decisions`](OBSERVATIONS.md#repeated-decisions) groups repeated decisions after renaming local variables. |
@@ -182,13 +170,14 @@ Vi and the Lisp editor share a Lisp image in each window. Press **Ctrl+Shift+L**
 | [Panels](LISP.md#instruments-as-values) | `text` and `dim` produce VGA lines. `row` divides the width. `stack` reserves text rows and distributes the remaining height. |
 | [Drawing](LISP.md#vector-scope) | `plot` supplies a raster for `dot` and `line`. `scope` draws vector layers with independent intensity, transformations and rotation. Paths, curves and point clouds scale with the display. |
 | Live input | `(live paint receive)` retains a display function and a receiver for `(key x y part)`. A click supplies the panel name and logical coordinates. `operate` delivers an event from Lisp. `snapshot` captures the display. |
+| [Correlation](samples/vi-correlator.lisp) | Supply a comparison function in Lisp. Run a [background search](VI.md#ranked-investigations) to rank differences between similar passages. |
 | [Editor commands](VI.md#interactive-lisp-commands) | `vi-bind` assigns a key sequence. `vi-command` installs a command. Interactive commands can read the selection, replace text and update the status line. |
 
 For a working extension, enter `:runtime vi-tasks` in Vi. In a Markdown checklist, `]t` visits the next open item and `gt` changes its state. Read the [extension](samples/vi-tasks.lisp) to see how it binds the keys and updates the status line.
 
 ### Run without a window
 
-From the repository root, send the same two keystrokes to a fresh Lisp image.
+From the repository root, repeat the **Right** and **Left** steps from LENS in a fresh Lisp image.
 
 ```powershell
 .\out\lisp\t80-lisp.exe --run .\samples\lens.lisp right left
