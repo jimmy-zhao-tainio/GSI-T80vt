@@ -40,6 +40,8 @@ public sealed class ObservationFieldTests
         Assert.Equal("One", chart.Selected);
         Assert.Equal((1, 3), (chart.Targets().First!.Line, chart.Targets().Second!.Line));
         chart.Key("<Tab>");
+        Assert.Equal((1, 3), (chart.Targets().First!.Line, chart.Targets().Second!.Line));
+        chart.Key("<Right>");
         Assert.Equal((3, 2), (chart.Targets().First!.Line, chart.Targets().Second!.Line));
         chart.Key("N");
         Assert.Equal("None", chart.Selected);
@@ -58,7 +60,7 @@ public sealed class ObservationFieldTests
     }
 
     [Fact]
-    public void DecisionPlotsKeepTheSelectedPairAndReturnToSpan()
+    public void DecisionSpansKeepThePairCameraAndGainOnTab()
     {
         const string file = "decisions.cs";
         var lines = new FieldLine[] {
@@ -71,15 +73,19 @@ public sealed class ObservationFieldTests
         using var font = new VgaSurface(new Size(900, 496), 1);
         chart.Key("<Right>");
         chart.Key("]");
-        foreach (var name in new[] { "SPAN", "BUNDLE", "ORDER", "DECISIONS", "SPAN" })
-        {
-            chart.Draw(font, new(0, 0, 900, 496), null);
-            Assert.StartsWith(name + " ", chart.Describe());
-            var pair = chart.Targets();
-            Assert.Equal((7, 9), (pair.First!.Line, pair.Second!.Line));
-            Assert.Equal(3, chart.GainDb);
-            chart.Key("<Tab>");
-        }
+        chart.Draw(font, new(0, 0, 900, 496), null);
+        Assert.StartsWith("SPAN ", chart.Describe());
+        Assert.Equal(3, chart.Connections);
+        chart.Key("+");
+        var camera = (chart.Camera.Left, chart.Camera.Top, chart.Camera.Zoom);
+        chart.Key("<Tab>");
+        chart.Draw(font, new(0, 0, 900, 496), null);
+        Assert.StartsWith("SPAN ", chart.Describe());
+        Assert.Equal(camera, (chart.Camera.Left, chart.Camera.Top, chart.Camera.Zoom));
+        Assert.Equal(3, chart.GainDb);
+        Assert.Equal((7, 9), (chart.Targets().First!.Line, chart.Targets().Second!.Line));
+        chart.Key("<Left>");
+        Assert.Equal((3, 7), (chart.Targets().First!.Line, chart.Targets().Second!.Line));
     }
 
     [Fact]

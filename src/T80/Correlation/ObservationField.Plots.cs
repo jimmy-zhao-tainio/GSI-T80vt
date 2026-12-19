@@ -12,25 +12,12 @@ internal sealed partial class ObservationField
         public readonly int Row = row, Member = occurrence, A = a, B = b;
         public Vector2[] Samples = [];
     }
-    private int layout;
-    private Trace[] traces = [];
-    private string Style => layout switch
-    {
-        1 => "SPAN",
-        2 => "BUNDLE",
-        3 => "ORDER",
-        _ => Kind
-    };
+    private readonly Trace[] traces = [];
+    private string Style => traces.Length == 0 ? Kind : "SPAN";
     private Trace? Current => traces.FirstOrDefault(t => t.Row == Index && (rows[Index].Length == 2 || t.Member == member));
 
-    private void Project(int value)
+    private Trace[] BuildSpans()
     {
-        frame = default;
-        hitMap = [];
-        selection = secondSelection = -2;
-        layout = value;
-        Camera.Fit();
-        if (value == 0) { Select(Index, member); return; }
         var pairs = new List<Trace>();
         for (int i = 0; i < rows.Length; i++)
         {
@@ -45,74 +32,36 @@ internal sealed partial class ObservationField
                 pairs.Add(new Trace(i, j, a, b));
             }
         }
-        traces = pairs.ToArray();
-        if (traces.Length == 0) { layout = 0; return; }
+        if (pairs.Count == 0) return [];
+
         string FileOf(int id) => sites[id].Evidence.Path;
         string FolderOf(int id) => Path.GetDirectoryName(FileOf(id)) ?? "";
-        var ordered = Enumerable.Range(0, sites.Length).OrderBy(n => sites[n].X).ToArray();
-        float[] Place(int[] order, float gap, float div)
+        var pos = new float[sites.Length];
+        float extent = 0;
+        int last = -1;
+        foreach (int id in Enumerable.Range(0, sites.Length).OrderBy(n => sites[n].X))
         {
-            var x = new float[sites.Length];
-            float v = 0;
-            int last = -1;
-            foreach (var id in order)
-            {
-                if (last >= 0)
-                    v += FolderOf(last) != FolderOf(id) ? div : FileOf(last) != FileOf(id) ? gap : 1;
-                x[id] = v;
-                last = id;
-            }
-            foreach (var id in order) x[id] = (x[id] + .5f) / (v + 1);
-            return x;
+            if (last >= 0)
+                extent += FolderOf(last) != FolderOf(id) ? 5 : FileOf(last) != FileOf(id) ? 1.8f : 1;
+            pos[id] = extent;
+            last = id;
         }
-        var pos = Place(ordered, 1.8f, 5);
-        var left = Place(traces.Select(t => t.A).Distinct().OrderBy(id => sites[id].X).ToArray(), 2.3f, 4);
-        var right = Place(traces.Select(t => t.B).Distinct().OrderBy(id => sites[id].X).ToArray(), 2.3f, 4);
-        var fmid = ordered.GroupBy(FileOf).ToDictionary(g => g.Key, g => g.Average(id => pos[id]));
-        var dmid = ordered.GroupBy(FolderOf).ToDictionary(g => g.Key, g => g.Average(id => pos[id]));
-        static Vector2 rad(float angle, float radius) =>
-            new Vector2(.5f) + new Vector2(MathF.Sin(angle * MathF.Tau), -MathF.Cos(angle * MathF.Tau)) * radius;
-        static Vector2 cubic(Vector2 a, Vector2 b, Vector2 c, Vector2 d, float t)
-        {
-            float s = 1 - t;
-            return a * (s * s * s) + b * (3 * s * s * t) + c * (3 * s * t * t) + d * (t * t * t);
-        }
-        foreach (var trace in traces)
+        for (int i = 0; i < pos.Length; i++) pos[i] = (pos[i] + .5f) / (extent + 1);
+
+        foreach (var trace in pairs)
         {
             int a = trace.A, b = trace.B;
-            float fa = fmid[FileOf(a)], fb = fmid[FileOf(b)], da = dmid[FolderOf(a)], db = dmid[FolderOf(b)];
             bool exact = string.Equals(sites[a].Source?.Text.Trim(), sites[b].Source?.Text.Trim(), StringComparison.Ordinal);
+            float d = .47f * (pos[b] - pos[a]), mid = .5f + .47f * (pos[b] + pos[a] - 1);
+            float h = MathF.Sqrt(.46f * d);
             var vertices = trace.Samples = new Vector2[129];
             for (int i = 0; i < vertices.Length; i++)
             {
                 float t = i / 128f;
-                if (layout == 1)
-                {
-                    float d = .47f * (pos[b] - pos[a]), mid = .5f + .47f * (pos[b] + pos[a] - 1);
-                    float h = MathF.Sqrt(.46f * d);
-                    vertices[i] = new(mid - d * MathF.Cos(MathF.PI * t), .5f + (exact ? -h : h) * MathF.Sin(MathF.PI * t));
-                }
-                else if (layout == 2)
-                {
-                    float d = Math.Min(pos[b] - pos[a], 1 - (pos[b] - pos[a]));
-                    bool sameFile = FileOf(a) == FileOf(b), sameFolder = FolderOf(a) == FolderOf(b);
-                    float bend = sameFile ? .42f - MathF.Sqrt(d) * .45f : sameFolder ? .30f : .075f;
-                    float ratio = sameFile ? .05f : sameFolder ? .28f : .56f;
-                    var pa = rad(pos[a], .468f); var pb = rad(pos[b], .468f);
-                    var aa = Vector2.Lerp(rad(fa, .36f), rad(da, bend), ratio);
-                    var bb = Vector2.Lerp(rad(fb, .36f), rad(db, bend), ratio);
-                    var ca = Vector2.Lerp(rad(pos[a], bend), aa, sameFile ? .12f : .78f);
-                    var cb = Vector2.Lerp(rad(pos[b], bend), bb, sameFile ? .12f : .78f);
-                    vertices[i] = cubic(pa, ca, cb, pb, t);
-                }
-                else
-                {
-                    float y1 = .038f + left[a] * .924f, y2 = .038f + right[b] * .924f;
-                    vertices[i] = cubic(new(.035f, y1), new(.47f, y1), new(.53f, y2), new(.965f, y2), t);
-                }
+                vertices[i] = new(mid - d * MathF.Cos(MathF.PI * t), .5f + (exact ? -h : h) * MathF.Sin(MathF.PI * t));
             }
         }
-        AimAtPair();
+        return [.. pairs];
     }
 
     private Vector2 Projected(Vector2 p) => new((float)((p.X * Units - Camera.Left) / Camera.StepX),
@@ -163,7 +112,7 @@ internal sealed partial class ObservationField
             if (hitMap.Length != side * side) hitMap = new int[side * side];
             Array.Clear(light); Array.Clear(hitMap);
             float gain = (float)Math.Pow(10, GainDb / 20);
-            float ink = gain * (layout == 1 ? .86f : layout == 2 ? .59f : .36f);
+            float ink = gain * .86f;
             for (int i = 0; i < traces.Length; i++) PaintTrace(i, ink, false);
             for (int i = 0; i < pixels.Length; i++)
             {

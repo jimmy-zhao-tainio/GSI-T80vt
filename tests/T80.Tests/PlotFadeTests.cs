@@ -103,7 +103,10 @@ public sealed class PlotFadeTests
         using var gain = Draw(chart, 140);
         Assert.True(chart.Animating);
         chart.Key("<Tab>");
-        using var switched = Draw(chart, 142);
+        using var unchanged = Draw(chart, 142);
+        Assert.True(chart.Animating);
+        chart.Key("+");
+        using var zoomed = Draw(chart, 144);
         Assert.False(chart.Animating);
     }
 }

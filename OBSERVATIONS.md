@@ -31,18 +31,11 @@ Paths in Vi are relative to the current buffer directory. Arguments separated by
 
 ## Graph
 
-### Decision plots
+### Repeated decisions
 
-Each curve connects two examples of a repeated decision. The report retains up to three examples per group. Tab changes the plot without changing the selected pair or running the query again.
+SPAN connects pairs of examples in each group, up to three sites per group. Sites run from left to right in path and line order. Arcs above the centre join equal starting lines after trimming leading and trailing whitespace. Arcs below it join different starting lines. This comparison covers only the first line at each site.
 
-![Span, Bundle and Order showing the same pair of source locations in T80](docs/images/decision-plots.png)
-
-| Plot | Reading |
-| --- | --- |
-| SPAN | Sites run from left to right in path and line order. Arcs above the centre join equal starting lines after trimming leading and trailing whitespace. Arcs below it join different starting lines. The comparison covers only the first line at each site. |
-| BUNDLE | Sites follow the same order clockwise around the rim. Pairs in one file stay near the rim. Connections between directories bend toward the centre. |
-| ORDER | The earlier site of each pair is on the left and the later site on the right. Each side follows source order from top to bottom. A crossing indicates a reversal of relative order between pairs. |
-| DECISIONS | The general source graph includes links between sites that share names. |
+![Repeated decisions and the selected source pair in Vi](docs/images/decisions.png)
 
 ### General source graph
 
@@ -55,7 +48,6 @@ A dense area is a starting point for inspection. The identifier comparison uses 
 | Pointer, click a row | Select a curve, a point or a finding. |
 | Up, Down, `n`, `N` | Select the previous or next finding. |
 | Left, Right | Cycle through evidence sites in that finding. |
-| Tab | Change the plot for repeated decisions. In other reports, cycle through evidence sites. |
 | Wheel over plot, drag, `0` | Magnify around the pointer, pan, fit. |
 | `[`, `]`, `g` | Adjust gain in 3 dB steps or reset it. |
 | Enter or double-click | Open the selected source line or pair in Vi after checking the exact lines. |

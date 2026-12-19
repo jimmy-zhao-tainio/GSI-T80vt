@@ -66,7 +66,7 @@ internal sealed partial class ObservationField
         int span = Math.Min(4096, Math.Min(area.Height, Math.Max(area.Width / 2, area.Width - w * 33)));
         var plot = new Rectangle(area.X, area.Y + (area.Height - span) / 2, span, span);
         Camera.Place(plot);
-        fade.Begin(Camera, layout, GainDb, selectedPixels, (Index, member), ticks);
+        fade.Begin(Camera, 0, GainDb, selectedPixels, (Index, member), ticks);
         Render(plot);
         fade.Blit(font, plot, selectedPixels);
 
@@ -189,7 +189,7 @@ internal sealed partial class ObservationField
     // because several pieces of evidence pass through the same pixel.
     private void Render(Rectangle plot)
     {
-        if (layout != 0) { PaintTraces(plot); return; }
+        if (traces.Length != 0) { PaintTraces(plot); return; }
         int side = plot.Width;
         var state = (side, Camera.Left, Camera.Top, Camera.Zoom, GainDb);
         if (frame != state)

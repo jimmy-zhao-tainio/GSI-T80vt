@@ -78,9 +78,9 @@ The [comparison function](samples/vi-correlator.lisp) can be supplied in Lisp. T
 
 ## Source observations
 
-From the project directory, start Vi with `.\out\t80.exe -Vi`. Load [the observation commands](samples/vi-observe.lisp) with `:runtime vi-observe` and run `:decisions src`. Tab changes the plot while retaining the selected pair. Enter opens both source locations. Use `:corr` to return.
+From the project directory, start Vi with `.\out\t80.exe -Vi`. Load [the observation commands](samples/vi-observe.lisp) with `:runtime vi-observe` and run `:decisions src`. Left and Right select a pair within a finding. Enter opens both source locations. Use `:corr` to return.
 
-![Repeated decisions in T80. The selected curve joins the key translations in the correlator and the editor.](docs/images/decisions.png)
+![Repeated decisions in T80 with the selected pair of source excerpts.](docs/images/decisions.png)
 
 The [six instruments](OBSERVATIONS.md) compare procedures, repeated decisions, contract mentions, failure paths, ownership boundaries and Git history. The same Lisp functions run without a window. The following command compares file operations and control flow in the terminal and the Lisp worker.
 

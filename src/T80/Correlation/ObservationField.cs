@@ -26,7 +26,7 @@ internal sealed partial class ObservationField
     internal int Index { get; private set; }
     internal int Count => rows.Length;
     internal int PointCount => sites.Length;
-    internal int Connections => links.Length;
+    internal int Connections => traces.Length != 0 ? traces.Length : links.Length;
     internal string Instrument => report.Instrument;
     internal string Selected => report.Rows[Index].Label;
     internal double GainDb { get; private set; }
@@ -91,6 +91,13 @@ internal sealed partial class ObservationField
             h ^= h >> 15;
             site.Y = Coordinate(h / (double)uint.MaxValue);
         }
+        if (Instrument == "duplicates") traces = BuildSpans();
+        if (traces.Length != 0)
+        {
+            links = [];
+            Select(0);
+            return;
+        }
         var edges = new Dictionary<(int, int), bool>();
         void Join(int a, int b, bool direct)
         {
@@ -114,7 +121,6 @@ internal sealed partial class ObservationField
         int gap = report.Instrument == "procedures" ? Array.FindIndex(report.Rows,
             r => r.Cells.Any(c => c.State == "absent") && r.Cells.Any(c => c.State is "present" or "conditional")) : -1;
         Select(Math.Max(0, gap));
-        if (Instrument == "duplicates") Project(1);
     }
 
     private static int Coordinate(double f) => (int)Math.Round((.033 + .934 * f) * (Units - 1));
@@ -125,7 +131,7 @@ internal sealed partial class ObservationField
     {
         Index = Math.Clamp(index, 0, Count - 1);
         member = Math.Max(0, site);
-        if (layout != 0) AimAtPair();
+        if (traces.Length != 0) AimAtPair();
         else if (Primary >= 0) Camera.Locate(sites[Primary].X, sites[Primary].Y);
         upper = Preview(Primary);
         lower = Preview(Secondary);
@@ -142,14 +148,11 @@ internal sealed partial class ObservationField
     {
         switch (key)
         {
-            case "<Tab>" when Instrument == "duplicates":
-                Project((layout + 1) % 4);
-                break;
             case "n" or "j" or "<Down>": Select((Index + 1) % Count); break;
             case "N" or "k" or "<Up>": Select((Index + Count - 1) % Count); break;
             case "<PageDown>": Select(Index + Math.Max(1, listRows - 1)); break;
             case "<PageUp>": Select(Index - Math.Max(1, listRows - 1)); break;
-            case "h" or "l" or "<Left>" or "<Right>" or "<Tab>":
+            case "h" or "l" or "<Left>" or "<Right>":
                 int n = rows[Index].Length;
                 if (n > 1) Select(Index, (member + n + (key is "h" or "<Left>" ? -1 : 1)) % n);
                 break;
@@ -164,7 +167,7 @@ internal sealed partial class ObservationField
 
     private void Pick(Point pt)
     {
-        if (layout != 0) { PickCurve(pt); return; }
+        if (traces.Length != 0) { PickCurve(pt); return; }
         int nearest = -1;
         double best = double.MaxValue;
         for (int i = 0; i < sites.Length; i++)
