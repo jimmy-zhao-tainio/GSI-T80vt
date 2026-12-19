@@ -120,7 +120,10 @@ lisp .\samples\lens.lisp
 
 ### LENS · binary microlensing
 
-![Two equal masses in front of a synthetic star field. Five circles mark images of one reference star at a total magnification of 186.86 times.](docs/images/lens.png)
+<picture>
+  <source media="(prefers-reduced-motion: no-preference)" type="image/avif" srcset="docs/images/lens-orbit.avif">
+  <img src="docs/images/lens.png" alt="Two equal masses orbit in front of a synthetic star field. Five circles mark images of one reference star at a total magnification of 186.86 times.">
+</picture>
 
 [One complete orbit · 16 seconds · 60 fps · WebM](https://raw.githubusercontent.com/jimmy-zhao-tainio/GSI-T80vt/main/docs/images/lens-orbit.webm)
 
