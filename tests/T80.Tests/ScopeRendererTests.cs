@@ -34,6 +34,36 @@ public sealed class ScopeRendererTests
         Assert.Equal(uploads, renderer.Uploads);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void MovingFieldRecomputesRaysOverFixedSourceAndLeavesOverlayAlone(bool software)
+    {
+        // At x=18.5 the offset from x=10.5 is 8. Strength 8 shifts the
+        // sample one pixel left. A half turn takes the pole to x=26.5.
+        var sky = new ScopeLayer([2, 17.5f, 8.5f, 1], Width: 1,
+            Deflect: [new(10.5f, 8.5f, 8, MathF.PI, 18.5f, 8.5f)]);
+        var mark = new ScopeLayer([2, 11.5f, 8.5f, 1], Width: 1);
+        using var renderer = new ScopeRenderer(software);
+        var scene = Scope(sky, mark);
+        var frame = renderer.Render(scene, new(32, 16), 0);
+        const int row = 8 * 32;
+        Assert.True(renderer.Animated);
+        Assert.InRange(frame[row + 18], 200, 255);
+        Assert.Equal(0, frame[row + 10]);
+        Assert.Equal(255, frame[row + 11]);
+        int uploads = renderer.Uploads;
+        frame = renderer.Render(scene, new(32, 16), 1);
+        Assert.InRange(frame[row + 18], 0, 20);
+        Assert.Equal(255, frame[row + 11]);
+        Assert.Equal(uploads, renderer.Uploads);
+        frame = renderer.Render(Scope(sky with { Intensity = 0 }), new(32, 16), 0);
+        Assert.All(frame, pixel => Assert.Equal(0, pixel));
+        frame = renderer.Render(Scope(sky with { Deflect = null }), new(32, 16), 0);
+        Assert.False(renderer.Animated);
+        Assert.Equal(255, frame[row + 17]);
+    }
+
     [Fact]
     public void HairlinesKeepTheirLinearLightOutputBetweenPixelCenters()
     {

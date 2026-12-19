@@ -110,31 +110,25 @@ For [machine-readable output](OBSERVATIONS.md#command-line-operation), compare f
 
 `--observe` writes one UTF-8 JSON object per observation.
 
-## Common Lisp · three traces
+## Common Lisp
 
-Leave the graph with `q`. In a Vi source pane, enter `:new` to open a scratch buffer. Press `i`, paste the form below with **Ctrl+V**, then press **Esc** and **F5**. Each trace plots the sum of two vectors rotating in opposite directions.
+Leave the graph with `q` and press **Ctrl+Shift+E** to reach the PowerShell prompt. From the repository root, run the [binary lens](samples/lens.lisp).
 
-```lisp
-(let ((n 11))
-  (flet ((dial (k)
-           (scope :width 360 :height 360
-             (trajectory
-               (loop for i from 0 to 2400
-                     for a = (* 2 pi (/ i 2400))
-                     collect (+ #C(180 180) (* 96 (cis (* k a)))
-                                           (* 70 (cis (* (- n) a)))))))))
-    (live (lambda () (row (dial 2) (dial 5) (dial 8)))
-          (lambda (key x y part)
-            (declare (ignore x y part))
-            (case key (:left (setf n (max 1 (1- n))))
-                      (:right (setf n (min 32 (1+ n)))))))))
+```powershell
+lisp .\samples\lens.lisp
 ```
 
-![Three vector traces at n = 11. The left trace has rounded loops, the middle trace has narrow petals and the right trace has nineteen sharp points.](docs/images/traces.png)
+### LENS · binary microlensing
 
-Press **Right** once. The right-hand figure drops from nineteen points to five. The two vectors now make eight and twelve turns. The pen covers the same path four times. **Left** restores the original figure.
+![Two equal masses in front of a synthetic star field. Five circles mark images of one reference star at a total magnification of 186.86 times.](docs/images/lens.png)
 
-Press **F6** to return to the source. Change `(dial 8)` to `(dial 9)` and press **F5**. The new traces replace the previous ones in the same transcript block.
+[One complete orbit · 16 seconds · 60 fps · WebM](https://raw.githubusercontent.com/jimmy-zhao-tainio/GSI-T80vt/main/docs/images/lens-orbit.webm)
+
+The crosses mark the two masses. The five circles mark **one star**. Press **Right** once. Three images merge into one. The count falls from five to three and the magnification drops from 186.86 to 73.98. **Left** reverses the step.
+
+Click to move the pair across the sky. Press **Space** to remove the lens. Press it again to restore the field.
+
+Lisp draws the sky once and calculates the image positions and critical curve. The [`:deflect` layer](LISP.md#binary-lens) samples the sky at each display pixel as the masses orbit. Press **Esc** to return to the prompt. The orbit continues in the transcript.
 
 ## Programming instruments
 
@@ -151,20 +145,20 @@ For a working extension, enter `:runtime vi-tasks` in Vi. In a Markdown checklis
 
 ### Run without a window
 
-Save the three-trace form as `traces.lisp` in the repository root. From PowerShell, send the same two events to a fresh Lisp image.
+From the repository root, send the same two keystrokes to a fresh Lisp image.
 
 ```powershell
-.\out\lisp\t80-lisp.exe --run .\traces.lisp right left
+.\out\lisp\t80-lisp.exe --run .\samples\lens.lisp right left
 ```
 
-The [runner](LISP.md#operate-without-a-window) prints the initial panel tree and one reading per event. For this form, each reading contains three 360 × 360 scopes.
+The [runner](LISP.md#operate-without-a-window) prints the initial panel tree and one reading per event. Follow the `IMAGES` column through the three readings. It starts at five, drops to three and returns to five.
 
 ## Terminal and transcript
 
-Press **Ctrl+Shift+E** in Vi to reach the PowerShell prompt. Open the saved image of the three traces in the transcript.
+At the T80 prompt, open a still frame from the same orbit.
 
 ```powershell
-view .\docs\images\traces.png
+view .\docs\images\lens.png
 ```
 
 Double-click the image to switch between fit and 1:1. The wheel magnifies about the source pixel under the pointer. Press **Enter** to fill the window, then **Q** or **Esc** to bring the shell caret back into view.

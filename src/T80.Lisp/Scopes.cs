@@ -78,6 +78,8 @@ internal static class Scopes
 
         internal Recorder Layer(ScopeLayer style, Geometry? geometry)
         {
+            if (style.Deflect != null && layers.Count != 0)
+                throw new ArgumentException("Only the first scope layer can be deflected.");
             budget.Layer();
             if (geometry != null) budget.Add(geometry.Count, geometry.Commands.Length);
             var path = new Recorder(budget, geometry);
@@ -160,6 +162,22 @@ internal static class Scopes
         return m.Length == 6 ? m : throw new ArgumentException("Expected six affine coefficients.");
     }
 
+    private static Deflector[]? Deflectors(object? value)
+    {
+        if (value == null) return null;
+        var points = Sequence(value, 8).Select(item =>
+        {
+            var args = Sequence(item, 4).ToArray();
+            if (args.Length is not (2 or 4))
+                throw new ArgumentException("Expected (point strength) or (point strength spin pivot).");
+            var point = Position(args[0]);
+            var pivot = args.Length == 4 ? Position(args[3]) : Vector2.Zero;
+            return new Deflector(point.X, point.Y, Scalar(args[1]),
+                args.Length == 4 ? Scalar(args[2], -1000, 1000) : 0, pivot.X, pivot.Y);
+        }).ToArray();
+        return points.Length == 0 ? null : points;
+    }
+
     public static void RegisterDrawing()
     {
         Register("%scope", a => new Frame(Dimension(a[0]), Dimension(a[1]),
@@ -174,7 +192,8 @@ internal static class Scopes
             var pivot = Position(a[5]);
             if (a[6] is not (null or Geometry)) throw new ArgumentException("Expected cached geometry.");
             return frame.Layer(new ScopeLayer([], Scalar(a[1], 0, 1), Scalar(a[2], 0.125, 128),
-                Transform(a[3]), Scalar(a[4], -1000, 1000), pivot.X, pivot.Y), (Geometry?)a[6]);
+                Transform(a[3]), Scalar(a[4], -1000, 1000), pivot.X, pivot.Y,
+                Deflect: Deflectors(a[7])), (Geometry?)a[6]);
         });
         Register("%scope-line", a =>
         {

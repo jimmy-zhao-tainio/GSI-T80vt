@@ -188,12 +188,12 @@
   "Record a vector panel. Leading options are :width, :height and :name."
   (%drawing-form '%paint-scope forms))
 
-(defun %paint-layer (paint &key (intensity 1) (width 1.25) transform (spin 0) (pivot 0) geometry)
-  (let ((*scope-target* (%layer *scope-target* intensity width transform spin pivot geometry)))
+(defun %paint-layer (paint &key (intensity 1) (width 1.25) transform (spin 0) (pivot 0) geometry deflect)
+  (let ((*scope-target* (%layer *scope-target* intensity width transform spin pivot geometry deflect)))
     (funcall paint)))
 
 (defmacro layer (&rest forms)
-  "Set this layer's intensity, stroke width in pixels, affine transform and spin."
+  "Set this layer's intensity, stroke width in pixels, affine transform, spin and deflection."
   (%drawing-form '%paint-layer forms))
 
 (defmacro geometry (&body forms)

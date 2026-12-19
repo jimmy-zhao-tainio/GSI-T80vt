@@ -1,3 +1,4 @@
+using System.Numerics;
 using Silk.NET.OpenGL;
 using T80.Stl;
 
@@ -8,6 +9,10 @@ namespace T80.Lisp;
 internal sealed class ScopeGl : IDisposable
 {
     private readonly WglContext context = new();
+    private readonly uint program;
+    private uint remap, triangle, texture;
+    private int count, centers;
+    private ScopeBatch? cached;
     private readonly int viewport, transform, radius, intensity;
     private readonly Dictionary<ScopeSegment[], (uint Array, uint Buffer)> geometry = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<ScopeSegment[]> active = new(ReferenceEqualityComparer.Instance);
@@ -21,22 +26,7 @@ internal sealed class ScopeGl : IDisposable
         {
             using var scope = context.Bind();
             var gl = context.Api;
-            uint program = gl.CreateProgram();
-            void Compile(ShaderType kind, string source)
-            {
-                uint shader = gl.CreateShader(kind);
-                gl.ShaderSource(shader, source);
-                gl.CompileShader(shader);
-                gl.GetShader(shader, ShaderParameterName.CompileStatus, out int ok);
-                if (ok == 0) throw new InvalidOperationException(gl.GetShaderInfoLog(shader));
-                gl.AttachShader(program, shader);
-                gl.DeleteShader(shader);
-            }
-            Compile(ShaderType.VertexShader, Vertex);
-            Compile(ShaderType.FragmentShader, Fragment);
-            gl.LinkProgram(program);
-            gl.GetProgram(program, ProgramPropertyARB.LinkStatus, out int linked);
-            if (linked == 0) throw new InvalidOperationException(gl.GetProgramInfoLog(program));
+            program = Link(gl, Vertex, Fragment);
             gl.UseProgram(program);
             viewport = gl.GetUniformLocation(program, "viewport");
             transform = gl.GetUniformLocation(program, "transform");
@@ -55,6 +45,27 @@ internal sealed class ScopeGl : IDisposable
             Check();
         }
         catch { context.Dispose(); throw; }
+    }
+
+    private static uint Link(GL gl, string vertex, string fragment)
+    {
+        uint program = gl.CreateProgram();
+        void Compile(ShaderType kind, string source)
+        {
+            uint shader = gl.CreateShader(kind);
+            gl.ShaderSource(shader, source);
+            gl.CompileShader(shader);
+            gl.GetShader(shader, ShaderParameterName.CompileStatus, out int ok);
+            if (ok == 0) throw new InvalidOperationException(gl.GetShaderInfoLog(shader));
+            gl.AttachShader(program, shader);
+            gl.DeleteShader(shader);
+        }
+        Compile(ShaderType.VertexShader, vertex);
+        Compile(ShaderType.FragmentShader, fragment);
+        gl.LinkProgram(program);
+        gl.GetProgram(program, ProgramPropertyARB.LinkStatus, out int linked);
+        if (linked == 0) throw new InvalidOperationException(gl.GetProgramInfoLog(program));
+        return program;
     }
 
     private void Check()
@@ -84,7 +95,7 @@ internal sealed class ScopeGl : IDisposable
         return array;
     }
 
-    internal void Draw(int width, int height, ScopeBatch[] layers, byte[] output)
+    internal void Draw(int width, int height, ScopeBatch[] layers, byte[] output, ReadOnlySpan<Vector3> points)
     {
         ObjectDisposedException.ThrowIf(disposed, this);
         if (width <= 0 || height <= 0) return;
@@ -113,11 +124,45 @@ internal sealed class ScopeGl : IDisposable
             gl.Uniform2(viewport, (float)width, (float)height);
             Check();
             frame = new(width, height);
+            cached = null;
         }
         gl.Clear(ClearBufferMask.ColorBufferBit);
-        foreach (var layer in layers)
+        if (points.IsEmpty) cached = null;
+        else
         {
-            if (layer.Segments.Length == 0) continue;
+            if (remap == 0)
+            {
+                remap = Link(gl, Screen, Deflection);
+                count = gl.GetUniformLocation(remap, "count");
+                centers = gl.GetUniformLocation(remap, "centers[0]");
+                triangle = gl.GenVertexArray();
+                texture = gl.GenTexture();
+                gl.BindTexture(TextureTarget.Texture2D, texture);
+                gl.TexParameter(TextureTarget.Texture2D, TextureParameterName.TextureMinFilter, (int)GLEnum.LinearMipmapLinear);
+                gl.TexParameter(TextureTarget.Texture2D, TextureParameterName.TextureWrapS, (int)GLEnum.ClampToBorder);
+                gl.TexParameter(TextureTarget.Texture2D, TextureParameterName.TextureWrapT, (int)GLEnum.ClampToBorder);
+            }
+            // Keep the source plane in texture memory while the field moves.
+            if (cached != layers[0])
+            {
+                Stroke(layers[0]);
+                gl.CopyTexImage2D(TextureTarget.Texture2D, 0, InternalFormat.R8, 0, 0, w, h, 0);
+                gl.GenerateMipmap(TextureTarget.Texture2D);
+                gl.Clear(ClearBufferMask.ColorBufferBit);
+                cached = layers[0];
+            }
+            gl.UseProgram(remap);
+            gl.Uniform1(count, points.Length);
+            gl.Uniform3(centers, System.Runtime.InteropServices.MemoryMarshal.Cast<Vector3, float>(points));
+            gl.BindVertexArray(triangle);
+            gl.DrawArrays(PrimitiveType.Triangles, 0, 3);
+            gl.UseProgram(program);
+        }
+        for (int i = points.IsEmpty ? 0 : 1; i < layers.Length; i++) Stroke(layers[i]);
+
+        void Stroke(ScopeBatch layer)
+        {
+            if (layer.Segments.Length == 0) return;
             gl.BindVertexArray(Instances(layer.Segments));
             var m = layer.Transform;
             // Matrix3x2's rows form the three columns of the GLSL matrix.
@@ -140,6 +185,35 @@ internal sealed class ScopeGl : IDisposable
         active.Clear();
         context.Dispose(); // The private context owns all remaining GL resources.
     }
+
+    private const string Screen = """
+        #version 330 core
+        void main() {
+            vec2 p = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2);
+            gl_Position = vec4(2.0 * p - 1.0, 0.0, 1.0);
+        }
+        """;
+
+    private const string Deflection = """
+        #version 330 core
+        uniform sampler2D plane;
+        uniform vec3 centers[8];
+        uniform int count;
+        out float pixel;
+        void main() {
+            vec2 source = gl_FragCoord.xy;
+            bool pole = false;
+            for (int i = 0; i < count; ++i) {
+                vec2 d = gl_FragCoord.xy - centers[i].xy;
+                float r2 = dot(d, d);
+                if (r2 == 0.0 && centers[i].z != 0.0) pole = true;
+                source -= d * (centers[i].z / max(r2, 1e-20));
+            }
+            pixel = texture(plane, source / vec2(textureSize(plane, 0))).r;
+            if (pole || any(lessThan(source, vec2(-0.5))) ||
+                any(greaterThan(source, vec2(textureSize(plane, 0)) + 0.5))) pixel = 0.0;
+        }
+        """;
 
     private const string Vertex = """
         #version 330 core

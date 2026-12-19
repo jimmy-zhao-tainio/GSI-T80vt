@@ -117,6 +117,22 @@ public sealed class ScopeSessionTests
     }
 
     [Fact]
+    public async Task DeflectorsStaySeparateFromRetainedSkyGeometry()
+    {
+        using var session = new LispSession();
+        var reply = await Ask(session, new("eval", """
+            (scope (layer :deflect '((#C(3 5) 16 1/2 (4 5)) ((6 7) -2))
+                     (point 1))
+                   (point 2))
+            """));
+        var layers = reply.View!.Layers!;
+        Assert.Equal([new Deflector(3, 5, 16, .5f, 4, 5), new Deflector(6, 7, -2, 0, 0, 0)],
+            layers[0].Deflect!);
+        Assert.Null(layers[1].Deflect);
+        Assert.Equal([2f, 1, 0, 1], layers[0].Commands);
+    }
+
+    [Fact]
     public async Task GridsUseLocalScopeDimensionsAndResetTheDynamicPen()
     {
         using var session = new LispSession();
@@ -143,6 +159,9 @@ public sealed class ScopeSessionTests
         using var session = new LispSession();
         foreach (string source in new[]
         {
+            "(scope (layer :deflect '((1 1 1))))",
+            "(scope (layer :deflect (make-list 9 :initial-element '(1 1))))",
+            "(scope (point 1) (layer :deflect '((1 1))))",
             "(scope :height 4097)", "(scope :width 1/2)", "(scope :name 42)",
             "(scope (layer :intensity -1))", "(scope (layer :width 129))",
             "(scope (layer :spin 1001))", "(scope (layer :transform #(1 2)))",

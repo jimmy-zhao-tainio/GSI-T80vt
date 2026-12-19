@@ -9,7 +9,10 @@ internal sealed record Panel(string Kind, string[]? Lines = null, Panel[]? Child
 // and normalized ink per primitive. Layer parameters stay separate so the
 // display can change them without rebuilding or uploading the paths.
 internal sealed record ScopeLayer(float[] Commands, float Intensity = 1, float Width = 1.25f,
-    float[]? Transform = null, float Spin = 0, float PivotX = 0, float PivotY = 0, bool Reuse = false);
+    float[]? Transform = null, float Spin = 0, float PivotX = 0, float PivotY = 0, bool Reuse = false,
+    Deflector[]? Deflect = null);
+
+internal readonly record struct Deflector(float X, float Y, float Strength, float Spin, float PivotX, float PivotY);
 
 internal static class ScopeCommand
 {

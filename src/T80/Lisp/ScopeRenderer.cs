@@ -11,6 +11,9 @@ internal sealed class ScopeRenderer(bool software = false) : IDisposable
     private ScopeGeometry[] geometry = [];
     private ScopeBatch[] batches = [];
     private Matrix3x2[] local = [];
+    private Vector3[] deflectors = [];
+    private byte[]? source;
+    private ScopeBatch cached;
     private Panel? previous;
     private Size size;
     private byte[] pixels = [];
@@ -47,13 +50,26 @@ internal sealed class ScopeRenderer(bool software = false) : IDisposable
             batches[i] = batches[i] with { Transform = m * fit };
         }
 
+        if (layers.Length > 0 && layers[0].Deflect is { } points)
+        {
+            for (int i = 0; i < points.Length; i++)
+            {
+                var p = points[i];
+                var center = new Vector2(p.X, p.Y);
+                if (p.Spin != 0)
+                    center = Vector2.Transform(center, Matrix3x2.CreateRotation(
+                        (float)((seconds * p.Spin) % Math.Tau), new(p.PivotX, p.PivotY)));
+                deflectors[i] = new(Vector2.Transform(center, fit), p.Strength * fit.M11 * fit.M22);
+            }
+        }
+
         Frames++;
         if (!software && FallbackReason == null)
         {
             try
             {
                 device ??= new ScopeGl();
-                device.Draw(target.Width, target.Height, batches, pixels);
+                device.Draw(target.Width, target.Height, batches, pixels, deflectors);
                 return pixels;
             }
             catch (Exception ex) when (ex is NotSupportedException or InvalidOperationException
@@ -65,7 +81,18 @@ internal sealed class ScopeRenderer(bool software = false) : IDisposable
                 device = null;
             }
         }
-        Rasterize(target.Width, target.Height, batches, pixels);
+        if (deflectors.Length == 0) Rasterize(target.Width, target.Height, batches, pixels);
+        else
+        {
+            if (source == null || cached != batches[0])
+            {
+                source ??= new byte[pixels.Length];
+                cached = batches[0];
+                Rasterize(target.Width, target.Height, batches.AsSpan(0, 1), source);
+            }
+            Deflect(target.Width, target.Height, source, pixels, deflectors);
+            Rasterize(target.Width, target.Height, batches.AsSpan(1), pixels, clear: false);
+        }
         return pixels;
     }
 
@@ -94,7 +121,10 @@ internal sealed class ScopeRenderer(bool software = false) : IDisposable
         }
         int limit = Math.Min(4096, 262144 / Math.Max(1, curves));
         float zoom = Math.Max((float)target.Width / panel.Width, (float)target.Height / panel.Height);
-        Animated = false;
+        var points = layers.Length == 0 ? null : layers[0].Deflect;
+        if (target != size || points == null) { source = null; cached = default; }
+        if (deflectors.Length != (points?.Length ?? 0)) deflectors = new Vector3[points?.Length ?? 0];
+        Animated = points != null && points.Any(p => p.Spin != 0 && p.Strength != 0);
         for (int i = 0; i < layers.Length; i++)
         {
             var layer = layers[i];
@@ -108,11 +138,43 @@ internal sealed class ScopeRenderer(bool software = false) : IDisposable
         }
     }
 
+    // Sample all offsets at the original pixel center, then look up the
+    // resulting source position once. A ray through a pole has no image.
+    private static void Deflect(int w, int h, byte[] input, byte[] output, Vector3[] points)
+    {
+        Parallel.For(0, h, y =>
+        {
+            for (int x = 0; x < w; x++)
+            {
+                float u = x, v = y;
+                foreach (var p in points)
+                {
+                    if (p.Z == 0) continue;
+                    float dx = x + .5f - p.X, dy = y + .5f - p.Y;
+                    float factor = p.Z / (dx * dx + dy * dy);
+                    u -= dx * factor;
+                    v -= dy * factor;
+                }
+                if (!(u > -1 && u < w && v > -1 && v < h))
+                {
+                    output[y * w + x] = 0;
+                    continue;
+                }
+                int left = (int)MathF.Floor(u), top = (int)MathF.Floor(v);
+                float a = u - left, b = v - top;
+                float Row(int j) => (uint)j >= h ? 0 :
+                    (left < 0 ? 0 : (1 - a) * input[j * w + left]) +
+                    (left + 1 >= w ? 0 : a * input[j * w + left + 1]);
+                output[y * w + x] = (byte)MathF.Round((1 - b) * Row(top) + b * Row(top + 1));
+            }
+        });
+    }
+
     // Same distance, coverage, gamma and maximum blend as the fragment
     // shader. Scan a narrow band along the major axis, even for long traces.
-    internal static void Rasterize(int width, int height, ScopeBatch[] layers, byte[] output)
+    internal static void Rasterize(int width, int height, ReadOnlySpan<ScopeBatch> layers, byte[] output, bool clear = true)
     {
-        Array.Clear(output, 0, width * height);
+        if (clear) Array.Clear(output, 0, width * height);
         foreach (var layer in layers)
         {
             if (layer.Intensity <= 0) continue;

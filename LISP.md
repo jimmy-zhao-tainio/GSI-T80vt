@@ -173,6 +173,16 @@ Record a path once with `geometry`. This example changes a layer's intensity wit
 
 Scope snapshots copy the paths and settings, including spin. Consecutive replies for one instrument reuse unchanged paths. The display retains geometry between paints and refines curves as magnification increases. OpenGL 3.3 combines the layers in one monochrome buffer. The window reads that buffer for composition with VGA text. The software renderer uses the same stroke geometry and coverage calculation.
 
+## Binary lens
+
+Run `lisp .\samples\lens.lisp` at the T80 prompt. Two equal masses orbit once every 16 seconds in front of a fixed synthetic sky. Click to move the pair. Space switches between the original and deflected sky. Up and Down show and hide the critical curve.
+
+The crosses mark the masses. The circles mark images of one reference star that moves with the binary. Left and Right move that star along the rotating axis. From the opening position, press Right once. Three images merge into one and the count drops from five to three. Home centers the pair and the star.
+
+`D` measures separation and `X` measures the reference star's position from the midpoint, both in Einstein radii of the total mass. `Q` is the mass ratio. `MAG` sums the absolute magnifications of the reference images.
+
+The first scope layer accepts `:deflect` with up to eight entries of the form `(point strength)` or `(point strength spin pivot)`. Spin rotates the point about the pivot in radians per second. For each output position `p`, the renderer samples the layer at `p - sum(strength * d / |d|^2)`, where `d = p - point` in scope units. Later layers supply undistorted overlays. [The Lisp source](samples/lens.lisp) computes the reference images and the critical curve independently of the display sampling.
+
 ## Orbital rendezvous
 
 [orbit.lisp](samples/orbit.lisp) integrates a planar two-body transfer between circular orbits of radius 6,900 and 10,100 km. It is an idealized numerical experiment. The left plot is inertial. The circle marks the ship and the cross the station. The right plot rotates with the station, along-track to the right and radial outward at the top. The strip below it spans 90 minutes of relative range.
