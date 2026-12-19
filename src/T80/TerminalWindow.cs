@@ -31,7 +31,7 @@ internal sealed class TerminalWindow : Form
     private readonly string[] args;
     private bool caret = true, finished, draggingScroll;
     private int scale = 1, scrollHandleOffset;
-    private Point lastPointer, clickOrigin;
+    private Point lastPointer, clickOrigin, hover;
     private Tile? dragging;
     private ListingEntry? pressedEntry;
     private bool rightButton;
@@ -305,6 +305,9 @@ internal sealed class TerminalWindow : Form
                 canvas.Paint(e.Graphics, Focused && caret && !finished);
             animation.Enabled = canvas.Transcript.Placements.Any(p => p.Tile.Animating);
         }
+        // A keyboard command can replace the map with freshly laid out
+        // panes under a stationary mouse. Hit-test without moving the map.
+        if (vi?.Visible == true || Cursor == Cursors.Cross) UpdatePointer(hover);
     }
 
     protected override void OnActivated(EventArgs e)
@@ -604,6 +607,7 @@ internal sealed class TerminalWindow : Form
     protected override void OnMouseDown(MouseEventArgs e)
     {
         if (canvas == null) return;
+        hover = e.Location;
         pressedEntry = null;
         if (lisp?.Visible == true)
         {
@@ -676,33 +680,47 @@ internal sealed class TerminalWindow : Form
         selectionScroll.Enabled = Editor.DragSelection(point);
     }
 
+    private void UpdatePointer(Point point)
+    {
+        Cursor next;
+        if (lisp?.Visible == true) next = Cursors.IBeam;
+        else if (vi?.Visible == true)
+        {
+            if (vi.Correlating) next = Cursors.Cross;
+            else if (vi.Exploring) next = Cursors.Default;
+            else if (Capture && vi.Selecting) next = Cursors.IBeam;
+            else
+            {
+                var pane = vi.Panes.Hit(point);
+                next = pane?.LinkAt(point) != null ? Cursors.Hand :
+                    pane == null || pane.Markdown ? Cursors.Default : Cursors.IBeam;
+            }
+        }
+        else if (canvas != null)
+        {
+            bool linked = pipe?.Reading == true && canvas.Transcript.LinkAt(point) != null;
+            next = canvas.Transcript.Hit(point) != null || linked ? Cursors.Hand : Cursors.IBeam;
+        }
+        else return;
+        if (Cursor != next) Cursor = next;
+    }
+
     protected override void OnMouseMove(MouseEventArgs e)
     {
         if (canvas == null) return;
+        hover = e.Location;
+        UpdatePointer(e.Location);
         if (lisp?.Visible == true)
         {
-            Cursor = Cursors.IBeam;
             if (selectingSource && Capture) { lisp.Editor.Pick(e.Location, true); Invalidate(); }
             return;
         }
         if (vi?.Visible == true)
         {
-            if (vi.Correlating) { Cursor = Cursors.Cross; vi.MatrixMove(e.Location); return; }
-            if (vi.Exploring) { Cursor = Cursors.Default; return; }
-            if (Capture && vi.Selecting)
-            {
-                Cursor = Cursors.IBeam;
-                ExtendSelection(e.Location);
-                return;
-            }
-            var pane = vi.Panes.Hit(e.Location);
-            Cursor = pane?.LinkAt(e.Location) != null ? Cursors.Hand :
-                pane == null || pane.Markdown ? Cursors.Default : Cursors.IBeam;
+            if (vi.Correlating) vi.MatrixMove(e.Location);
+            else if (Capture && vi.Selecting) ExtendSelection(e.Location);
             return;
         }
-        var hit = canvas.Transcript.Hit(e.Location);
-        bool linked = pipe?.Reading == true && canvas.Transcript.LinkAt(e.Location) != null;
-        Cursor = hit != null || linked ? Cursors.Hand : Cursors.IBeam;
         if (pressedEntry != null && canvas.Transcript.CellAt(e.Location) != canvas.SelectionStart)
             pressedEntry = null;
         if (draggingScroll) { DragScrollbar(e.Y); Redraw(); }
@@ -725,6 +743,7 @@ internal sealed class TerminalWindow : Form
 
     protected override void OnMouseUp(MouseEventArgs e)
     {
+        hover = e.Location;
         if (e.Button == MouseButtons.Left && Capture && vi?.Selecting == true && lastPointer != e.Location)
             vi.DragSelection(e.Location);
         selectionScroll.Stop();

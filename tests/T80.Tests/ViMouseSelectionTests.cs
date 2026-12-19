@@ -42,6 +42,50 @@ public sealed class ViMouseSelectionTests
         await done.Task.WaitAsync(TimeSpan.FromSeconds(30));
     }
 
+    [Theory]
+    [InlineData("q")]
+    [InlineData("Esc")]
+    [InlineData("Enter")]
+    public Task LeavingTheMapRestoresTheStationaryPointer(string exit) => InWindow((window, _, paint) =>
+    {
+        var vi = window.Editor;
+        vi.Open(Path.Combine(AppContext.BaseDirectory, "samples", "vi-correlator.lisp"));
+        paint();
+        var bounds = vi.Panes.Current.Bounds;
+        void Map(string path)
+        {
+            foreach (char ch in ":corr" + path) vi.Type(ch);
+            vi.Key(Keys.Enter);
+            Assert.True(SpinWait.SpinUntil(() =>
+            {
+                Application.DoEvents();
+                return vi.ScanPending.IsCompleted;
+            }, TimeSpan.FromSeconds(10)));
+            Assert.True(vi.Correlating, vi.Message);
+            paint();
+        }
+
+        Map(" vi-correlator.lisp");
+        Mouse(window, Move, new Point(bounds.Left + 12, bounds.Top + 12));
+        Assert.Equal(Cursors.Cross, window.Cursor);
+        if (exit == "q") vi.Type('q');
+        else vi.Key(exit == "Esc" ? Keys.Escape : Keys.Enter);
+        paint();
+        Assert.False(vi.Correlating);
+        Assert.Equal(Cursors.IBeam, window.Cursor);
+
+        Map("");
+        Assert.Equal(Cursors.Cross, window.Cursor);
+        var left = vi.Panes.All[0].Bounds;
+        // After Enter the divider occupies the column just beyond the left pane.
+        var point = exit == "Enter" ? new Point(left.Right, left.Top + 1) : new Point(left.Left + 1, left.Bottom);
+        Mouse(window, Move, point);
+        vi.Type('q');
+        paint();
+        Assert.Null(vi.Panes.Hit(point));
+        Assert.Equal(Cursors.Default, window.Cursor);
+    });
+
     [Fact]
     public Task DragMakesAnInclusiveVisualSelectionInThePressedPane() => InWindow((window, frame, paint) =>
     {
