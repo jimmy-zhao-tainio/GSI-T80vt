@@ -81,6 +81,33 @@ internal sealed partial class ViDesk : IDisposable
         redraw();
     }
 
+    // VS Code positions are zero-based UTF-16 coordinates in the source.
+    internal void PositionFromHost(int line, int column, string mode)
+    {
+        if (Message != null) return;
+        line = Math.Clamp(line, 0, Last);
+        At = Text.Start(line) + Math.Clamp(column, 0, Text.End(line) - Text.Start(line));
+        Clamp();
+        if (mode == "split")
+        {
+            var source = Pane;
+            source.SoftWrap = true;
+            Ex("mdsplit");
+            Panes.Activate(source);
+        }
+        else if (mode == "markdown") Ex("md");
+        foreach (var pane in Panes.All) pane.Center();
+        redraw();
+    }
+
+    internal void SaveFromHost()
+    {
+        if (!Doc.Dirty || Correlating || Exploring || prompt != null) return;
+        try { Save("", false); }
+        catch (Exception ex) when (FileError(ex)) { Message = ex.Message; }
+        redraw();
+    }
+
     internal void Toggle()
     {
         epoch++;

@@ -23,6 +23,7 @@ internal sealed class LispDesk(Transcript transcript, Action redraw) : IDisposab
     private const int MaxSource = 1_048_576;
     internal EditorView Editor { get; } = new();
     internal bool Visible { get; private set; }
+    internal bool Dirty => Editor.Buffer.Text != (loaded ?? "").ReplaceLineEndings("\n");
     internal bool Busy => busy || inFlight != 0;
 
     internal void Toggle()
@@ -55,7 +56,7 @@ internal sealed class LispDesk(Transcript transcript, Action redraw) : IDisposab
             if (path == null) return true;
             var full = Path.GetFullPath(path);
             var contents = ReadSource(full);
-            if (Editor.Buffer.Text != (loaded ?? "").ReplaceLineEndings("\n"))
+            if (Dirty)
                 throw new IOException("Current buffer has unsaved changes.");
             file = full;
             loaded = contents;
@@ -261,7 +262,7 @@ internal sealed class LispDesk(Transcript transcript, Action redraw) : IDisposab
                     return true;
                 case Keys.Control | Keys.O: saving = false; Entry(""); break;
                 case Keys.Control | Keys.N:
-                    if (b.Text != (loaded ?? "").ReplaceLineEndings("\n"))
+                    if (Dirty)
                         Editor.Message = "Current buffer has unsaved changes.";
                     else { file = loaded = null; Editor.Open(""); }
                     redraw();

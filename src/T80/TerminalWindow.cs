@@ -7,7 +7,7 @@ using T80.Views;
 
 namespace T80;
 
-internal sealed class TerminalWindow : Form
+internal sealed partial class TerminalWindow : Form
 {
     private readonly Icon windowIcon = new(typeof(TerminalWindow), "Assets.t80.ico");
     private TerminalCanvas? canvas;
@@ -75,7 +75,7 @@ internal sealed class TerminalWindow : Form
         };
         selectionScroll.Tick += (_, _) =>
         {
-            if (!Capture || lisp?.Visible == true || vi?.DragSelection(lastPointer, scroll: true) != true)
+            if (!PointerCaptured || lisp?.Visible == true || vi?.DragSelection(lastPointer, scroll: true) != true)
                 selectionScroll.Stop();
         };
         animation.Tick += (_, _) =>
@@ -109,7 +109,7 @@ internal sealed class TerminalWindow : Form
         // Finish the black first frame before starting the shell or loading a file.
         Refresh();
         base.OnShown(e);
-        StartSession();
+        if (canvas == null) StartSession();
     }
 
     internal void StartSession()
@@ -234,7 +234,7 @@ internal sealed class TerminalWindow : Form
 
     private Rectangle StatusStripBounds()
     {
-        if (!Visible || WindowState == FormWindowState.Minimized || canvas == null ||
+        if (!(tab?.Visible ?? Visible) || WindowState == FormWindowState.Minimized || canvas == null ||
             lisp?.Visible == true || vi is not { Visible: true, StatusAnimating: true }) return Rectangle.Empty;
         var pane = vi.Panes.Current;
         var bounds = pane.Bounds;
@@ -295,20 +295,20 @@ internal sealed class TerminalWindow : Form
         else if (lisp?.Visible == true)
         {
             animation.Stop();
-            canvas.Paint(e.Graphics, Focused, lisp.Editor);
+            canvas.Paint(e.Graphics, InputFocused, lisp.Editor);
         }
         else if (vi?.Visible == true)
         {
-            canvas.Paint(e.Graphics, Focused, vi: vi);
+            canvas.Paint(e.Graphics, InputFocused, vi: vi);
             animation.Enabled = vi.PlotAnimating;
             statusFrames.Enabled = !StatusStripBounds().IsEmpty;
         }
         else if (e.ClipRectangle == canvas.CaretBounds && canvas.Transcript.Focus == null)
-            canvas.RepaintCaret(e.Graphics, Focused && caret && !finished);
+            canvas.RepaintCaret(e.Graphics, InputFocused && caret && !finished);
         else
         {
             if (!canvas.RepaintAnimation(e.Graphics, e.ClipRectangle))
-                canvas.Paint(e.Graphics, Focused && caret && !finished);
+                canvas.Paint(e.Graphics, InputFocused && caret && !finished);
             animation.Enabled = canvas.Transcript.Placements.Any(p => p.Tile.Animating);
         }
         // A keyboard command can replace the map with freshly laid out
@@ -367,6 +367,11 @@ internal sealed class TerminalWindow : Form
         if (canvas == null) return base.ProcessCmdKey(ref msg, keys);
         var flow = canvas.Transcript;
         var key = keys & Keys.KeyCode;
+        if (tab != null && keys == (Keys.Control | Keys.S) && lisp?.Visible != true && vi?.Visible == true)
+        {
+            vi.SaveFromHost();
+            return true;
+        }
         if (keys == (Keys.Alt | Keys.F4)) return base.ProcessCmdKey(ref msg, keys);
         if (keys == (Keys.Alt | Keys.Z))
         {
@@ -513,7 +518,7 @@ internal sealed class TerminalWindow : Form
         string text = char.IsLowSurrogate(e.KeyChar) && highSurrogate is char first
             ? new string([first, e.KeyChar]) : e.KeyChar.ToString();
         highSurrogate = null;
-        if (ModifierKeys == Keys.Alt) text = "\x1b" + text;
+        if (InputModifiers == Keys.Alt) text = "\x1b" + text;
         Send(text);
     }
 
@@ -555,7 +560,7 @@ internal sealed class TerminalWindow : Form
         {
             if (vi.Correlating) { vi.MatrixScroll(point, horizontal, delta); return; }
             if (vi.Exploring) { vi.ScrollExplorer(horizontal ? 0 : wheel.Take(vi, false, delta, 3)); return; }
-            bool selecting = Capture && vi.Selecting;
+            bool selecting = PointerCaptured && vi.Selecting;
             var pane = selecting ? vi.Panes.Current : vi.Panes.Hit(point);
             if (pane == null) return;
             int amount = wheel.Take(pane, horizontal, delta, 3);
@@ -619,8 +624,8 @@ internal sealed class TerminalWindow : Form
         {
             if (e.Button == MouseButtons.Left)
             {
-                lisp.Editor.Pick(e.Location, ModifierKeys.HasFlag(Keys.Shift), e.Clicks >= 2);
-                Capture = selectingSource = true;
+                lisp.Editor.Pick(e.Location, InputModifiers.HasFlag(Keys.Shift), e.Clicks >= 2);
+                PointerCaptured = selectingSource = true;
                 Invalidate();
             }
             return;
@@ -630,8 +635,8 @@ internal sealed class TerminalWindow : Form
             if (e.Button == MouseButtons.Left)
             {
                 lastPointer = e.Location;
-                vi.Pick(e.Location, e.Clicks >= 2, ModifierKeys.HasFlag(Keys.Shift));
-                if (vi.Correlating || vi.Selecting) Capture = true;
+                vi.Pick(e.Location, e.Clicks >= 2, InputModifiers.HasFlag(Keys.Shift));
+                if (vi.Correlating || vi.Selecting) PointerCaptured = true;
             }
             return;
         }
@@ -645,7 +650,7 @@ internal sealed class TerminalWindow : Form
             dragging = placement.Tile;
             clickOrigin = lastPointer = e.Location;
             rightButton = e.Button == MouseButtons.Right;
-            Capture = true;
+            PointerCaptured = true;
         }
         else if (!flow.Inspecting)
         {
@@ -653,7 +658,7 @@ internal sealed class TerminalWindow : Form
             if (!flow.ScrollThumb.IsEmpty && e.X >= canvas.Area.Right)
             {
                 draggingScroll = true;
-                Capture = true;
+                PointerCaptured = true;
                 var thumb = flow.ScrollThumb;
                 scrollHandleOffset = thumb.Contains(e.Location) ? e.Y - thumb.Y : thumb.Height / 2;
                 DragScrollbar(e.Y);
@@ -664,10 +669,10 @@ internal sealed class TerminalWindow : Form
             }
             else if (e.Button == MouseButtons.Left)
             {
-                if (ModifierKeys == Keys.None && flow.Focus == null && pipe?.Reading == true)
+                if (InputModifiers == Keys.None && flow.Focus == null && pipe?.Reading == true)
                     pressedEntry = flow.LinkAt(e.Location);
                 canvas.SelectionStart = canvas.SelectionEnd = flow.CellAt(e.Location);
-                Capture = canvas.SelectionStart.HasValue;
+                PointerCaptured = canvas.SelectionStart.HasValue;
             }
         }
         Redraw();
@@ -694,7 +699,7 @@ internal sealed class TerminalWindow : Form
         {
             if (vi.Correlating) next = Cursors.Cross;
             else if (vi.Exploring) next = Cursors.Default;
-            else if (Capture && vi.Selecting) next = Cursors.IBeam;
+            else if (PointerCaptured && vi.Selecting) next = Cursors.IBeam;
             else
             {
                 var pane = vi.Panes.Hit(point);
@@ -708,7 +713,11 @@ internal sealed class TerminalWindow : Form
             next = canvas.Transcript.Hit(point) != null || linked ? Cursors.Hand : Cursors.IBeam;
         }
         else return;
-        if (Cursor != next) Cursor = next;
+        if (Cursor != next)
+        {
+            Cursor = next;
+            tab?.RequestFrame();
+        }
     }
 
     protected override void OnMouseMove(MouseEventArgs e)
@@ -718,19 +727,19 @@ internal sealed class TerminalWindow : Form
         UpdatePointer(e.Location);
         if (lisp?.Visible == true)
         {
-            if (selectingSource && Capture) { lisp.Editor.Pick(e.Location, true); Invalidate(); }
+            if (selectingSource && PointerCaptured) { lisp.Editor.Pick(e.Location, true); Invalidate(); }
             return;
         }
         if (vi?.Visible == true)
         {
             if (vi.Correlating) vi.MatrixMove(e.Location);
-            else if (Capture && vi.Selecting) ExtendSelection(e.Location);
+            else if (PointerCaptured && vi.Selecting) ExtendSelection(e.Location);
             return;
         }
         if (pressedEntry != null && canvas.Transcript.CellAt(e.Location) != canvas.SelectionStart)
             pressedEntry = null;
         if (draggingScroll) { DragScrollbar(e.Y); Redraw(); }
-        else if (dragging != null && Capture)
+        else if (dragging != null && PointerCaptured)
         {
             var placement = canvas.Transcript.Placements.FirstOrDefault(p => p.Tile == dragging);
             if (placement.Body.IsEmpty) return;
@@ -739,7 +748,7 @@ internal sealed class TerminalWindow : Form
             if (dragging.IsImage) Invalidate(Rectangle.Intersect(canvas.Area, placement.Body));
             else Invalidate();
         }
-        else if (Capture && e.Button == MouseButtons.Left && canvas.SelectionStart.HasValue &&
+        else if (PointerCaptured && e.Button == MouseButtons.Left && canvas.SelectionStart.HasValue &&
             canvas.Transcript.CellAt(e.Location) is { } cell)
         {
             canvas.SelectionEnd = cell;
@@ -750,7 +759,7 @@ internal sealed class TerminalWindow : Form
     protected override void OnMouseUp(MouseEventArgs e)
     {
         hover = e.Location;
-        if (e.Button == MouseButtons.Left && Capture && vi?.Selecting == true && lastPointer != e.Location)
+        if (e.Button == MouseButtons.Left && PointerCaptured && vi?.Selecting == true && lastPointer != e.Location)
             vi.DragSelection(e.Location);
         selectionScroll.Stop();
         vi?.ReleaseSelection();
@@ -767,13 +776,13 @@ internal sealed class TerminalWindow : Form
         if (dragging != null && rightButton && e.Location == clickOrigin) dragging.RightClick();
         dragging = null;
         draggingScroll = false;
-        Capture = false;
+        PointerCaptured = false;
         Invalidate();
     }
 
     protected override void OnMouseCaptureChanged(EventArgs e)
     {
-        if (!Capture)
+        if (!PointerCaptured)
         {
             selectionScroll.Stop();
             vi?.ReleaseSelection();
@@ -805,6 +814,13 @@ internal sealed class TerminalWindow : Form
             e.Cancel = true;
             if (lisp?.Visible == true) lisp.Toggle();
             vi.WarnUnsaved();
+        }
+        else if (e.CloseReason == CloseReason.UserClosing && tab != null && lisp?.Dirty == true)
+        {
+            e.Cancel = true;
+            if (!lisp.Visible) lisp.Toggle();
+            lisp.Editor.Message = "Unsaved changes";
+            Invalidate();
         }
         base.OnFormClosing(e);
     }

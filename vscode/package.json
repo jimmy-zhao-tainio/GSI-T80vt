@@ -1,0 +1,102 @@
+{
+  "name": "gsi-t80vt",
+  "displayName": "GSI-T80vt",
+  "publisher": "jimmy-zhao-tainio",
+  "version": "0.1.0",
+  "description": "Open Markdown, files, images, STL models and PowerShell in a native T80 tab.",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/jimmy-zhao-tainio/GSI-T80vt.git",
+    "directory": "vscode"
+  },
+  "engines": {
+    "vscode": "^1.90.0"
+  },
+  "categories": [
+    "Other"
+  ],
+  "extensionKind": [
+    "ui"
+  ],
+  "main": "./extension.js",
+  "files": ["extension.js", "transport.js", "tab.js", "native/**"],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": false
+    },
+    "virtualWorkspaces": {
+      "supported": false
+    }
+  },
+  "contributes": {
+    "commands": [
+      {
+        "command": "t80.open",
+        "category": "T80",
+        "title": "Open in T80",
+        "icon": "$(terminal)"
+      },
+      {
+        "command": "t80.edit",
+        "category": "T80",
+        "title": "Edit in Vi"
+      },
+      {
+        "command": "t80.split",
+        "category": "T80",
+        "title": "Open Markdown Split",
+        "icon": "$(split-horizontal)"
+      },
+      {
+        "command": "t80.shell",
+        "category": "T80",
+        "title": "New Terminal"
+      }
+    ],
+    "customEditors": [
+      {
+        "viewType": "gsi.t80",
+        "displayName": "GSI-T80vt",
+        "selector": [
+          {
+            "filenamePattern": "*"
+          }
+        ],
+        "priority": "option"
+      }
+    ],
+    "menus": {
+      "editor/title": [
+        {
+          "command": "t80.open",
+          "when": "resourceScheme == file && activeCustomEditorId != gsi.t80 && isWindows",
+          "group": "navigation@10"
+        },
+        {
+          "command": "t80.split",
+          "when": "resourceLangId == markdown && resourceScheme == file && !activeCustomEditorId && isWindows",
+          "group": "navigation@11"
+        }
+      ],
+      "explorer/context": [
+        {
+          "command": "t80.open",
+          "when": "resourceScheme == file && !explorerResourceIsFolder && isWindows",
+          "group": "navigation@12"
+        },
+        {
+          "command": "t80.shell",
+          "when": "resourceScheme == file && explorerResourceIsFolder && isWindows",
+          "group": "navigation@12"
+        }
+      ],
+      "editor/context": [
+        {
+          "command": "t80.open",
+          "when": "resourceScheme == file && isWindows",
+          "group": "navigation@12"
+        }
+      ]
+    }
+  }
+}

@@ -8,6 +8,12 @@ internal static class Program
     public static void Main(string[] args)
     {
         ApplicationConfiguration.Initialize();
+        if (args is ["-Tab", ..])
+        {
+            try { TerminalWindow.RunTab(args[1..]); }
+            catch (Exception ex) { Console.Error.WriteLine(ex.Message); Environment.ExitCode = 1; }
+            return;
+        }
         try
         {
             if (EditorRegistration.Handle(args)) return;

@@ -18,6 +18,8 @@ GSI-T80vt is a monochrome PowerShell terminal for Windows. [Build T80](#build-an
 
 **Ctrl+Shift+E** switches between Vi and the PowerShell session behind it. The buffers, including unsaved edits, stay open.
 
+In [VS Code](vscode/README.md), open `VI.md` and run **T80: Open Markdown Split** from the Command Palette. The split opens at the current line.
+
 ## Vi editing and navigation
 
 Run `vi file` at the T80 prompt, or `Edit-T80 file` if another program owns the name. The last `:q` returns to the prompt. If you started T80 with `-Vi` or [Windows Open with](VI.md#windows-open-with), the last `:q` closes the window.
