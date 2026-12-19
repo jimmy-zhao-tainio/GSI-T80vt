@@ -12,9 +12,10 @@ GSI-T80vt is a monochrome PowerShell terminal for Windows. [Build T80](#build-an
 .\out\t80.exe -NoLink -Vi .\VI.md
 ```
 
-1. Run `:set wrap`. Type `/Panes, files and buffers`, press **Enter**, then `zz` to center the heading.
-2. Run `:mdsplit`. The right pane renders the current buffer.
-3. Click the word `Panes` in the left pane. Press `i` and type a word. The heading changes on the right before you save. Press **Esc**, then `u` to undo the edit in both panes.
+1. Run `:set wrap`. Press `G` to go to the end of the manual.
+2. Type `?Panes, files and buffers` and press **Enter** to search backward. The heading appears at the top of the window.
+3. Run `:mdsplit`. The right pane renders the same table.
+4. Click `Effect` in the table header on the left. Type `ciw` followed by `Result`. The preview updates with each keystroke. Press **Esc**, then `u` to restore `Effect` in both panes.
 
 **Ctrl+Shift+E** switches between Vi and the PowerShell session behind it. The buffers, including unsaved edits, stay open.
 
@@ -39,11 +40,20 @@ Vi preserves the encoding and line endings of UTF-8 and BOM-marked UTF-16 and UT
 
 At revision `fbea67c0`, T80 marks 19 calls to `TransformScriptNavigator` as additions in the Meta-BI SQL extractor. Where in the file did they land?
 
-Place a clone of [Meta-BI at `fbea67c0`](https://github.com/jimmy-zhao-tainio/meta-bi/tree/fbea67c0684518897e18e96a08a9f0cc14c3fce6) beside `GSI-T80vt`. Enter these commands in the `VI.md` source pane.
+In the `VI.md` source pane, run `:only` to close the preview. Press **Ctrl+Shift+E** to reach PowerShell. From the T80 repository root, make a separate checkout of [Meta-BI at `fbea67c0`](https://github.com/jimmy-zhao-tainio/meta-bi/tree/fbea67c0684518897e18e96a08a9f0cc14c3fce6).
+
+```powershell
+git clone --no-checkout https://github.com/jimmy-zhao-tainio/meta-bi.git ..\meta-bi-fbea67c0
+git -C ..\meta-bi-fbea67c0 switch --detach fbea67c0
+```
+
+Boundary history reads Git commits. Keep the checkout at `fbea67c0` for MATRIX and SPAN, which read the files on disk.
+
+Press **Ctrl+Shift+E** to return to Vi. Load `vi-observe`, then open the history.
 
 ```text
 :runtime vi-observe
-:boundary ../meta-bi | MetaTransform/Script/Sql/TransformScriptNavigator.cs#TransformScriptNavigator | fbea67c0684518897e18e96a08a9f0cc14c3fce6 | 10
+:boundary ../meta-bi-fbea67c0 | MetaTransform/Script/Sql/TransformScriptNavigator.cs#TransformScriptNavigator | fbea67c0684518897e18e96a08a9f0cc14c3fce6 | 10
 ```
 
 Each column compares a commit with its parent, oldest first. With the last column selected, click row 7, `TransformScriptExtraction`, in the list on the right. Press `.` until the status line reads `ADDED 16/102`. FIELD and SPECTRUM now show the call to `TryGetPivotedTableReference` on line 303.
@@ -83,7 +93,7 @@ Press **Enter** to open line 301 beside line 586. Vi reads both revisions from t
 
 In the left pane, look two lines below the join lookup. The four calls form two branches, one for `PIVOT` and one for `UNPIVOT`. How closely do they match?
 
-From either source pane, enter [`:corr ../meta-bi/MetaDataQuality/Core`](VI.md#structural-correlator). Both axes follow the same files in line order. The white diagonal pairs each line with itself. A parallel streak marks a passage that repeats elsewhere.
+From either source pane, enter [`:corr ../meta-bi-fbea67c0/MetaDataQuality/Core`](VI.md#structural-correlator). Both axes follow the same files in line order. The white diagonal pairs each line with itself. A parallel streak marks a passage that repeats elsewhere.
 
 ### MATRIX · correlation
 
@@ -105,7 +115,7 @@ Both branches return the input table. One labels it `"Pivot"`, the other `"Unpiv
 
 ### SPAN · repeated decisions
 
-Press `q` to leave the matrix. Enter `:decisions ../meta-bi/MetaDataQuality/Core` and select row 35 with the arrow keys.
+Press `q` to leave the matrix. Enter `:decisions ../meta-bi-fbea67c0/MetaDataQuality/Core` and select row 35 with the arrow keys.
 
 ![SPAN joining the two calls to TryGetWrappedTable in the extractor, on lines 249 and 334.](docs/images/extractor-span.png)
 
@@ -130,10 +140,10 @@ Use `:corr` to return to the selected arc.
 | Which consumers use a declaration at each revision? | [`:boundary`](OBSERVATIONS.md#boundary-history) follows direct bindings through local Git history. |
 | Who already called this method? | [`:semantic`](OBSERVATIONS.md#semantic) connects it to earlier calls in the same file and retained calls in untouched files. |
 
-To retrieve the two calls to `TryGetWrappedTable` from PowerShell, select the predicate by name in the [machine-readable report](OBSERVATIONS.md#command-line-operation).
+Press `q` to leave SPAN, then **Ctrl+Shift+E** to return to PowerShell. Retrieve the same two calls by name from the [machine-readable report](OBSERVATIONS.md#command-line-operation).
 
 ```powershell
-$core = '..\meta-bi\MetaDataQuality\Core'
+$core = '..\meta-bi-fbea67c0\MetaDataQuality\Core'
 $report = .\out\lisp\t80-lisp.exe --observe .\out\samples\vi-observe.lisp -- decisions $core |
     ConvertFrom-Json
 ($report.rows | Where-Object label -like '*TryGetWrappedTable*').cells.sites |
@@ -142,7 +152,7 @@ $report = .\out\lisp\t80-lisp.exe --observe .\out\samples\vi-observe.lisp -- dec
 
 ## Common Lisp
 
-Leave the graph with `q` and press **Ctrl+Shift+E** to reach the PowerShell prompt. From the repository root, run the [binary lens](samples/lens.lisp).
+At the same T80 prompt, run the [binary lens](samples/lens.lisp).
 
 ```powershell
 lisp .\samples\lens.lisp
