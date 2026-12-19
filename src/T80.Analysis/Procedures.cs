@@ -186,6 +186,9 @@ public static partial class Procedures
     private static Evidence Site(string path, SyntaxNode node, string text, string? context = null)
     {
         if (node is InvocationExpressionSyntax call && Suffix(call) is { } suffix) node = suffix;
-        return new(path, Line(node.GetFirstToken()), Clip(text), string.IsNullOrEmpty(context) ? null : Clip(context));
+        int number = Line(node.GetFirstToken());
+        var physical = node.SyntaxTree.GetText().Lines[number - 1];
+        return new(path, number, Clip(text), string.IsNullOrEmpty(context) ? null : Clip(context),
+            physical.Span.Length <= 4096 ? physical.ToString() : null);
     }
 }

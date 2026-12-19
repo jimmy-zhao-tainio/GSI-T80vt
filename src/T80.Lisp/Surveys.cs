@@ -9,7 +9,7 @@ internal static class Surveys
 {
     private static readonly JsonSerializerOptions Wire = new() { PropertyNamingPolicy = JsonNamingPolicy.KebabCaseLower };
 
-    internal static object? Invoke(object?[] args, bool batch, Action<string>? emit)
+    internal static object? Invoke(object?[] args, bool batch, Action<string>? emit, ViInvocation? editor)
     {
         if (args is not [string op, string directory, var count, .. var rest]) throw Invalid();
         int limit = Positive(count);
@@ -46,6 +46,7 @@ internal static class Surveys
                 break;
             default: throw Invalid();
         }
+        if (editor != null) editor.Latest = report;
         var result = JsonSerializer.SerializeToElement(report, Wire);
         emit?.Invoke(result.GetRawText());
         return ViSearch.Value(result);

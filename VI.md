@@ -174,7 +174,7 @@ Opening uses the original command and records its quoted path in history. Normal
 
 ## Source observations
 
-Load `:runtime vi-observe` in a C# buffer. Use `:steps A | B` to align direct calls in methods A and B, `:failures A` for the enclosing handlers and `:decisions .` for repeated decisions. The [instrument manual](OBSERVATIONS.md) describes the matrix, the publication recipe, contract mentions, ownership boundaries, historical companions and headless operation.
+Load `:runtime vi-observe` in a C# buffer. Use `:steps A | B` to align direct calls in methods A and B, `:failures A` for the enclosing handlers and `:decisions .` for repeated decisions. Tab cycles through the [decision plots](OBSERVATIONS.md#decision-plots). Enter opens the selected source pair. Use `:corr` to return or to display a completed query marked `CORR READY`. The [instrument manual](OBSERVATIONS.md) covers the other observations and headless operation.
 
 ## Structural Correlator
 

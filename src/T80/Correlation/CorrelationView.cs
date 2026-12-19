@@ -187,10 +187,12 @@ internal sealed class CorrelationView : IDisposable
     }
 
     private static void Excerpt(VgaSurface font, Rectangle rect, char axis, string root, SourceIndex index, int cursor)
+        => Excerpt(font, rect, axis, root, index.Points, cursor);
+
+    internal static void Excerpt(VgaSurface font, Rectangle rect, char axis, string root, SourcePoint[] lines, int cursor)
     {
         int w = font.CellWidth, h = font.CellHeight;
         if (rect.Height < h || rect.Width < 3 * w) return;
-        var lines = index.Points;
         var here = lines[cursor];
         string name = root == here.Path ? Path.GetFileName(root) : Path.GetRelativePath(root, here.Path);
         string file = $"{name}:{here.Line}";
@@ -207,7 +209,8 @@ internal sealed class CorrelationView : IDisposable
         int digits = lines[end - 1].Line.ToString().Length;
         int indent = int.MaxValue;
         for (int i = first; i < end; i++)
-            indent = Math.Min(indent, lines[i].Text.Length - lines[i].Text.AsSpan().TrimStart().Length);
+            if (!string.IsNullOrWhiteSpace(lines[i].Text))
+                indent = Math.Min(indent, lines[i].Text.Length - lines[i].Text.AsSpan().TrimStart().Length);
         for (int i = first; i < end; i++)
         {
             int y = rect.Y + (1 + i - first) * h;
@@ -217,7 +220,7 @@ internal sealed class CorrelationView : IDisposable
             font.Print(lines[i].Line.ToString().PadLeft(digits), rect.X, y, rect.Width,
                 match ? VgaSurface.Black : VgaSurface.Dim, paper);
             int margin = (digits + 1) * w;
-            var raw = lines[i].Text.AsSpan(indent);
+            var raw = lines[i].Text.AsSpan(Math.Min(indent, lines[i].Text.Length));
             int limit = Math.Max(0, (rect.Width - margin) / w);
             string source = raw[..Math.Min(raw.Length, limit * 2)].ToString().Replace("\t", "    ");
             font.Print(source, rect.X + margin, y, rect.Width - margin,

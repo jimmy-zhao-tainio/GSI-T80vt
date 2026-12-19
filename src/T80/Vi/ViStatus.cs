@@ -15,12 +15,13 @@ internal readonly record struct ViStatus(string Mode, char Recorder, bool Busy, 
         int paper = active ? VgaSurface.White : VgaSurface.Dim;
         font.Fill(strip, paper);
         string? spinner = null;
-        if (active && Ai == "AI")
+        string? activity = Ai == "AI" ? "AI" : Busy ? "LISP" : null;
+        if (active && activity != null)
         {
             // Repainting for input or scrolling must not advance the spinner.
             char frame = "|/-\\"[(int)(((ticks ?? Environment.TickCount64) / FrameMs) & 3)];
-            spinner = columns >= 4 ? $"AI {frame}" : frame.ToString();
-            if (columns < 9)
+            spinner = columns >= activity.Length + 2 ? $"{activity} {frame}" : frame.ToString();
+            if (columns < spinner.Length + 5)
             {
                 font.Print(spinner, strip.X + (columns - spinner.Length) / 2 * w, strip.Y, strip.Width,
                     VgaSurface.Black, paper);
@@ -55,11 +56,11 @@ internal readonly record struct ViStatus(string Mode, char Recorder, bool Busy, 
             if (Cells(tail) + Cells(label) + 12 <= room) tail = label + "  " + tail;
         }
         if (spinner != null)
-            tail = room >= tail.Length + 6 ? spinner + "  " + tail : spinner.PadRight(Math.Min(5, room));
+            tail = room >= tail.Length + spinner.Length + 2 ? spinner + "  " + tail : spinner + " ";
         if (active && Recorder != 0) Add("REC @" + Recorder);
-        if (active && spinner == null) Add(Ai);
+        if (active && Ai != "AI") Add(Ai);
         if (active) Add(Scan);
-        if (active && Busy) Add("LISP");
+        if (active && Busy && Ai == "AI") Add("LISP");
         if (pane.Markdown && !active) Add("MD");
         if (!pane.Markdown && pane.SoftWrap) Add("WRAP");
         Add(doc.Status);

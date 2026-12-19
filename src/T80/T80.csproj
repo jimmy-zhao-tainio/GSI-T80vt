@@ -17,6 +17,7 @@
   </PropertyGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="T80.Tests" />
+    <Compile Include="../T80.Analysis/Report.cs" Link="Correlation/Report.cs" />
     <PackageReference Include="Markdig" Version="1.3.2" />
     <None Update="Markdown/Markdig.LICENSE.txt" TargetPath="Markdig.LICENSE.txt"
           CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />

@@ -121,6 +121,19 @@ public sealed class ConsumersTests : IDisposable
     }
 
     [Fact]
+    public void EscapeInAnEditorBindingDoesNotExcludeTheWholeFile()
+    {
+        var a = Write("bindings.cs", """class Keys { char Cancel() => '\e'; }""");
+        var b = Write("consumer.cs", "class Consumer {}");
+        var report = Consumers.Contracts([a, b], ["Cancel"], 10);
+        Assert.Equal(["present", "absent"], Row(report, "Cancel").Select(c => c.State));
+        var snapshot = Sources.Capture(report);
+        var site = Assert.Single(snapshot.Lines);
+        Assert.Contains("Cancel", site.Names);
+        Assert.Equal(File.ReadAllText(a), site.Text);
+    }
+
+    [Fact]
     public void MissingMalformedAndPartialScopesDoNotAssertAbsence()
     {
         string good = Write("a.cs", "class Consumer { }");

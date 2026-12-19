@@ -138,6 +138,11 @@ public sealed class SurveyTests : IDisposable
         }
         await Command("runtime vi-observe");
         await Command("publication");
+        Assert.True(vi.Correlating, vi.Message);
+        Assert.Equal("Verify published", vi.Field!.Selected);
+        Assert.Null(output);
+        vi.Type('q');
+        await Command("table");
         Assert.True(output != null, vi.Message);
         using var view = output;
         string Screen() => string.Join("\n", view.Frame!.Children!.SelectMany(p => p.Lines!));

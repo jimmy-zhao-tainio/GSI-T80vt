@@ -18,6 +18,14 @@ internal sealed partial class ViDesk
             state.Append("X ").Append(view.Column.Path).Append(':').Append(view.Column.Line).AppendLine();
             state.Append("Y ").Append(view.Row.Path).Append(':').Append(view.Row.Line).AppendLine();
         }
+        else if (Field is { } chart)
+        {
+            state.Append("Observations ").AppendLine(chart.Describe());
+            state.AppendLine(chart.Selected);
+            var (first, second) = chart.Targets();
+            if (first != null) state.Append("X ").Append(first.Path).Append(':').Append(first.Line).AppendLine();
+            if (second != null) state.Append("Y ").Append(second.Path).Append(':').Append(second.Line).AppendLine();
+        }
         else if (ScanStatus != null) state.AppendLine(ScanStatus);
         string searches = SearchRefs();
         if (searches.Length > 0) state.Append("Searches ").AppendLine(searches);

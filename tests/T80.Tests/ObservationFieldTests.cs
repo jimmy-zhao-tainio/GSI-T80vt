@@ -1,0 +1,267 @@
+using T80.Analysis;
+using T80.Correlation;
+using T80.Lisp;
+using T80.Vi;
+using Xunit;
+
+namespace T80.Tests;
+
+public sealed class ObservationFieldTests
+{
+    private static ObservationField Synthetic()
+    {
+        const string file = "unloaded.cs";
+        Evidence At(int line) => new(file, line, "text");
+        Cell Cell(params int[] lines) => new("present", lines.Select(At).ToArray());
+        var report = new Report("procedures", ["A", "B"],
+        [
+            new("One", [Cell(1, 2), Cell(3)]),
+            new("Two", [new("absent", []), Cell(4)]),
+            new("Three", [Cell(1), Cell(3)]),
+            new("None", [new("absent", []), new("absent", [])])
+        ], [], 4);
+        return new(new FieldReport(report, [
+            new(file, 1, "X();", ["X"]), new(file, 2, "Y();", ["Y"]),
+            new(file, 3, "Z();", ["Z"]), new(file, 4, "Y(1);", ["Y"])]));
+    }
+
+    [Fact]
+    public void EdgesAreBackedBySharedRowsOrNamesAndTheListSelectsTheSameLines()
+    {
+        var chart = Synthetic();
+        Assert.Equal(4, chart.PointCount);
+        Assert.Equal(3, chart.Connections); // 1->3, 1->2, 2->4
+        Assert.Equal("Two", chart.Selected);
+        Assert.Null(chart.Targets().Second);
+        using var font = new VgaSurface(new Size(1000, 496), 1);
+        chart.Draw(font, new(0, 0, 1000, 496), null);
+        Assert.Equal(new Rectangle(0, 0, 480, 480), chart.Camera.Bounds);
+        Assert.True(chart.Press(new Point(870, 22)));
+        Assert.Equal("One", chart.Selected);
+        Assert.Equal((1, 3), (chart.Targets().First!.Line, chart.Targets().Second!.Line));
+        chart.Key("<Tab>");
+        Assert.Equal((3, 2), (chart.Targets().First!.Line, chart.Targets().Second!.Line));
+        chart.Key("N");
+        Assert.Equal("None", chart.Selected);
+        Assert.Null(chart.Targets().First);
+        chart.Draw(font, new(0, 0, 1000, 496), null);
+        Assert.True(chart.Move(chart.Camera.Cursor));
+        Assert.Equal(3, chart.Targets().First!.Line);
+        chart.Scroll(new Point(100, 100), false, -300);
+        Assert.Equal(2, chart.Camera.Zoom);
+        chart.Key("]");
+        Assert.Equal(3, chart.GainDb);
+        chart.Draw(font, new(0, 0, 640, 480), null);
+        chart.Key("0");
+        Assert.Equal(1, chart.Camera.Zoom);
+        chart.Draw(font, new(0, 0, 128, 80), null);
+    }
+
+    [Fact]
+    public void DecisionPlotsKeepTheSelectedPairAndReturnToSpan()
+    {
+        const string file = "decisions.cs";
+        var lines = new FieldLine[] {
+            new(file, 3, "if (x)", ["x"]), new(file, 7, "  if (x)", ["x"]),
+            new(file, 9, "if (y)", ["y"])
+        };
+        var sites = lines.Select(line => new Evidence(file, line.Line, line.Text)).ToArray();
+        var report = new Report("duplicates", [file], [new("Condition", [new("present", sites)])], [], 1);
+        var chart = new ObservationField(new(report, lines));
+        using var font = new VgaSurface(new Size(900, 496), 1);
+        chart.Key("<Right>");
+        chart.Key("]");
+        foreach (var name in new[] { "SPAN", "BUNDLE", "ORDER", "DECISIONS", "SPAN" })
+        {
+            chart.Draw(font, new(0, 0, 900, 496), null);
+            Assert.StartsWith(name + " ", chart.Describe());
+            var pair = chart.Targets();
+            Assert.Equal((7, 9), (pair.First!.Line, pair.Second!.Line));
+            Assert.Equal(3, chart.GainDb);
+            chart.Key("<Tab>");
+        }
+    }
+
+    [Fact]
+    public void WithoutAnObservationThereAreNoDecorativeEdges()
+    {
+        var report = new Report("contracts", ["A", "B"],
+            [new("Term", [new("absent", []), new("unknown", [], Partial: true)])], [], 1);
+        var chart = new ObservationField(new(report, []));
+        using var font = new VgaSurface(new Size(900, 496), 1);
+        font.Clear();
+        chart.Draw(font, new(0, 0, 900, 496), null);
+        Assert.Contains("PARTIAL", chart.Describe());
+        Assert.False(chart.Move(new Point(40, 100)));
+        Assert.Equal(0, chart.Connections);
+        using var image = new Bitmap(900, 496);
+        using (var g = Graphics.FromImage(image)) font.Present(g);
+        for (int y = 0; y < 480; y += 7)
+        for (int x = 0; x < 480; x += 7)
+            Assert.Equal(VgaSurface.Black, image.GetPixel(x, y).ToArgb());
+        Assert.Equal(VgaSurface.White, image.GetPixel(0, 481).ToArgb());
+    }
+
+    [Fact]
+    public async Task MovingTheCaretDuringF5KeepsTheGraphAndPreservesTheNewPosition()
+    {
+        using var sample = new PlotSample();
+        var vi = sample.Vi;
+        using var font = new VgaSurface(new Size(900, 496), 1);
+        vi.Draw(font, new(0, 0, 900, 496), true);
+        var pane = vi.Panes.Current;
+        for (int attempt = 0; attempt < 2; attempt++)
+        {
+            int before = pane.Caret;
+            vi.Key(Keys.F5);
+            Assert.True(vi.StatusAnimating);
+            if (attempt == 0) vi.Key(Keys.Down);
+            else
+            {
+                vi.Pick(new Point(pane.Bounds.Left + 20, pane.Bounds.Top + 4));
+                vi.ReleaseSelection();
+            }
+            int moved = pane.Caret;
+            Assert.NotEqual(before, moved);
+            await vi.Pending.WaitAsync(TimeSpan.FromSeconds(60));
+            Assert.False(vi.StatusAnimating);
+            Assert.Equal("Validate", vi.Field?.Selected);
+            vi.Type('q');
+            Assert.Equal(moved, pane.Caret);
+            Assert.False(vi.Dirty);
+        }
+    }
+
+    [Fact]
+    public async Task AFinishedGraphWaitsForRecallWhileTypingOrSelecting()
+    {
+        using var sample = new PlotSample();
+        var vi = sample.Vi;
+        vi.Key(Keys.F5);
+        vi.Type('i');
+        vi.Type('x');
+        await vi.Pending.WaitAsync(TimeSpan.FromSeconds(60));
+        Assert.False(vi.Correlating);
+        Assert.True(vi.Inserting);
+        vi.Type('y');
+        vi.Key(Keys.Escape);
+        Assert.StartsWith("xy", vi.Panes.Current.Document.Text.ToString());
+        sample.Ex("corr");
+        Assert.Equal("Validate", vi.Field?.Selected);
+        vi.Type('q');
+        vi.Type('u');
+        sample.Ex("corrstop");
+        vi.Key(Keys.F5);
+        vi.Type('v');
+        vi.Key(Keys.Right);
+        await vi.Pending.WaitAsync(TimeSpan.FromSeconds(60));
+        Assert.False(vi.Correlating);
+        vi.Key(Keys.Escape);
+        sample.Ex("corr");
+        Assert.Equal("Validate", vi.Field?.Selected);
+    }
+
+    [Fact]
+    public async Task AStoppedPlotOrStaleEditorTransactionDoesNotReplaceTheGraph()
+    {
+        using var sample = new PlotSample();
+        var vi = sample.Vi;
+        vi.Key(Keys.F5);
+        sample.Ex("corrstop");
+        await vi.Pending.WaitAsync(TimeSpan.FromSeconds(60));
+        Assert.False(vi.Correlating);
+        sample.Ex("corr");
+        Assert.Null(vi.Field);
+        sample.Ex("corrstop");
+        vi.Type('G');
+        vi.Type('A');
+        vi.Paste("\n(vi-insert \"stale\")");
+        vi.Key(Keys.Escape);
+        string before = vi.Panes.Current.Document.Text.ToString();
+        vi.Key(Keys.F5);
+        vi.Key(Keys.Up);
+        await vi.Pending.WaitAsync(TimeSpan.FromSeconds(60));
+        Assert.Equal(before, vi.Panes.Current.Document.Text.ToString());
+        Assert.False(vi.Correlating);
+        sample.Ex("corr");
+        Assert.Null(vi.Field);
+    }
+
+    private sealed class PlotSample : IDisposable
+    {
+        private readonly DirectoryInfo root = Directory.CreateTempSubdirectory("t80-f5-");
+        private readonly LispSession image = new();
+        internal ViDesk Vi { get; }
+
+        internal PlotSample()
+        {
+            const string text = "class B {\n    void Two() {\n        Validate(item);\n    }\n}\n";
+            File.WriteAllText(Path.Combine(root.FullName, "A.cs"), text.Replace("Two", "One"));
+            File.WriteAllText(Path.Combine(root.FullName, "B.cs"), text);
+            var path = Path.Combine(root.FullName, "plot.lisp");
+            File.WriteAllText(path, "(sleep 0.1)\n(asymmetry \"A.cs\" \"One\" \"Two\" :against \"B.cs\")\n(vi-findings)");
+            Vi = new ViDesk(image, () => { });
+            Vi.Open(path);
+        }
+
+        internal void Ex(string command)
+        {
+            foreach (char c in ":" + command) Vi.Type(c);
+            Vi.Key(Keys.Enter);
+        }
+
+        public void Dispose()
+        {
+            Vi.Dispose();
+            image.Dispose();
+            root.Delete(true);
+        }
+    }
+
+    [Fact]
+    public async Task VisitsUseBothFrozenLinesAndRefuseStaleDiskWithoutDisturbingUnsavedWork()
+    {
+        var dir = Directory.CreateTempSubdirectory("field ");
+        try
+        {
+            string left = Path.Combine(dir.FullName, "A.cs"), right = Path.Combine(dir.FullName, "B.cs");
+            const string text = "class B {\n    void Two() {\n        Validate(item);\n    }\n}\n";
+            File.WriteAllText(left, text.Replace("Two", "One"));
+            File.WriteAllText(right, text);
+            using var image = new LispSession();
+            using var vi = new ViDesk(image, () => { });
+            vi.Open(directory: dir.FullName);
+            async Task Ex(string command)
+            {
+                foreach (char c in ":" + command) vi.Type(c);
+                vi.Key(Keys.Enter);
+                await vi.Pending.WaitAsync(TimeSpan.FromSeconds(60));
+            }
+            vi.Type('i');
+            vi.Paste("work");
+            vi.Key(Keys.Escape);
+            await Ex("eval (asymmetry \"A.cs\" \"One\" \"Two\" :against \"B.cs\") (vi-findings)");
+            var view = Assert.IsType<ObservationField>(vi.Field);
+            Assert.Equal("Validate", view.Selected);
+            File.WriteAllText(right, text.Replace("Validate", "Save"));
+            vi.Key(Keys.Enter);
+            Assert.Contains("Source changed", vi.Message);
+            Assert.Single(vi.Panes.All);
+            Assert.Same(view, vi.Field);
+            File.WriteAllText(right, text);
+            vi.Key(Keys.Enter);
+            Assert.False(vi.Correlating);
+            Assert.Equal(3, vi.Panes.All.Count);
+            Assert.Equal("work", vi.Panes.All[0].Document.Text.ToString());
+            Assert.Equal([left, right], vi.Panes.All.Skip(1).Select(p => p.Document.Path));
+            Assert.All(vi.Panes.All.Skip(1), pane => Assert.Equal(2, pane.Document.Text.LineAt(pane.Caret)));
+            await Ex("corr");
+            Assert.Same(view, vi.Field);
+            vi.Type('q');
+            await Ex("eval (vi-findings)");
+            Assert.False(vi.Correlating);
+            Assert.Contains("this invocation", vi.Message);
+        }
+        finally { dir.Delete(true); }
+    }
+}

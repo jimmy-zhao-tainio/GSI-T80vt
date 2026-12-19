@@ -8,6 +8,22 @@ namespace T80.Analysis;
 // analyzers. Physical locations survive #line directives and editor lookups.
 public static class Sources
 {
+    public static FieldReport Capture(Report report)
+    {
+        var lines = new List<FieldLine>();
+        int remaining = 2 * MiB;
+        foreach (var site in report.Rows.SelectMany(row => row.Cells).SelectMany(cell => cell.Sites)
+                     .Where(s => s.Original != null).DistinctBy(s => (s.Path, s.Line)))
+        {
+            string text = site.Original!;
+            if ((remaining -= text.Length) < 0) break;
+            var names = SyntaxFactory.ParseTokens(text).Where(t => t.IsKind(SyntaxKind.IdentifierToken))
+                .Select(t => t.ValueText).Where(s => s.Length is >= 2 and <= 80).Distinct().Take(32).ToArray();
+            lines.Add(new(site.Path, site.Line, text, names));
+        }
+        return new(report, [.. lines]);
+    }
+
     private const int MiB = 1024 * 1024;
     private static readonly HashSet<string> Exclude = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -26,7 +42,9 @@ public static class Sources
         var encoding = Encodings.FirstOrDefault(e => bytes.AsSpan().StartsWith(e.Preamble));
         string text = (encoding ?? Utf8).GetString(bytes.AsSpan(encoding?.Preamble.Length ?? 0));
         if (text.Contains('\0')) throw new InvalidDataException($"Binary source: {file.FullName}");
-        return CSharpSyntaxTree.ParseText(text, path: file.FullName);
+        // This Roslyn release gates the C# 13 escape used by Vi behind Preview.
+        return CSharpSyntaxTree.ParseText(text, CSharpParseOptions.Default.WithLanguageVersion(LanguageVersion.Preview),
+            path: file.FullName);
     }
 
     private static readonly Encoding Utf8 = new UTF8Encoding(true, true);

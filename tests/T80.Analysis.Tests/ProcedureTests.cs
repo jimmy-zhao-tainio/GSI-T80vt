@@ -49,7 +49,8 @@ public sealed class ProcedureTests : IDisposable
         var first = Compare(before);
         Assert.Equal(["check stage", "publish", "check root", "extra"], first.Rows.Select(r => r.Label));
         Assert.Equal(["absent", "present"], first.Rows[2].Cells.Select(c => c.State));
-        Assert.Equal(new Evidence(before, 10, "Ensure(expected, value)"), Assert.Single(first.Rows[2].Cells[1].Sites));
+        Assert.Equal(new Evidence(before, 10, "Ensure(expected, value)", Original: "        Ensure(expected,"),
+            Assert.Single(first.Rows[2].Cells[1].Sites));
         Assert.All(first.Rows[3].Cells, c => Assert.Equal("absent", c.State));
 
         var second = Compare(after, 3);
@@ -93,7 +94,8 @@ public sealed class ProcedureTests : IDisposable
         Assert.Equal(3, Assert.Single(r.Rows).Cells[0].Sites[0].Line);
         var auto = Procedures.Failures(path, "A", [], 5);
         Assert.Equal(["CheckAsync", "ConfigureAwait"], auto.Rows.Select(row => row.Label));
-        Assert.Equal(new Evidence(path, 4, "ConfigureAwait(false)"), auto.Rows[1].Cells[0].Sites[0]);
+        Assert.Equal(new Evidence(path, 4, "ConfigureAwait(false)", Original: "            .ConfigureAwait(false);"),
+            auto.Rows[1].Cells[0].Sites[0]);
     }
 
     [Fact]

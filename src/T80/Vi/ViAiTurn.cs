@@ -15,11 +15,12 @@ internal sealed class ViAiTurn(LispSession image, int generation, Rope snapshot,
     private bool? wrap;
     private Correlation.Recipe? correlation;
     private string? searchVisit;
+    private Analysis.FieldReport? field;
     private bool searched;
     private Result? view;
     private bool evaluating;
     internal string Code => string.Join("\n\n", forms);
-    internal ViUpdate Update => new([.. changes], point, mark, status, message, wrap, correlation, searchVisit, searched);
+    internal ViUpdate Update => new([.. changes], point, mark, status, message, wrap, correlation, searchVisit, searched, field);
 
     internal void Retarget(Rope text, ViContext editor, string folder, bool markdown)
     {
@@ -33,6 +34,7 @@ internal sealed class ViAiTurn(LispSession image, int generation, Rope snapshot,
         wrap = null;
         correlation = null;
         searchVisit = null;
+        field = null;
         searched = false;
     }
 
@@ -75,7 +77,8 @@ internal sealed class ViAiTurn(LispSession image, int generation, Rope snapshot,
             (boundaries (list dir1 dir2) '(("write" "call:File[.]Write"))) and (change-propagation repo)
             also return :columns, :rows, :notes and :total. Limit large results with :limit 5. Inspect row
             :cells for :state and :sites. These describe syntax and history. Verify behavior separately.
-            (observation-table report) displays a matrix on request.
+            To display the graph in Vi, call (vi-findings) after the analysis in the same evaluation.
+            (observation-table report) displays the text table on request.
 
             t80_lisp evaluates Common Lisp forms in the editor's running DotCL image. Definitions survive.
             You can make several calls, inspect results and correct errors. Evaluate forms, do not quote them.
@@ -211,8 +214,8 @@ internal sealed class ViAiTurn(LispSession image, int generation, Rope snapshot,
         status = update.Status ?? status;
         message = update.Message ?? message;
         wrap = update.Wrap ?? wrap;
-        if (update.Correlation != null || update.SearchVisit != null)
-            (correlation, searchVisit) = (update.Correlation, update.SearchVisit);
+        if (update.Correlation != null || update.SearchVisit != null || update.Field != null)
+            (correlation, searchVisit, field) = (update.Correlation, update.SearchVisit, update.Field);
         searched |= update.Searched;
         context = context with
         {

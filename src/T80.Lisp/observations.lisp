@@ -1,5 +1,9 @@
 (in-package :cl-user)
 
+(defun vi-findings ()
+  "Open the latest observation made in this Vi invocation."
+  (%vi-editor "field"))
+
 (defun %observation-rules (steps)
   (loop for pair in steps
         unless (and (listp pair) (= 2 (length pair)) (every #'stringp pair))

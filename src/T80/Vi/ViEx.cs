@@ -237,14 +237,29 @@ internal sealed partial class ViDesk
     private async Task Evaluate(Request request, Range range, object? runKey)
     {
         int generation = image.Generation;
+        var origin = Pane;
         var doc = Doc;
-        long revision = doc.Revision, ticket = epoch;
+        long revision = doc.Revision, ticket = epoch, graph = graphVersion;
         var answer = await image.Ask(request, generation, operatorToken ?? default);
         if (disposed || generation != image.Generation) return;
         bool same = Visible && ticket == epoch && Doc == doc && Doc.Revision == revision;
-        if (same && answer.Error == null && answer.Editor is { } update)
+        if (answer.Error == null && answer.Editor is { } update)
         {
-            try { ApplyUpdate(update); }
+            try
+            {
+                if (same) ApplyUpdate(update);
+                // A standalone observation is a snapshot of saved files. A caret
+                // move cannot invalidate it. Never replay a stale editor action.
+                else if (graph == graphVersion && answer.View == null && answer.Replacement == null &&
+                    update is { Field: { } report, Changes.Length: 0, Point: null, Mark: null,
+                        Status: null, Message: null, Wrap: null, Correlation: null, SearchVisit: null })
+                {
+                    bool idle = Visible && Pane == origin && Doc == doc && Doc.Revision == revision &&
+                        !Pane.Markdown && !insert && !Visual && !Selecting && prompt == null &&
+                        command.Count == 0 && recorder == 0 && Message == null;
+                    ShowField(report, reveal: idle);
+                }
+            }
             catch (Exception ex) when (FileError(ex))
             {
                 if (answer.Handle != 0) _ = image.Ask(new Request("drop", Handle: answer.Handle), generation);
@@ -305,5 +320,6 @@ internal sealed partial class ViDesk
             lineVisual = false;
         }
         if (update.SearchVisit is { } visit) VisitSearch(visit);
+        if (update.Field is { } data) ShowField(data);
     }
 }

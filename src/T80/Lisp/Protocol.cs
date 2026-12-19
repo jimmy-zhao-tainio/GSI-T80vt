@@ -94,7 +94,8 @@ internal sealed record ViContext(string? Text, int Id, string? File, int Point, 
     bool Region, int Count, string Argument, bool Modified, bool Wrap);
 internal sealed record ViSplice(int Start, int End, string Text);
 internal sealed record ViUpdate(ViSplice[] Changes, int? Point, int? Mark, string? Status, string? Message, bool? Wrap,
-    Correlation.Recipe? Correlation = null, string? SearchVisit = null, bool Searched = false);
+    Correlation.Recipe? Correlation = null, string? SearchVisit = null, bool Searched = false,
+    Analysis.FieldReport? Field = null);
 
 internal sealed record ViBinding(bool Command, string Key, string? Action);
 

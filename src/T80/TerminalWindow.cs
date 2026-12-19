@@ -25,7 +25,7 @@ internal sealed class TerminalWindow : Form
     internal TerminalCanvas Display => canvas ?? throw new InvalidOperationException("No display.");
     private bool selectingSource;
     private readonly System.Windows.Forms.Timer blink = new() { Interval = 530 };
-    private readonly System.Windows.Forms.Timer aiFrames = new() { Interval = ViStatus.FrameMs };
+    private readonly System.Windows.Forms.Timer statusFrames = new() { Interval = ViStatus.FrameMs };
     private readonly System.Windows.Forms.Timer animation = new() { Interval = 15 };
     private readonly System.Windows.Forms.Timer selectionScroll = new() { Interval = 45 };
     private readonly string[] args;
@@ -67,10 +67,10 @@ internal sealed class TerminalWindow : Form
             caret = !caret;
             Invalidate(canvas.CaretBounds);
         };
-        aiFrames.Tick += (_, _) =>
+        statusFrames.Tick += (_, _) =>
         {
-            var strip = AiStrip();
-            if (strip.IsEmpty) aiFrames.Stop();
+            var strip = StatusStripBounds();
+            if (strip.IsEmpty) statusFrames.Stop();
             else Invalidate(strip);
         };
         selectionScroll.Tick += (_, _) =>
@@ -221,15 +221,15 @@ internal sealed class TerminalWindow : Form
 
     private void RefreshEditor()
     {
-        if (vi is not { Visible: true, AiWorking: true }) aiFrames.Stop();
+        if (vi is not { Visible: true, StatusAnimating: true }) statusFrames.Stop();
         Link?.FocusChanged();
         Invalidate();
     }
 
-    private Rectangle AiStrip()
+    private Rectangle StatusStripBounds()
     {
         if (!Visible || WindowState == FormWindowState.Minimized || canvas == null ||
-            lisp?.Visible == true || vi is not { Visible: true, AiWorking: true }) return Rectangle.Empty;
+            lisp?.Visible == true || vi is not { Visible: true, StatusAnimating: true }) return Rectangle.Empty;
         var pane = vi.Panes.Current;
         var bounds = pane.Bounds;
         if (vi.Panes.StatusAt(new(bounds.Left, bounds.Bottom)) != pane) return Rectangle.Empty;
@@ -295,7 +295,7 @@ internal sealed class TerminalWindow : Form
         {
             animation.Stop();
             canvas.Paint(e.Graphics, Focused, vi: vi);
-            aiFrames.Enabled = !AiStrip().IsEmpty;
+            statusFrames.Enabled = !StatusStripBounds().IsEmpty;
         }
         else if (e.ClipRectangle == canvas.CaretBounds && canvas.Transcript.Focus == null)
             canvas.RepaintCaret(e.Graphics, Focused && caret && !finished);
@@ -748,7 +748,7 @@ internal sealed class TerminalWindow : Form
             vi.DragSelection(e.Location);
         selectionScroll.Stop();
         vi?.ReleaseSelection();
-        vi?.Matrix?.Release();
+        vi?.MatrixRelease();
         selectingSource = false;
         if (pressedEntry != null && e.Button == MouseButtons.Left && canvas != null &&
             !canvas.Selected && pipe?.Reading == true && canvas.Transcript.LinkAt(e.Location) == pressedEntry)
@@ -771,7 +771,7 @@ internal sealed class TerminalWindow : Form
         {
             selectionScroll.Stop();
             vi?.ReleaseSelection();
-            vi?.Matrix?.Release();
+            vi?.MatrixRelease();
             selectingSource = false;
             pressedEntry = null;
             draggingScroll = false;
@@ -808,7 +808,7 @@ internal sealed class TerminalWindow : Form
         if (disposing)
         {
             blink.Dispose();
-            aiFrames.Dispose();
+            statusFrames.Dispose();
             windowIcon.Dispose();
             animation.Dispose();
             selectionScroll.Dispose();

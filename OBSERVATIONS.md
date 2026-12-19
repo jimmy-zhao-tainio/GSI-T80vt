@@ -4,7 +4,9 @@ The instruments read saved C# files and Git history. Vi, the editor's Lisp image
 
 ## First reading
 
-Open a C# file in Vi. Review [vi-observe.lisp](samples/vi-observe.lisp), then load it with `:runtime vi-observe`. For two methods in the current file, use `:steps CreateAsync | PublishAsync`. To examine publication using the supplied SC-001 vocabulary, use `:publication`.
+Start Vi in the T80 project directory. Load [vi-observe.lisp](samples/vi-observe.lisp) with `:runtime vi-observe`. Run `:decisions src`. Move the pointer over a curve. Its finding appears on the right, with the two source lines below. Enter opens the selected source. Use `:corr` to return.
+
+For a small comparison, open `src/T80/Terminal/Shell.cs` and run `:steps ResizeWorker | WriteInput`. Both procedures consume a channel. The last three calls in the input writer complete the channel and cancel outstanding receipts. A resize has no individual receipt to settle.
 
 | Vi command | Observation |
 | --- | --- |
@@ -25,6 +27,47 @@ Paths in Vi are relative to the current buffer directory. Arguments separated by
 | `.` | No aligned occurrence or no match in the examined scope. |
 | `?` | Insufficient evidence. A trailing question mark marks a partial count. |
 | `7/9` | Seven of the nine eligible commits touching the selected path also touched the companion. |
+
+## Graph
+
+### Decision plots
+
+Each curve connects two examples of a repeated decision. The report retains up to three examples per group. Tab changes the plot without changing the selected pair or running the query again.
+
+![Span, Bundle and Order showing the same pair of source locations in T80](docs/images/decision-plots.png)
+
+| Plot | Reading |
+| --- | --- |
+| SPAN | Sites run from left to right in path and line order. Arcs above the centre join equal starting lines after trimming leading and trailing whitespace. Arcs below it join different starting lines. The comparison covers only the first line at each site. |
+| BUNDLE | Sites follow the same order clockwise around the rim. Pairs in one file stay near the rim. Connections between directories bend toward the centre. |
+| ORDER | The earlier site of each pair is on the left and the later site on the right. Each side follows source order from top to bottom. A crossing indicates a reversal of relative order between pairs. |
+| DECISIONS | The general source graph includes links between sites that share names. |
+
+### General source graph
+
+The horizontal position of a point follows path and line order. A fingerprint of its line text determines its vertical position. Identical spellings share a height. Distance has no score. The picture contains the example sites in the current report. A bright line joins examples from the same finding. Fainter lines link examples with a common identifier spelling. In history, points are paths and faint links indicate common example commits. Several lines meeting at a point make it brighter.
+
+A dense area is a starting point for inspection. The identifier comparison uses tokens on the physical line. It cannot resolve which declaration a name refers to. Each finding connects its first site to its other sites. For large name groups, up to 12 subsequent sites in source order are linked per point. Extra shared-name links stop at approximately 48,000 edges. The selected pair is drawn independently of gain.
+
+| Control | Action |
+| --- | --- |
+| Pointer, click a row | Select a curve, a point or a finding. |
+| Up, Down, `n`, `N` | Select the previous or next finding. |
+| Left, Right | Cycle through evidence sites in that finding. |
+| Tab | Change the plot for repeated decisions. In other reports, cycle through evidence sites. |
+| Wheel over plot, drag, `0` | Magnify around the pointer, pan, fit. |
+| `[`, `]`, `g` | Adjust gain in 3 dB steps or reset it. |
+| Enter or double-click | Open the selected source line or pair in Vi after checking the exact lines. |
+| `q`, Esc, `:corr` | Return to editing or recall the last graph or correlation. |
+| `:table` | Show the last report in the original text instrument. |
+
+The file and line shown in each source band refer to captured evidence. Context is read on demand for files up to 1 MiB. A changed line can still be inspected in the snapshot. Vi refuses a visit when the line on disk or in an open buffer no longer matches. Git history contains path and commit evidence only. A graph may contain fewer points than the report contains hits. Several hits can share a line. Source points use lines of at most 4,096 characters within a two-million-character capture budget. Check the table notes for scope and omissions.
+
+The sample's `:decisions` query uses a minimum of five tokens and returns up to 200 groups. In a Vi Lisp evaluation, call `(vi-findings)` immediately after any of the six queries to use the graph. The request belongs to that evaluation and takes effect only after it succeeds.
+
+Moving the caret while a standalone query runs leaves the graph request active. Press `q` to return to the new caret position. If you start editing, selecting text or entering a command, Vi keeps focus in the editor. `CORR READY` means the completed graph is available with `:corr`. Use `:corrstop` to discard it.
+
+## Text table
 
 Up, Down, the wheel, Page Up, Page Down, Home and End select rows. Left and Right move across columns. Space pages through source evidence and Backspace goes back. N switches between observations and scope notes. Press F6 to return to Vi. The sample retains the report in `*observations*` and the selected row in `*point*`. A later evaluation can use either directly.
 

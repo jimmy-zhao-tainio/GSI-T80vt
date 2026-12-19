@@ -134,7 +134,7 @@ internal sealed partial class ViDesk
             if (!current) return;
             ApplyUpdate(update);
             if (pendingInstrument != null) ShowInstrument();
-            else if (operated || update.Correlation != null || update.SearchVisit != null)
+            else if (operated || update.Correlation != null || update.SearchVisit != null || update.Field != null)
             {
                 aiReady = false;
                 Message = update.Message ?? Message;

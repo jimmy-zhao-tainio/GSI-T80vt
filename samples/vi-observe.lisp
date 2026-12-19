@@ -33,25 +33,33 @@
            (asymmetry path method other :against against)))
         ((equal name "failures")
          (destructuring-bind (path method) args (failure-paths path method)))
-        ((equal name "decisions") (duplicate-decisions (first args)))
+        ((equal name "decisions") (duplicate-decisions (first args) :minimum 5 :limit 200))
         ((equal name "mentions") (contract-mentions (subseq args 0 2) (cddr args)))
         ((equal name "boundaries") (boundaries args *boundary-rules*))
         ((equal name "companions") (change-propagation (first args) :changed (rest args)))
         (t (error "Unknown instrument ~A" name))))
 
 (defvar *observations* nil)
+(defparameter *observation-graph* t)
 (defun show-observations (name args)
   (observation-table (setf *observations* (observe-source name args))))
+
+(vi-command "table"
+  (vi-interactive (lambda ()
+    (when *observations* (observation-table *observations*)))))
 
 (defun install-observation (name)
   (vi-command name
     (vi-interactive
       (lambda ()
         (let ((args (unless (zerop (length (vi-argument))) (observation-args (vi-argument)))))
-          (show-observations name
+          (setf *observations* (observe-source name
             (cond ((member name '("steps" "failures") :test #'equal) (cons (vi-file-name) args))
                   ((and (null args) (equal name "publication")) (list (vi-file-name)))
-                  (t (or args '("."))))))))))
+                  (t (or args '("."))))))
+          (if (and *observation-graph* (getf *observations* :rows))
+              (vi-findings)
+              (observation-table *observations*)))))))
 
 (dolist (name '("publication" "steps" "failures" "decisions" "mentions" "boundaries" "companions"))
   (install-observation name))

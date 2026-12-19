@@ -141,7 +141,7 @@ internal sealed class Image
         SetStandardOutput(output);
         SetErrorOutput(output);
         Instruments.Register();
-        Register("%observe", args => Surveys.Invoke(args, arguments != null, emit));
+        Register("%observe", args => Surveys.Invoke(args, arguments != null, emit, editor));
         Register("%vi-editor", args =>
         {
             if (editor != null) return editor.Call(args);

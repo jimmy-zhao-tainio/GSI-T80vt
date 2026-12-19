@@ -32,34 +32,67 @@ internal sealed partial class ViDesk
         view.Camera.Locate(x, y, center: true);
         try { Visit(view); }
         catch { view.Dispose(); throw; }
+        graphVersion++;
         scan?.Cancel();
         scan = null;
         correlation?.Dispose();
         correlation = view;
+        showingField = false;
+        field = null;
         scanError = null;
         unread = false;
         redraw();
     }
 
     private CancellationTokenSource? scan;
+    // A later graph request or :corrstop takes precedence over a delayed Lisp result.
+    private long graphVersion;
     private CorrelationView? correlation;
+    private ObservationField? field;
+    private bool showingField;
     private (ViPane Left, ViPane Right)? pair;
     private string? scanError;
     private bool unread;
     internal bool Correlating { get; private set; }
     internal Task ScanPending { get; private set; } = Task.CompletedTask;
-    internal CorrelationView? Matrix => Correlating ? correlation : null;
+    internal CorrelationView? Matrix => Correlating && !showingField ? correlation : null;
+    internal ObservationField? Field => Correlating && showingField ? field : null;
+
+    private void ShowField(Analysis.FieldReport report, bool reveal = true)
+    {
+        var view = new ObservationField(report);
+        graphVersion++;
+        scan?.Cancel();
+        scan = null;
+        scanError = null;
+        unread = !reveal;
+        correlation?.Dispose();
+        correlation = null;
+        field = view;
+        showingField = true;
+        Correlating = reveal;
+    }
+
+    internal void MatrixRelease()
+    {
+        Matrix?.Release();
+        Field?.Release();
+    }
     private string? ScanStatus => scan != null ? "CORR ..." : scanError != null ? "CORR ERR" :
+        unread && showingField ? "CORR READY" :
         unread && correlation is { Gaps.Length: > 0 } view ? $"GAP {view.Gaps.Length}" : null;
 
     private void StopScan()
     {
+        graphVersion++;
         scan?.Cancel();
         scan = null;
         scanError = null;
         Correlating = unread = false;
         correlation?.Dispose();
         correlation = null;
+        field = null;
+        showingField = false;
         pair = null;
     }
 
@@ -70,8 +103,9 @@ internal sealed partial class ViDesk
         {
             if (scan != null) { Message = "CORR ..."; return; }
             if (scanError != null) { Message = scanError; scanError = null; return; }
-            if (correlation != null)
+            if (showingField && field != null || correlation != null)
             {
+                graphVersion++;
                 Correlating = true;
                 unread = false;
                 return;
@@ -84,6 +118,7 @@ internal sealed partial class ViDesk
 
     private void BeginScan(Recipe recipe)
     {
+        graphVersion++;
         scan?.Cancel();
         scan = new CancellationTokenSource();
         scanError = null;
@@ -101,6 +136,8 @@ internal sealed partial class ViDesk
             if (disposed || scan != request) { result.Dispose(); return; }
             correlation?.Dispose();
             correlation = result;
+            showingField = false;
+            field = null;
             // A scan completing during a keystroke must never redirect the next
             // key to the matrix. Recall it explicitly after leaving the buffer.
             Correlating = !recipe.Background && Visible && ticket == epoch;
@@ -125,27 +162,39 @@ internal sealed partial class ViDesk
 
     private void MatrixKey(string token)
     {
-        if (Matrix is not { } view) return;
-        if (token is "<Esc>" or "q") { Correlating = false; view.Release(); return; }
-        if (token == "<CR>") { Visit(view); return; }
+        if (token is "<Esc>" or "q") { MatrixRelease(); Correlating = false; return; }
+        if (token == "<CR>")
+        {
+            if (Field is { } chart)
+            {
+                var (first, second) = chart.Targets();
+                if (first == null) { Message = "No source line"; return; }
+                Visit(first, second);
+            }
+            else if (Matrix is { } view) Visit(view);
+            return;
+        }
         if (shifted)
             token = token switch { "j" => "h", "k" => "j", "l" => "k", ";" => "l", _ => token };
-        view.Key(token);
+        Matrix?.Key(token);
+        Field?.Key(token);
     }
 
     internal void MatrixScroll(Point pt, bool horizontal, int delta)
     {
-        if (Matrix is not { } view) return;
-        view.Scroll(pt, horizontal, delta);
+        Matrix?.Scroll(pt, horizontal, delta);
+        Field?.Scroll(pt, horizontal, delta);
         redraw();
     }
 
     internal void MatrixMove(Point pt)
     {
-        if (Matrix?.Move(pt) == true) redraw();
+        if (Matrix?.Move(pt) == true || Field?.Move(pt) == true) redraw();
     }
 
-    private void Visit(CorrelationView view)
+    private void Visit(CorrelationView view) => Visit(view.Column, view.Row);
+
+    private void Visit(SourcePoint column, SourcePoint? row)
     {
         // Load both sides before changing the layout. Never reload a dirty
         // buffer or silently jump to a different line after an edit.
@@ -161,8 +210,21 @@ internal sealed partial class ViDesk
                 throw new IOException("Source changed at " + Path.GetFileName(point.Path) + ":" + point.Line);
             return open ?? disk;
         }
-        var x = Source(view.Column);
-        var y = Source(view.Row);
+        var x = Source(column);
+        if (row == null)
+        {
+            bool split = Doc.Dirty && Doc != x;
+            if (split && Panes.All.Count >= 64) throw new IOException("Too many panes");
+            if (loaded[column.Path] == x) Add(x, Path.GetDirectoryName(column.Path)!);
+            Normal();
+            if (split) Panes.Split(true, x);
+            Place(x, column.Line);
+            Pane.Center(Pane.Rows / 2);
+            MatrixRelease();
+            Correlating = false;
+            return;
+        }
+        var y = Source(row);
         bool reuse = pair is { } old && Panes.All.Contains(old.Left) && Panes.All.Contains(old.Right)
             && (!old.Left.Document.Dirty || old.Left.Document == x)
             && (!old.Right.Document.Dirty || old.Right.Document == y);
@@ -173,18 +235,18 @@ internal sealed partial class ViDesk
         Normal();
         if (reuse) Panes.Activate(pair!.Value.Left);
         else if (protect) Panes.Split(true, x);
-        Place(x, view.Column.Line);
+        Place(x, column.Line);
         var left = Pane;
         if (reuse) Panes.Activate(pair!.Value.Right);
         else Panes.Split(true, y);
-        Place(y, view.Row.Line);
+        Place(y, row.Line);
         pair = (left, Pane);
         // Keep corresponding source positions on the same display row,
         // even when one is near the beginning of its file.
-        int above = Math.Min(Math.Min(view.Column.Line, view.Row.Line) - 1, Math.Min(left.Rows, Pane.Rows) / 2);
+        int above = Math.Min(Math.Min(column.Line, row.Line) - 1, Math.Min(left.Rows, Pane.Rows) / 2);
         left.Center(above);
         Pane.Center(above);
-        view.Release();
+        MatrixRelease();
         Correlating = false;
 
         void Place(Document document, int line)

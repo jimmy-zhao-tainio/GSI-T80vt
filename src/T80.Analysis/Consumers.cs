@@ -45,7 +45,8 @@ public static partial class Consumers
             BaseTypeDeclarationSyntax t => t.Identifier.ValueText,
             _ => null
         }).FirstOrDefault(s => s != null);
-        return new(tree.FilePath, line.LineNumber + 1, excerpt, Clip(member == null ? kind : $"{member} / {kind}"));
+        return new(tree.FilePath, line.LineNumber + 1, excerpt, Clip(member == null ? kind : $"{member} / {kind}"),
+            line.Span.Length <= 4096 ? line.ToString() : null);
     }
 
     private static string Clip(string s) => s.Length > 256 ? s[..253] + "..." : s;

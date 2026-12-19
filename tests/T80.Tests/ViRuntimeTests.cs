@@ -34,6 +34,24 @@ public sealed class ViRuntimeTests : IDisposable
     private Task Eval(string code) => Run(":eval " + code + "\n");
 
     [Fact]
+    public async Task RepeatedF5KeepsTheOriginalEvaluationAndAllowsANewRunAfterCompletion()
+    {
+        vi.Paste("""(progn (defvar *runs* 0) (sleep 0.1) (vi-message "Run ~d" (incf *runs*)))""");
+        vi.Key(Keys.F5);
+        var first = vi.Pending;
+        Assert.False(first.IsCompleted);
+        vi.Key(Keys.F5);
+        vi.Key(Keys.F5);
+        Assert.Same(first, vi.Pending);
+        await first.WaitAsync(TimeSpan.FromSeconds(45));
+        Assert.Equal("Run 1", vi.Message);
+
+        vi.Key(Keys.F5);
+        await vi.Pending.WaitAsync(TimeSpan.FromSeconds(45));
+        Assert.Equal("Run 2", vi.Message);
+    }
+
+    [Fact]
     public async Task InteractiveCommandsSeeLiveSelectionsAndMakeOneUndoableChange()
     {
         vi.Paste("one two\nthree");

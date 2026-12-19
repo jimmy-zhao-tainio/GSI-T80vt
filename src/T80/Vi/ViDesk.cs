@@ -15,6 +15,7 @@ internal sealed partial class ViDesk : IDisposable
     private readonly Dictionary<Document, string> folders = [];
     private readonly Dictionary<Document, int> positions = [];
     private long epoch;
+    private long f5Epoch = -1;
     private bool disposed;
     private bool shifted, ignoreCase, insert, lineVisual, preferredVisual;
     private bool statusLine = true;
@@ -39,6 +40,7 @@ internal sealed partial class ViDesk : IDisposable
     internal bool Inserting => insert;
     internal string? Message { get; private set; }
     internal Task Pending { get; private set; } = Task.CompletedTask;
+    internal bool StatusAnimating => statusLine && !Correlating && (AiWorking || !Pending.IsCompleted);
     private ViPane Pane => Panes.Current;
     private Document Doc => Pane.Document;
     private string Folder => Path.GetDirectoryName(Doc.Path) ?? folders[Doc];
@@ -98,6 +100,7 @@ internal sealed partial class ViDesk : IDisposable
     internal void Draw(VgaSurface font, Rectangle area, bool cursor)
     {
         if (Matrix is { } view) { view.Draw(font, area, Message); return; }
+        if (Field is { } chart) { chart.Draw(font, area, Message); return; }
         var (lo, hi) = Visual ? Selection() : (highlight, highlightEnd);
         string mode = insert ? "INSERT" : Visual ? (lineVisual ? "V-LINE" : "VISUAL") : "NORMAL";
         ViStatus? status = statusLine ? new ViStatus(mode, recorder, !Pending.IsCompleted, AiStatus, ScanStatus) : null;
@@ -115,6 +118,13 @@ internal sealed partial class ViDesk : IDisposable
     internal void Pick(Point point, bool twice = false, bool extend = false)
     {
         ReleaseSelection();
+        if (Field is { } chart)
+        {
+            if (!chart.Press(point)) return;
+            if (twice) Input("<CR>");
+            else { epoch++; Message = null; redraw(); }
+            return;
+        }
         if (Matrix is { } view)
         {
             if (!view.Camera.Bounds.Contains(point)) return;
@@ -233,7 +243,11 @@ internal sealed partial class ViDesk : IDisposable
             }
         };
         if (token == null) return false;
+        // A repeat of the key that started the run must not invalidate its
+        // reply. Intervening input still advances the editor epoch.
+        if (token == "<F5>" && f5Epoch == epoch && !Pending.IsCompleted) return true;
         Input(token);
+        if (token == "<F5>") f5Epoch = epoch;
         return true;
     }
 

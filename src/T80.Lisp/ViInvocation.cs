@@ -1,5 +1,6 @@
 using T80.Vi;
 using T80.Correlation;
+using T80.Analysis;
 
 namespace T80.Lisp;
 
@@ -17,6 +18,8 @@ internal sealed class ViInvocation(ViContext context, string source, Func<Search
     private Recipe? correlation;
     private bool searched;
     private string? searchVisit;
+    internal Report? Latest { private get; set; }
+    private FieldReport? field;
 
     private int Position(object? value)
     {
@@ -39,7 +42,13 @@ internal sealed class ViInvocation(ViContext context, string source, Func<Search
     {
         switch (args)
         {
+            case ["field"]:
+                field = Sources.Capture(Latest ?? throw new InvalidOperationException("Run an observation in this invocation."));
+                correlation = null;
+                searchVisit = null;
+                return null;
             case ["correlate", .. var recipe]:
+                field = null;
                 correlation = ViCorrelation.Read(recipe);
                 searchVisit = null;
                 return null;
@@ -48,6 +57,7 @@ internal sealed class ViInvocation(ViContext context, string source, Func<Search
                 searched = true;
                 return result;
             case ["search-visit", var reference]:
+                field = null;
                 searchVisit = ViSearch.Reference(reference);
                 correlation = null;
                 searched = true;
@@ -107,7 +117,7 @@ internal sealed class ViInvocation(ViContext context, string source, Func<Search
     }
 
     internal ViUpdate? Finish() => changes.Count == 0 && !moved && status == null && message == null &&
-        wrap == null && correlation == null && !searched ? null :
+        wrap == null && correlation == null && !searched && field == null ? null :
         new([.. changes], moved ? point : null, selected ? end : null, status, message, wrap,
-            correlation, searchVisit, searched);
+            correlation, searchVisit, searched, field);
 }
