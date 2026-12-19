@@ -1,125 +1,160 @@
 # GSI-T80vt
 
-GSI-T80vt is a Windows terminal for PowerShell. A command can place text, images and interactive views in the same scrollback. The next prompt appears below the result.
-
-![A PowerShell pipeline displaying three independently rotatable STL models above the next prompt](docs/images/gallery.png)
+A monochrome PowerShell terminal for Windows with a Vi editor, a Common Lisp image and a 256-character VGA display. A command can leave a working instrument in the scrollback.
 
 ```powershell
 Get-ChildItem .\samples\*.stl | view
 ```
 
-Each model has its own camera. Drag to rotate a model, press Enter to inspect it at window size, then press Q or Esc to return to the prompt. Changing the width of the window rearranges the models and preserves their orientations.
+![PowerShell prompt, three shaded STL models and the next prompt in the same transcript](docs/images/gallery.png)
 
-## Build and test
+Drag the trefoil to turn it. Press **Enter** to fill the window, then **Esc** to return to the prompt. Narrow the window and the three models rearrange themselves. Each retains its orientation.
 
-Use Windows x64 with the .NET 9 SDK. Run the following in PowerShell from the repository root.
+## First run
+
+Use Windows x64 and the .NET 9 SDK. From the repository root in PowerShell, publish the terminal and start the three-model demonstration.
 
 ```powershell
-dotnet test GSI-T80vt.sln -c Release -- xUnit.MaxParallelThreads=4
 dotnet publish src/T80/T80.csproj -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -p:DebugType=none -o out
 .\out\t80.exe -NoLink -Demo
 ```
 
-Publishing builds the terminal, the Lisp worker and the shell link. Keep the contents of `out` together. The target machine needs the .NET 9 Desktop Runtime. The integration tests run local PowerShell scripts and use PSReadLine.
+The demonstration starts in `out` with a live PowerShell prompt. Press **Q** or **Esc** to release a focused model. Run `cd ..` to return to the repository root for the examples below.
 
-**Local operator access.** A standard launch enables the [shell link](LINK.md). A process in the same Windows logon that can run the companion can read the screen and enter commands with the shell's permissions. Put `-NoLink` first to start with access disabled. Ctrl+Shift+F8 disconnects an attached operator and toggles access.
+A regular launch with `.\out\t80.exe` enables the [shell link](LINK.md). A process in the same Windows logon that can run the companion can read the screen and enter commands with the shell's permissions. Put `-NoLink` first to start with access disabled. **Ctrl+Shift+F8** disconnects an operator and toggles access.
 
-## Terminal operation
+## Vi · Markdown source and live preview
 
-Run `.\out\t80.exe` for a PowerShell prompt. The terminal loads its commands into that session. Profiles on disk stay unchanged.
+```powershell
+vi .\VI.md
+```
 
-| Input | Result |
-| --- | --- |
-| `dir`, `ls` | Click a folder for `cd`, `..` for `cd ..` or a file for `view`. Press Enter to run the command. |
-| `view .\VI.md` | Read a formatted document in the transcript. |
-| `inspect .\samples\Trefoil.stl` | Open a model at window size. |
-| `vi .\VI.md` | Edit the file with the shell still running. |
-| `lisp .\samples\scope.lisp` | Run the chronograph in this window. |
-| Ctrl+Shift+L | Enter the Common Lisp editor. |
+In Vi, enter `:set wrap`, then `:mdsplit`. The two panes show the same buffer. Click the source pane and edit a heading. The reading pane updates before you save. Return to normal mode and press `u` to watch both panes undo the edit.
 
-Images open fitted to the available space. The wheel changes magnification about the pixel under the pointer. Double-click switches between fit and 1:1. The upper magnification setting is 4096×.
+![Vi editing its own manual. The left pane contains the Markdown table for pane commands. The right pane renders that table from the same buffer.](docs/images/editor.png)
 
-The monochrome character generator has 256 slots, each 8 × 16 pixels. Characters outside the VGA repertoire select a slot by their low byte. U+2601 therefore displays as a smiling face. Copying the cell returns U+2601.
+Type `:e` followed by a space and press **Tab** to browse files. Use `:split` or `:vsplit` to divide a pane. Each pane has its own cursor and scroll position. **Ctrl+Shift+E** switches between the editor and the running shell, preserving unsaved work.
 
-## Editor
+The editor accepts new commands while it runs. Load [vi-tasks.lisp](samples/vi-tasks.lisp) with `:runtime vi-tasks`. In a Markdown checklist, `]t` visits the next open item and `gt` changes its state. See [interactive Lisp commands](VI.md#interactive-lisp-commands) for the interface.
 
-Type `:e ` and press Tab to browse files. Use `:split` and `:vsplit` to divide a pane. Each pane has an independent cursor and scroll position. Panes on the same buffer share text and undo history.
+## Common Lisp · three traces
 
-![Vi showing the source of its editor manual on the left and the typeset command table on the right](docs/images/editor.png)
+At the prompt, press **Ctrl+Shift+L**. Paste this form into a blank Lisp buffer and press **F5**. Each trace is the sum of two vectors rotating in opposite directions.
 
-`:mdsplit` opens a formatted view beside the Markdown source. The formatted pane follows edits before the file is written. Ctrl+Shift+E returns to the shell and resumes the editor with its buffers intact.
+```lisp
+(let ((n 11))
+  (flet ((dial (k)
+           (scope :width 360 :height 360
+             (trajectory
+               (loop for i from 0 to 2400
+                     for a = (* 2 pi (/ i 2400))
+                     collect (+ #C(180 180) (* 96 (cis (* k a)))
+                                           (* 70 (cis (* (- n) a)))))))))
+    (live (lambda () (row (dial 2) (dial 5) (dial 8)))
+          (lambda (key x y part)
+            (declare (ignore x y part))
+            (case key (:left (setf n (max 1 (1- n))))
+                      (:right (setf n (min 32 (1+ n)))))))))
+```
 
-Commands and key bindings can be defined at run time in [Common Lisp](VI.md#interactive-lisp-commands). For example, `:runtime vi-tasks` loads [a checklist extension](samples/vi-tasks.lisp). Press `]t` to visit the next open item and `gt` to change its state.
+![Three vector traces at n = 11. The left trace has rounded loops, the middle trace has narrow petals and the right trace has nineteen sharp points.](docs/images/traces.png)
+
+Press **Right** once. The right-hand figure drops from nineteen points to five. The two vectors now make eight and twelve turns. The pen covers the same path four times. **Left** restores the original figure.
+
+**F6** returns to the source. Change `(dial 8)` to `(dial 9)` and press **F5**. The new traces replace the previous ones in the same transcript block.
+
+The next two commands start separate T80 windows from the repository root. `-Run` evaluates the file with the current Windows account's permissions. Use `-Lisp` to read it first.
+
+### Elapsed time
+
+```powershell
+.\out\t80.exe -NoLink -Run .\samples\scope.lisp
+```
+
+![Vector chronograph with minutes, seconds and hundredths of a second](docs/images/scope.png)
+
+The [chronograph](samples/scope.lisp) starts at the first displayed frame. Read minutes, seconds and hundredths from left to right. Lisp builds the scales and hands once. The [vector scope](LISP.md#vector-scope) advances each hand independently between evaluations.
+
+### Orbital transfer
+
+```powershell
+.\out\t80.exe -NoLink -Run .\samples\orbit.lisp
+```
+
+![Two-body transfer in inertial and station-relative coordinates, with a range trace below the station](docs/images/orbit.png)
+
+Press **Space** to solve for departure time and velocity change. Click the range trace at lower right. Both plots show the vehicle at the selected instant. The [program](samples/orbit.lisp) integrates motion between circular orbits of radius 6,900 and 10,100 km.
 
 ## Structural Correlator
 
-Open `VI.md` from the repository root and run `:corr src`. The two axes follow the same source tree in file and line order. Brightness indicates structural similarity. The diagonal compares each location with itself.
+In Vi, with `VI.md` open, enter `:corr src`. Both axes follow the same files in line order. The white diagonal compares every location with itself. A parallel streak indicates a sequence repeated elsewhere. Point at the streak to read both passages.
 
-![Structural comparison of the terminal source at +12 dB. The selected locations are the handlers for the correlate and center commands.](docs/images/correlator.png)
+![The correlator examining T80's own command handlers. The selected pair scores 46.9 percent at +12 dB.](docs/images/correlator.png)
 
-The display above compares two command handlers in the editor. The selected pair scores 46.9%. Display gain is +12 dB.
-
-| Control | Function |
+| Control | Operation |
 | --- | --- |
 | Wheel, drag | Magnify about the pointer, pan |
-| `[`, `]`, Ctrl+wheel | Adjust gain from −24 to +36 dB |
+| `[`, `]` | Lower or raise gain in 3 dB steps |
 | `g`, `0` | Reset gain, fit both axes |
 | `n`, `N` | Visit the next or previous candidate omission |
-| Enter | Open the two selected locations in adjacent editor panes |
-| `:corr` in the editor | Return to the same position and magnification |
+| **Enter** | Open the two locations in adjacent Vi panes |
+| `:corr` | Return to the same selection, magnification and gain |
 
-Gain is applied after scoring. It changes neither the reported correlation nor the set of matches.
+Gain is applied after scoring. The pair above measures 46.9% at any gain setting.
 
-Use `:corr before | after` to compare two directories or two recorded text traces. The search can run in the background with `:corr! .`. It identifies places where a step normally found between two neighbors is absent. The operator can inspect the supporting examples in the source.
+Use `:corr before | after` to compare two directories or two recorded text traces. Use `:corr! src` to search while editing. A [background search](VI.md#ranked-investigations) can locate an omitted step and show the passages where that step normally occurs. The [comparison function](samples/vi-correlator.lisp) can be supplied in Lisp.
 
-The [comparison function](samples/vi-correlator.lisp) can be supplied in Lisp. The native index records token, expression, context and name features. OpenGL evaluates the visible portion of the matrix.
+## Boundary history
 
-[Ranked investigations](VI.md#ranked-investigations) run in the background. Vi Lisp and the Codex bridge can inspect the same evidence, set aside repeated passages and open a selected pair in the editor.
+Load `:runtime vi-observe` from a Vi buffer in the repository root. With Git available, follow calls to the editor's rope implementation over four commits.
 
-## Source observations
+```text
+:boundary . | src/T80/Vi/Rope.cs#Rope.Replace | HEAD | 4
+```
 
-From the project directory, start Vi with `.\out\t80.exe -Vi`. Load [the observation commands](samples/vi-observe.lisp) with `:runtime vi-observe` and run `:decisions src`. Left and Right select a pair within a finding. Enter opens both source locations. Use `:corr` to return.
+The following [calibration](OBSERVATIONS.md#calibration) uses a longer reading from Meta-BI. Both displays select the same call on line 303 of the extractor at `fbea67c0`. Press `f` for FIELD or `s` for SPECTRUM. The selection, zoom and gain stay in place.
 
-![Repeated decisions in T80 with the selected pair of source excerpts.](docs/images/decisions.png)
+### FIELD · persistence
 
-The [six instruments](OBSERVATIONS.md) compare procedures, repeated decisions, contract mentions, failure paths, ownership boundaries and Git history. The same Lisp functions run without a window. The following command compares file operations and control flow in the terminal and the Lisp worker.
+![FIELD showing nine commit columns and the selected call to TryGetPivotedTableReference](docs/images/boundary-field.png)
+
+Read across the top band. All 14 uses in `BusinessRuleSql.cs` persist through the nine displayed comparisons. In the third row, three uses appear in `OutputKeys.cs` in column three and remain through column nine. Each column compares a commit with its parent.
+
+### SPECTRUM · distribution
+
+![SPECTRUM showing the same commits, extractor line 303 and declaration line 90, with marks spread by source location](docs/images/boundary.png)
+
+Within each column, source lines run from left to right. The extractor gains 19 uses in the final column. Fourteen fall between lines 26 and 112. The other five occupy just seven lines, 301 through 307. A faint band behind the traces records continuing relationships.
+
+Use `.` and `,` to step through individual uses. **Enter** opens the historical call and declaration in Vi. The working tree stays in place. `:corr` recalls the display.
+
+## Repeated decisions
+
+With the same [observation commands](samples/vi-observe.lisp) loaded, enter `:decisions src`. Each arc connects occurrences of a decision. Select a pair and press **Enter** to inspect the two implementations.
+
+![Two uses of the same 6,561-entry lookup table check in the renderer and search code](docs/images/decisions.png)
+
+The [observation instruments](OBSERVATIONS.md) also run without a window. From the repository root, compare file operations and control flow in the terminal and its Lisp worker.
 
 ```powershell
 .\out\lisp\t80-lisp.exe --observe .\out\samples\vi-observe.lisp -- boundaries .\src\T80 .\src\T80.Lisp
 ```
 
-## Common Lisp
+## Operating notes
 
-Each terminal window maintains a Lisp image. An evaluated form can return an interactive display. F6 switches between the display and its source. F5 in the source restarts the instrument in the same transcript block.
+- **Directory listings.** Click a folder for `cd`, the parent entry for `cd ..` or a file for `view`. The command waits at the prompt for **Enter**.
+- **Images.** The wheel magnifies about the pixel under the pointer up to 4096×. Double-click switches between fit and 1:1.
+- **Character generator.** Each VGA cell is 8 × 16 pixels. Characters outside the repertoire select a slot by their low byte. U+2601 displays as a smiling face. Copying the cell returns U+2601.
+- **Operator access.** The [shell link](LINK.md) shares the running shell and foreground process. In Vi, [`:ai`](VI.md#ai-in-the-editor) sends the request and editor context, including selected text or buffer contents, to Codex through a local installation. It can execute editor commands, write files and evaluate Lisp with the user's permissions.
 
-```powershell
-.\out\t80.exe -Run .\out\samples\orbit.lisp
-```
+## Installation and tests
 
-![Two-body transfer with an inertial plot, a station-relative plot and a 90-minute range trace](docs/images/orbit.png)
-
-The [orbital transfer program](samples/orbit.lisp) integrates motion between circular orbits of radius 6,900 and 10,100 km. Space solves for departure time and velocity change. Select a point on the range trace to inspect both coordinate frames at that instant.
-
-The [vector scope](LISP.md#vector-scope) draws paths at the resolution of the display. The [chronograph](samples/scope.lisp) uses one fixed scale layer and three independently driven hands. The registers indicate minutes, seconds and hundredths of a second, from left to right.
+Keep the contents of `out` together. The target machine needs the .NET 9 Desktop Runtime. The integration tests run local PowerShell scripts and use PSReadLine. Run the suite from the repository root.
 
 ```powershell
-.\out\t80.exe -Run .\out\samples\scope.lisp
-```
-
-![Three registers of the elapsed-time chronograph](docs/images/scope.png)
-
-`-Lisp` opens a file as text. `-Run` evaluates it with the current Windows account's permissions. Run trusted source only.
-
-## Operator interfaces
-
-The [shell link](LINK.md) attaches to a running session. The operator and the local keyboard share the same shell, working directory and foreground process.
-
-In Vi, [`:ai`](VI.md#ai-in-the-editor) uses a local Codex installation. It sends the request and editor context, including selected text or buffer contents, to Codex. The operator can execute editor commands, write files and evaluate Lisp with the user's permissions. For example, open [Calibration.md](samples/Calibration.md) and enter the following.
-
-```text
-:ai plot the relative deviations of these three receivers
+dotnet test GSI-T80vt.sln -c Release -- xUnit.MaxParallelThreads=4
 ```
 
 ## Manuals
 
-[Terminal](TERMINAL.md) · [Editor](VI.md) · [Structural Correlator](VI.md#structural-correlator) · [Common Lisp](LISP.md) · [Shell link](LINK.md)
+[Terminal](TERMINAL.md) · [Vi](VI.md) · [Common Lisp](LISP.md) · [Structural Correlator](VI.md#structural-correlator) · [Source observations](OBSERVATIONS.md) · [Shell link](LINK.md)
