@@ -37,7 +37,7 @@ Vi preserves the encoding and line endings of UTF-8 and BOM-marked UTF-16 and UT
 
 At revision `fbea67c0`, T80 marks 19 calls to `TransformScriptNavigator` as additions in the Meta-BI SQL extractor. Where in the file did they land?
 
-With [Meta-BI](https://github.com/jimmy-zhao-tainio/meta-bi) cloned beside `GSI-T80vt`, enter these two commands in the `VI.md` source pane.
+For all four displays, use a clone of [Meta-BI at `fbea67c0`](https://github.com/jimmy-zhao-tainio/meta-bi/tree/fbea67c0684518897e18e96a08a9f0cc14c3fce6) beside `GSI-T80vt`. Enter these commands in the `VI.md` source pane.
 
 ```text
 :runtime vi-observe
@@ -58,17 +58,45 @@ Press `f`. Row 7 reads `+19`. Now read across the top band. All 14 uses in `Busi
 
 Press `s` to spread the marks by source line within each column. The same call stays selected. Fourteen of the new calls fall between lines 26 and 112. The other five sit together on lines 301 through 307, where the extractor handles joins, pivots and unpivots.
 
-Step through the calls with `.` and `,`. Press **Enter** on line 303 to open the call beside its declaration on line 90. Both panes show revision `fbea67c0`. Use `:corr` to return to the [Navigator display](OBSERVATIONS.md#calibration).
+Step through the five calls with `.` and `,`. Press **Enter** on [line 303](OBSERVATIONS.md#calibration) to open the call beside its declaration on line 90. In the left pane, look up four lines. All five calls belong to one method, `TryGetWrappedTable`.
 
 ## Structural Correlator
 
-Press `q` to leave the history display. To examine T80 itself, enter `:corr src` in the `VI.md` source pane. Both axes follow the same files in line order.
+The first call looks inside a parenthesized join. That leaves four calls for two operations, `PIVOT` and `UNPIVOT`. How closely do the two branches match?
+
+From either source pane, enter `:corr ../meta-bi/MetaDataQuality/Core`. Both axes follow the same files in line order. The white diagonal pairs each line with itself. A parallel streak marks a passage that repeats elsewhere.
 
 ### MATRIX · correlation
 
-![The correlator examining T80's own command handlers. The selected pair scores 46.9 percent at +12 dB.](docs/images/correlator.png)
+![MATRIX comparing the PIVOT and UNPIVOT branches of TryGetWrappedTable at lines 303 and 306. The selected pair scores 70.8 percent at +12 dB.](docs/images/correlator.png)
 
-The white diagonal compares every location with itself. A parallel streak indicates a sequence repeated elsewhere. Point at the streak to read both passages. Brighter points indicate stronger correlation.
+Point 78% of the way down the diagonal. Use the arrow keys to align both excerpts on line 303 of `TransformScriptExtraction`. Press **Down** three times to move Y to line 306. Press `]` four times to raise the gain to +12 dB.
+
+Step **Right**, then **Down**, to advance both excerpts one line. Repeat once.
+
+| PIVOT | UNPIVOT | Operation | Correlation |
+| ---: | ---: | --- | ---: |
+| 303 | 306 | Identify the wrapper | 70.8% |
+| 304 | 307 | Retrieve its input table | 69.9% |
+| 305 | 308 | Return the input and a path segment | 76.1% |
+
+Both branches return the input table. One labels it `"Pivot"`, the other `"Unpivot"`. Where does the label go?
+
+### SPAN · repeated decisions
+
+Press `q` to leave the matrix. Enter `:decisions ../meta-bi/MetaDataQuality/Core` and select row 35 with the arrow keys.
+
+![SPAN joining the two calls to TryGetWrappedTable in the extractor, on lines 249 and 334.](docs/images/extractor-span.png)
+
+The bright arc joins two identical tests, 85 lines apart. Press **Enter** to read them side by side. In each pane, follow `wrapped.Path`.
+
+Both callers append the label to the path and continue with the input table. At line 249, `ScanTableReference` is looking for joins. At line 334, `VisitTable` is tracing a join input back to its base tables.
+
+The label survives in two places. Line 283 records the path to the join in `ScopePath`. Line 373 records the path to the base table in `ResolutionPath`.
+
+Use `:corr` to return to the selected arc.
+
+### Matrix controls
 
 | Control | Operation |
 | --- | --- |
@@ -79,19 +107,11 @@ The white diagonal compares every location with itself. A parallel streak indica
 | **Enter** | Open the two locations in adjacent Vi panes |
 | `:corr` | Return to the same selection, magnification and gain |
 
-Gain is applied after scoring. The pair above measures 46.9% at any gain setting.
+Gain changes the brightness after scoring. Lines 303 and 306 measure 70.8% at any gain setting.
 
-Use `:corr before | after` to compare two directories or two recorded text traces. Use `:corr! src` to search while editing. A [background search](VI.md#ranked-investigations) can flag a possible omission and show the passages where that step usually occurs. The [comparison function](samples/vi-correlator.lisp) can be supplied in Lisp.
-
-At overview scale a pixel represents a group of lines on each axis. Zoom in to separate individual pairs. The percentage always refers to the selected pair.
+Use `:corr before | after` to compare two directories or two recorded text traces. Add `!` to run a [background search](VI.md#ranked-investigations) while editing. The [comparison function](samples/vi-correlator.lisp) can be supplied in Lisp.
 
 ## C# and Git observations
-
-Leave the map with `q` and enter `:decisions src` in the same source pane. If you started here, load `:runtime vi-observe` first. Each arc connects occurrences of the same decision.
-
-![A table length check in CorrelationRenderer.Render and ScoredSearch.Run](docs/images/decisions.png)
-
-The renderer and the search routine both expect a comparison table with 6,561 entries. Press **Enter** to read the two checks side by side. Use `:corr` to return to the graph.
 
 | Question | Instrument |
 | --- | --- |
@@ -102,13 +122,15 @@ The renderer and the search routine both expect a comparison table with 6,561 en
 | Which files tend to change together? | [`:companions`](OBSERVATIONS.md#change-propagation) finds historical co-edits. [`:coupling`](OBSERVATIONS.md#change-across-a-boundary) compares edits with and without a selected file. |
 | Which consumers use a declaration at each revision? | [`:boundary`](OBSERVATIONS.md#boundary-history) follows direct bindings through local Git history. |
 
-For [machine-readable output](OBSERVATIONS.md#command-line-operation), compare file operations and control flow in the terminal and Lisp worker.
+To retrieve the two calls to `TryGetWrappedTable` from PowerShell, select the predicate by name in the [machine-readable report](OBSERVATIONS.md#command-line-operation).
 
 ```powershell
-.\out\lisp\t80-lisp.exe --observe .\out\samples\vi-observe.lisp -- boundaries .\src\T80 .\src\T80.Lisp
+$core = '..\meta-bi\MetaDataQuality\Core'
+$report = .\out\lisp\t80-lisp.exe --observe .\out\samples\vi-observe.lisp -- decisions $core |
+    ConvertFrom-Json
+($report.rows | Where-Object label -like '*TryGetWrappedTable*').cells.sites |
+    Select-Object line, text
 ```
-
-`--observe` writes one UTF-8 JSON object per observation.
 
 ## Common Lisp
 
