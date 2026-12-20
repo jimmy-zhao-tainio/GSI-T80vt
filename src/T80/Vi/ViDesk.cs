@@ -23,7 +23,7 @@ internal sealed partial class ViDesk : IDisposable
     private string? prompt;
     private int highlight = -1, highlightEnd = -1;
 
-    internal ViDesk(LispSession image, Action redraw)
+    internal ViDesk(LispSession image, Action redraw, Func<ViHistoryStore>? historyProvider = null)
     {
         this.image = image;
         this.redraw = redraw;
@@ -33,6 +33,7 @@ internal sealed partial class ViDesk : IDisposable
             : searches.Call(call, Folder);
         image.Replied += map.Apply;
         image.Resetting += ResetImage;
+        LoadHistory(historyProvider);
     }
 
     internal ViPanes Panes { get; private set; }
@@ -66,6 +67,7 @@ internal sealed partial class ViDesk : IDisposable
     internal void Open(string? path = null, string? directory = null)
     {
         epoch++;
+        CloseHistory();
         Correlating = false;
         Visible = true;
         Normal();
@@ -104,7 +106,7 @@ internal sealed partial class ViDesk : IDisposable
 
     internal void SaveFromHost()
     {
-        if (!Doc.Dirty || Correlating || Exploring || prompt != null) return;
+        if (historyWindow != null || !Doc.Dirty || Correlating || Exploring || prompt != null) return;
         try { Save("", false); }
         catch (Exception ex) when (FileError(ex)) { Message = ex.Message; }
         redraw();
@@ -139,14 +141,15 @@ internal sealed partial class ViDesk : IDisposable
         var (lo, hi) = Visual ? Selection() : (highlight, highlightEnd);
         string mode = insert ? "INSERT" : Visual ? (lineVisual ? "V-LINE" : "VISUAL") : "NORMAL";
         ViStatus? status = statusLine ? new ViStatus(mode, recorder, !Pending.IsCompleted, AiStatus, ScanStatus) : null;
-        Panes.Draw(font, area, cursor, insert, prompt, Message, lo, hi, status, promptCaret);
+        MdVisual? reading = Visual && Pane.Markdown ? new(anchor, At, lineVisual) : null;
+        Panes.Draw(font, area, cursor, insert, prompt, Message, lo, hi, status, promptCaret, reading);
         explorer?.Draw(font, area);
     }
 
     private sealed record DragOrigin(ViPane Pane, long Epoch, int First, int Last, bool Words);
     private DragOrigin? drag;
     internal bool Selecting => drag != null && drag.Epoch == epoch && drag.Pane == Pane && Visible &&
-        !Pane.Markdown && !Correlating && !Exploring && !Pane.Bounds.IsEmpty;
+        !Correlating && !Exploring && !Pane.Bounds.IsEmpty;
 
     internal void ReleaseSelection() => drag = null;
 
@@ -182,7 +185,8 @@ internal sealed partial class ViDesk : IDisposable
             return;
         }
         var target = Panes.Hit(point);
-        bool source = target is { Markdown: false } && !Exploring;
+        if (historyWindow != null && target != Pane) { CloseHistory(); redraw(); return; }
+        bool selectable = target != null && !Exploring && (!target.Markdown || !twice);
         if (target == null)
         {
             if (Panes.StatusAt(point) is not { } tab || tab == Pane || prompt != null || Message != null) return;
@@ -191,7 +195,7 @@ internal sealed partial class ViDesk : IDisposable
         int previous = anchor;
         if (insert) Feed("<Esc>");
         else Normal();
-        bool extending = source && extend && target == Pane;
+        bool extending = selectable && extend && target == Pane;
         int start = extending ? (previous >= 0 ? previous : At) : -1;
         Message = null;
         Panes.Pick(point);
@@ -201,7 +205,7 @@ internal sealed partial class ViDesk : IDisposable
             else Message = Pane.LinkAt(point);
         }
         Clamp();
-        if (source)
+        if (selectable)
         {
             lineVisual = extending && previous >= 0 && lineVisual;
             anchor = start;
@@ -234,6 +238,7 @@ internal sealed partial class ViDesk : IDisposable
         }
         else if (At != origin.First) anchor = origin.First;
         // A short row under the pointer must not reset a horizontal pan.
+        if (Pane.Markdown && Visual) Message = null;
         Pane.HoldViewport();
         if (old != At || oldAnchor != anchor || scroll) redraw();
         return outside;
@@ -251,6 +256,12 @@ internal sealed partial class ViDesk : IDisposable
 
     internal bool Key(Keys keys)
     {
+        if (Pane.Markdown && Visual && prompt == null && !Correlating &&
+            keys is (Keys.Control | Keys.C) or (Keys.Control | Keys.Shift | Keys.C))
+        {
+            Input("<C-c>");
+            return true;
+        }
         if (keys == (Keys.Alt | Keys.Z))
         {
             if (Pane.Markdown || Correlating) return true;
@@ -295,6 +306,13 @@ internal sealed partial class ViDesk : IDisposable
 
     private void Input(string token)
     {
+        if (historyEpoch == epoch)
+        {
+            // A cold Lisp worker can still be starting. Do not edit the
+            // source or run a command before its history row is visible.
+            if (token == "<Esc>") { epoch++; redraw(); }
+            return;
+        }
         epoch++;
         Message = null;
         try { DispatchKey(token); }
@@ -338,7 +356,8 @@ internal sealed partial class ViDesk : IDisposable
 
     private void Clamp()
     {
-        if (insert) return;
+        // A displayed space can be anchored to a soft newline in the source.
+        if (insert || Pane.Markdown) return;
         int line = Math.Min(Last, Line);
         int next = Math.Min(At, Math.Max(Text.Start(line), Back(Text.End(line))));
         if (next > 0 && next < Text.Length && char.IsSurrogatePair(Text[next - 1], Text[next])) next--;
@@ -356,6 +375,7 @@ internal sealed partial class ViDesk : IDisposable
     {
         disposed = true;
         image.Search = null;
+        historyWrites.GetAwaiter().GetResult();
         searches.Dispose();
         StopScan();
         ResetAi();

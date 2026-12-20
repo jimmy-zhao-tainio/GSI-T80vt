@@ -36,7 +36,7 @@ internal sealed partial class TerminalWindow
                 ["-NoLink", "-Vi", Path.GetFullPath(path)],
             _ => throw new ArgumentException("Invalid T80 tab arguments.")
         };
-        using var form = new TerminalWindow(launch) { MinimumSize = Size.Empty };
+        using var form = new TerminalWindow(launch, Vi.ViHistoryStore.Local) { MinimumSize = Size.Empty };
         _ = form.Handle;
         using var host = new Tab(form, options[0], line, column);
         form.tab = host;

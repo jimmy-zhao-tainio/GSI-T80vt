@@ -7,7 +7,7 @@ internal sealed record Panel(string Kind, string[]? Lines = null, Panel[]? Child
     ScopeLabel[]? Labels = null, ScopeFill[]? Fills = null, NetworkScene? Network = null);
 
 // Stable ids survive additions and reordering. Links use indices in this snapshot.
-internal sealed record NetworkScene(NetworkNode[] Nodes, NetworkLink[] Links, string Layout = "force");
+internal sealed record NetworkScene(NetworkNode[] Nodes, NetworkLink[] Links, string Layout = "force", bool? Curved = null);
 internal sealed record NetworkNode(string Id, string Label, string Group, float Weight);
 internal readonly record struct NetworkLink(int From, int To, float Weight);
 
@@ -97,9 +97,11 @@ internal sealed record SearchCall(string Op, string Ref = "", int Offset = 0, in
 internal sealed record SearchQuery(int Id, SearchCall Call);
 internal sealed record SearchAnswer(int Id, string? Json = null, string? Error = null);
 
+internal sealed record ViHistoryData(string[] Commands, string[] Searches);
+
 internal sealed record Request(string Op, string Source = "", int Handle = 0, string Key = "",
     int X = 0, int Y = 0, string Part = "", string Directory = "", ViContext? Editor = null,
-    SearchAnswer? Answer = null);
+    SearchAnswer? Answer = null, ViHistoryData? History = null);
 
 // Offsets are measured in the LF-normalized source. Each splice addresses
 // the result of earlier splices in the same invocation.

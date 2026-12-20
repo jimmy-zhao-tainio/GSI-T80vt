@@ -87,7 +87,7 @@ internal sealed class MdBlocks(string source)
         {
             int offset = begin ? group.Span.Start : row.Source;
             var lead = Prefix((begin ? first : rest)[..pad], offset);
-            yield return new(offset, [.. lead, .. row.Cells]);
+            yield return new(offset, [.. lead, .. row.Cells], row.Before);
             begin = false;
         }
         if (begin) yield return new(group.Span.Start, Prefix(first[..pad], group.Span.Start));
@@ -102,13 +102,13 @@ internal sealed class MdBlocks(string source)
         var body = MdInline.Read(leaf.Inline, style, source);
         bool pad = level == 1 && width > 3;
         bool first = true;
-        foreach (var row in MdFlow.Wrap(body, pad ? width - 2 : width))
+        foreach (var (row, before) in MdFlow.Lines(body, pad ? width - 2 : width))
         {
             int at = first || row.Length == 0 ? leaf.Span.Start : row[0].Source;
             first = false;
             if (level == 0 || level > 2)
             {
-                yield return new(at, row);
+                yield return new(at, row, before);
                 continue;
             }
             List<MdCell> cells = [];
@@ -121,7 +121,7 @@ internal sealed class MdBlocks(string source)
                 char bar = level == 1 ? '═' : '─';
                 while (cells.Count < width) cells.Add(new(bar, at, Rule));
             }
-            yield return new(at, cells.ToArray());
+            yield return new(at, cells.ToArray(), before);
         }
     }
 
@@ -151,7 +151,7 @@ internal sealed class MdBlocks(string source)
                 {
                     if (row.Count == room)
                     {
-                        yield return CodeRow(row, pad, row[0].Source);
+                        yield return CodeRow(row, pad, row[0].Source, col > room);
                         row.Clear();
                     }
                     row.Add(new(Rune.IsControl(glyph) ? new Rune(' ') : glyph, pos, MdStyle.Literal));
@@ -159,10 +159,10 @@ internal sealed class MdBlocks(string source)
                 }
                 pos += glyph.Utf16SequenceLength;
             }
-            yield return CodeRow(row, pad, row.Count > 0 ? row[0].Source : slice.Start);
+            yield return CodeRow(row, pad, row.Count > 0 ? row[0].Source : slice.Start, col > room);
         }
     }
 
-    private static MdRow CodeRow(List<MdCell> row, int pad, int at) =>
-        new(at, pad == 0 ? row.ToArray() : [.. Prefix("│ ", at), .. row]);
+    private static MdRow CodeRow(List<MdCell> row, int pad, int at, bool continued) =>
+        new(at, pad == 0 ? row.ToArray() : [.. Prefix("│ ", at), .. row], continued ? "" : "\n");
 }

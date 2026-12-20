@@ -146,6 +146,12 @@
             (setf *** **  ** *  * (first result)
                   /// //  // /  / result)))))))
 
+;; Console input follows the shell for this evaluation only. Other users
+;; of the same image, including file buffers, keep their pathname defaults.
+(defun %run-prompt (source directory)
+  (let ((*default-pathname-defaults* (pathname directory)))
+    (%run-source source directory)))
+
 (defun text (&rest lines)
   (apply #'%text "text" (mapcar #'princ-to-string lines)))
 
@@ -161,12 +167,14 @@
 (defun plot (width height &optional (name ""))
   (%plot width height name))
 
-(defun network (nodes links &key (name "network") (layout :force))
+(defun network (nodes links &key (name "network") (layout :force) (curved :auto))
   "Draw a network in :force, :fan, :bundle or :hops layout. Supply node plists
 with :id and optional :label, :group and :weight. Each link is (from-id to-id [weight]).
+With :curved :auto, FORCE and HOPS draw arcs and FAN draws straight spokes.
+Use :curved t or nil to override those defaults. BUNDLE has its own routing.
 Keep the name and node IDs stable across LIVE snapshots to retain positions."
   (unless (keywordp layout) (error "Expected a network layout keyword."))
-  (%network nodes links name (string-downcase (symbol-name layout))))
+  (%network nodes links name (string-downcase (symbol-name layout)) curved))
 
 (defun line (plot x0 y0 x1 y1 &optional (ink 255))
   (%line plot (round x0) (round y0) (round x1) (round y1) ink))

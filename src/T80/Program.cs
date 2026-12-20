@@ -17,7 +17,7 @@ internal static class Program
         try
         {
             if (EditorRegistration.Handle(args)) return;
-            using var window = new TerminalWindow(args);
+            using var window = new TerminalWindow(args, T80.Vi.ViHistoryStore.Local);
             Application.Run(window);
         }
         catch (Exception ex)

@@ -7,7 +7,7 @@ namespace T80.Terminal;
 
 internal sealed record ListingEntry(string Path, string Label, bool Directory);
 internal sealed record ViewRequest(string[] Paths, bool Inspect, ListingEntry[]? Entries = null,
-    bool Edit = false, bool Scratch = false, bool RunLisp = false);
+    bool Edit = false, bool Scratch = false, bool RunLisp = false, bool LispPrompt = false);
 
 // File access is never triggered by escape sequences in untrusted terminal
 // output. Only a client of this session's local, current-user pipe can ask.
@@ -18,26 +18,29 @@ internal sealed class ViewPipe : IDisposable
     private readonly Func<ViewRequest, Task<bool>> display;
     private sealed record Pending(string Marker, ViewRequest Request, TaskCompletionSource<Task<bool>> Started);
     private Pending? pending;
-    private volatile bool reading;
+    // Null while busy, empty while reading from a non-filesystem location.
+    private volatile string? promptDirectory;
     private sealed record Navigation(ListingEntry Entry, long Until);
     private Navigation? navigation;
-    internal bool Reading => reading;
+    internal bool Reading => promptDirectory != null;
+    internal string? PromptDirectory => promptDirectory is { Length: > 0 } path ? path : null;
     internal bool Navigate(ListingEntry entry)
     {
-        if (!reading || entry.Path.Any(c => char.IsControl(c) || c is '\u2028' or '\u2029')) return false;
+        if (!Reading || entry.Path.Any(c => char.IsControl(c) || c is '\u2028' or '\u2029')) return false;
         Volatile.Write(ref navigation, new Navigation(entry, Environment.TickCount64 + 1500));
         return true;
     }
 
-    // R/B delimit live PSReadLine input. D consumes at most one click and
-    // returns its listing type and original path, independent of the label.
+    // C (with directory) or R starts PSReadLine input, B ends it.
+    // D consumes at most one click and returns its type and original path.
     private async Task HandlePrompt(byte kind, CancellationToken token)
     {
         var click = Interlocked.Exchange(ref navigation, null);
         string selection = "";
-        if (kind == 'R') reading = true;
-        else if (kind == 'B') reading = false;
-        else if (reading && click != null && Environment.TickCount64 < click.Until)
+        if (kind == 'C') promptDirectory = await ReadPath(server, new byte[4], token).ConfigureAwait(false);
+        else if (kind == 'R') promptDirectory = "";
+        else if (kind == 'B') promptDirectory = null;
+        else if (Reading && click != null && Environment.TickCount64 < click.Until)
             selection = (click.Entry.Directory ? "D" : "F") + click.Entry.Path;
         byte[] response = new byte[4 + Encoding.UTF8.GetByteCount(selection)];
         BinaryPrimitives.WriteInt32LittleEndian(response, response.Length - 4);
@@ -94,7 +97,7 @@ internal sealed class ViewPipe : IDisposable
                 timeout.CancelAfter(TimeSpan.FromSeconds(10));
                 var kind = new byte[1];
                 await server.ReadExactlyAsync(kind, timeout.Token).ConfigureAwait(false);
-                if (kind[0] is 82 or 66 or 68)
+                if ((char)kind[0] is 'C' or 'R' or 'B' or 'D')
                 {
                     await HandlePrompt(kind[0], timeout.Token).ConfigureAwait(false);
                     await server.ReadAsync(kind, timeout.Token).ConfigureAwait(false);
@@ -138,6 +141,25 @@ internal sealed class ViewPipe : IDisposable
         return await ReadBody(source, kind[0], token);
     }
 
+    private static readonly UTF8Encoding Utf8 = new(false, true);
+
+    private static async Task<string> ReadText(Stream source, byte[] length, CancellationToken token)
+    {
+        await source.ReadExactlyAsync(length, token);
+        int size = BinaryPrimitives.ReadInt32LittleEndian(length);
+        if (size is < 1 or > 131072) throw new InvalidDataException();
+        byte[] bytes = new byte[size];
+        await source.ReadExactlyAsync(bytes, token);
+        return Utf8.GetString(bytes);
+    }
+
+    private static async Task<string> ReadPath(Stream source, byte[] length, CancellationToken token)
+    {
+        string path = await ReadText(source, length, token);
+        if (!Path.IsPathFullyQualified(path) || path.Contains('\0')) throw new InvalidDataException();
+        return path;
+    }
+
     private static async Task<ViewRequest> ReadBody(Stream source, byte kind, CancellationToken token)
     {
         bool listing = kind == 'L';
@@ -146,34 +168,24 @@ internal sealed class ViewPipe : IDisposable
         int count = BinaryPrimitives.ReadInt32LittleEndian(length);
         bool edit = kind is 69 or 78; // E = edit file, N = new buffer in directory
         bool runLisp = kind == 'F'; // Explicit Lisp file evaluation
-        if ((!listing && !edit && !runLisp && kind > 1) || count < 1 || count > (listing ? 128 : 32) ||
-            ((edit || runLisp) && count != 1))
+        bool lispPrompt = kind == 'P'; // Interactive prompt in directory
+        bool single = edit || runLisp || lispPrompt;
+        if ((!listing && !single && kind > 1) || count < 1 || count > (listing ? 128 : 32) ||
+            (single && count != 1))
             throw new InvalidDataException();
         var paths = new string[count];
         var entries = listing ? new ListingEntry[count] : null;
-        var utf8 = new UTF8Encoding(false, true);
-        async Task<string> ReadText()
-        {
-            await source.ReadExactlyAsync(length, token);
-            int size = BinaryPrimitives.ReadInt32LittleEndian(length);
-            if (size is < 1 or > 131072) throw new InvalidDataException();
-            byte[] path = new byte[size];
-            await source.ReadExactlyAsync(path, token);
-            return utf8.GetString(path);
-        }
         for (int i = 0; i < count; i++)
         {
-            paths[i] = await ReadText();
-            if (!Path.IsPathFullyQualified(paths[i]) || paths[i].Contains('\0'))
-                throw new InvalidDataException();
+            paths[i] = await ReadPath(source, length, token);
             if (entries != null)
             {
                 await source.ReadExactlyAsync(length.AsMemory(0, 1), token);
                 bool directory = length[0] == 1;
-                entries[i] = new(paths[i], await ReadText(), directory);
+                entries[i] = new(paths[i], await ReadText(source, length, token), directory);
             }
         }
-        return new ViewRequest(paths, kind == 1, entries, edit, kind == 'N', runLisp);
+        return new ViewRequest(paths, kind == 1, entries, edit, kind == 'N', runLisp, lispPrompt);
     }
 
     public void Dispose()

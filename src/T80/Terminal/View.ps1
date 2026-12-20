@@ -33,6 +33,7 @@ function global:Send-T80View {
         try {
             if ($pipe.ReadByte() -ne 1) {
                 if ($Action -eq 70) { throw 'T80 could not run the Lisp file.' }
+                if ($Action -eq 80) { throw 'T80 could not open the Lisp prompt.' }
                 throw 'T80 could not display this batch.'
             }
         } finally { [Console]::Write([string][char]13 + '      ' + [char]13) }
@@ -50,8 +51,15 @@ if (!(Get-Command vim -ErrorAction Ignore)) { Set-Alias vim Edit-T80 -Scope Glob
 
 function global:Invoke-T80Lisp {
     [CmdletBinding()]
-    param([Parameter(Mandatory, Position=0)][string]$Path)
-    $literal = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Path)
+    param([Parameter(Position=0)][ValidateNotNullOrEmpty()][string]$Path)
+    if (!$PSBoundParameters.ContainsKey('Path')) {
+        if ($PWD.Provider.Name -ne 'FileSystem') { throw 'The Lisp prompt needs a filesystem directory.' }
+        Send-T80View -Files $PWD.ProviderPath -Action 80
+        return
+    }
+    $provider = $drive = $null
+    $literal = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Path, [ref]$provider, [ref]$drive)
+    if ($provider.Name -ne 'FileSystem') { throw "Expected a file: $Path" }
     $file = Get-Item -LiteralPath $literal -Force -ErrorAction Stop
     if ($file -isnot [IO.FileInfo]) { throw "Expected a file: $Path" }
     Send-T80View -Files $file.FullName -Action 70

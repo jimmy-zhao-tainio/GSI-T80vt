@@ -71,12 +71,16 @@ internal sealed partial class ViPane : BoxHorizontal, IDisposable
     internal int Match(int at) => syntax.Match(at);
     internal int Mate(int at) => syntax.Match(at, false);
 
-    internal void Draw(VgaSurface font, bool active, bool cursor, bool insert, int selectionStart, int selectionEnd)
+    internal static void DrawInsertCaret(VgaSurface font, int x, int y, int ink = VgaSurface.White) =>
+        font.Fill(new Rectangle(x, y, 2 * font.Scale, font.CellHeight), ink);
+
+    internal void Draw(VgaSurface font, bool active, bool cursor, bool insert,
+        int selectionStart, int selectionEnd, MdVisual? reading = null)
     {
         int w = font.CellWidth, h = font.CellHeight;
-        int insertWidth = 2 * font.Scale;
         if (Bounds.Width < w || Bounds.Height < h) return;
-        if (Markdown && DrawPage(font, active ? selectionStart : -1, active ? selectionEnd : -1)) return;
+        if (Markdown && DrawPage(font, active && cursor, active ? selectionStart : -1, active ? selectionEnd : -1,
+            active ? reading : null)) return;
         inserting = active && insert;
         int extra = displayedExtra = ExtraLine(inserting);
         Row first = At(manualTop ?? top, extra);
@@ -122,7 +126,7 @@ internal sealed partial class ViPane : BoxHorizontal, IDisposable
             {
                 if (part == map.Count)
                 {
-                    if (cursor) font.Fill(new Rectangle(Bounds.X, y, insertWidth, h), VgaSurface.White);
+                    if (cursor) DrawInsertCaret(font, Bounds.X, y);
                     continue;
                 }
 
@@ -151,7 +155,7 @@ internal sealed partial class ViPane : BoxHorizontal, IDisposable
                         bool mark = here && k == col;
                         font.Write(glyph, x, y, selected || (mark && !insert), dim ? VgaSurface.Dim : VgaSurface.White, paired);
                         if (mark && insert)
-                            font.Fill(new Rectangle(x, y, insertWidth, h), selected ? VgaSurface.Black : VgaSurface.White);
+                            DrawInsertCaret(font, x, y, selected ? VgaSurface.Black : VgaSurface.White);
                     }
                     col = next;
                     i += length;

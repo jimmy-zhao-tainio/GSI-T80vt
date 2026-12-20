@@ -30,7 +30,8 @@ internal readonly record struct ViStatus(string Mode, char Recorder, bool Busy, 
         }
         var doc = pane.Document;
         int line = doc.Text.LineAt(pane.Caret) + 1;
-        string mode = pane.Markdown ? "MD" : Mode;
+        string mode = Mode;
+        if (pane.Markdown) mode = Mode.StartsWith('V') ? "MD " + Mode : "MD";
         if (active && columns < 32) mode = mode[..1];
         int x = strip.X + w;
         if (active && columns >= 5)

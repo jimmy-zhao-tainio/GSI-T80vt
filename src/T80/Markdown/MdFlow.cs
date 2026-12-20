@@ -17,14 +17,20 @@ internal readonly record struct MdCell(Rune Glyph, int Source, MdStyle Style = M
         : this(new Rune(glyph), source, style, link) { }
 }
 
-internal sealed record MdRow(int Source, MdCell[] Cells);
+// The separator belongs to the rendered text. A wrapped word has none,
+// whereas a line broken at a space still needs that space when copied.
+internal sealed record MdRow(int Source, MdCell[] Cells, string Before = "\n");
 
 internal static class MdFlow
 {
     // Prose and table cells break at spaces. A very long word always
     // makes progress, including when a split is one cell wide.
-    internal static IEnumerable<MdCell[]> Wrap(IReadOnlyList<MdCell> cells, int width)
+    internal static IEnumerable<MdCell[]> Wrap(IReadOnlyList<MdCell> cells, int width) =>
+        Lines(cells, width).Select(line => line.Cells);
+
+    internal static IEnumerable<(MdCell[] Cells, string Before)> Lines(IReadOnlyList<MdCell> cells, int width)
     {
+        string before = "\n";
         width = Math.Max(1, width);
         int start = 0;
         do
@@ -41,10 +47,11 @@ internal static class MdFlow
             while (end > start && cells[end - 1].Glyph.Value == ' ') end--;
             var row = new MdCell[end - start];
             for (int i = 0; i < row.Length; i++) row[i] = cells[start + i];
-            yield return row;
+            yield return (row, before);
             start = stop;
             while (start < cells.Count && cells[start].Glyph.Value == ' ') start++;
-            if (start < cells.Count && cells[start].Glyph.Value == '\n') start++;
+            before = start > end ? " " : "";
+            if (start < cells.Count && cells[start].Glyph.Value == '\n') { start++; before = "\n"; }
         } while (start < cells.Count);
     }
 }

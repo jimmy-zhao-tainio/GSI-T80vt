@@ -88,11 +88,14 @@ public sealed class ViPromptTests : IDisposable
     }
 
     [Theory]
-    [InlineData(1)]
-    [InlineData(2)]
-    public void PromptCaretFollowsTheGlyphBoundaryInsideTheDisplayedText(int scale)
+    [InlineData(1, "/")]
+    [InlineData(2, "/")]
+    [InlineData(1, ":")]
+    [InlineData(2, ":")]
+    [InlineData(3, ":")]
+    public void PromptCaretFollowsTheGlyphBoundaryInsideTheDisplayedText(int scale, string prefix)
     {
-        Type("/🚀 X");
+        Type(prefix + "🚀 X");
         KeysIn(Keys.Left, Keys.Left);
         using var font = new VgaSurface(new Size(8 * 8 * scale, 3 * 16 * scale), scale);
         using var image = new Bitmap(font.Size.Width, font.Size.Height);
@@ -106,7 +109,7 @@ public sealed class ViPromptTests : IDisposable
             for (int dy = 0; dy < font.CellHeight; dy++)
             for (int dx = 0; dx < font.CellWidth; dx++)
             {
-                int expected = on && dx < scale ? VgaSurface.White : VgaSurface.Black;
+                int expected = on && dx < 2 * scale ? VgaSurface.White : VgaSurface.Black;
                 Assert.Equal(expected, image.GetPixel(x + dx, y + dy).ToArgb());
                 Assert.Equal(VgaSurface.Black, image.GetPixel(4 * font.CellWidth + dx, y + dy).ToArgb());
             }
@@ -131,7 +134,7 @@ public sealed class ViPromptTests : IDisposable
             using var expectedGraphics = Graphics.FromImage(expected);
             font.Clear();
             font.Print(visible, area.X, y, area.Width, VgaSurface.White);
-            font.Fill(new Rectangle(area.X + column * 8, y, 1, 16), VgaSurface.White);
+            font.Fill(new Rectangle(area.X + column * 8, y, 2, 16), VgaSurface.White);
             font.Present(expectedGraphics);
             for (int row = y; row < image.Height; row++)
             for (int x = 0; x < image.Width; x++)

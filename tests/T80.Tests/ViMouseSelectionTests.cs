@@ -128,6 +128,14 @@ public sealed class ViMouseSelectionTests
                 frame.GetPixel(pane.Bounds.Left + i * w, pane.Bounds.Top).ToArgb());
         DeleteAndUndo("afg\nA\tBC\nzxcv");
 
+        Assert.NotNull(vi.CopyToClipboard);
+        string? copied = null;
+        vi.CopyToClipboard = text => copied = text;
+        Drag(Cell(4), Cell(1));
+        vi.Type('y');
+        Assert.Equal("bcde", copied);
+        Assert.Equal(original, doc.Text.ToString());
+
         Drag(Cell(4), Cell(1));
         Assert.Equal(1, pane.Caret);
         vi.Key(Keys.Left);
@@ -139,6 +147,50 @@ public sealed class ViMouseSelectionTests
         Drag(Cell(5, 1), Cell(1, 2)); // Start inside the expanded tab in the inactive pane.
         Assert.Same(pane, vi.Panes.Current);
         DeleteAndUndo("abcdefg\nAcv");
+    });
+
+    [Fact]
+    public Task MarkdownDragScrollsAndEscClearsOnlyTheSelection() => InWindow((window, frame, paint) =>
+    {
+        var vi = window.Editor;
+        var pane = vi.Panes.Current;
+        const string row = "- **reading**\n";
+        string original = string.Concat(Enumerable.Repeat(row, 200));
+        pane.Document.Replace(0, 0, original, 0, 0);
+        long revision = pane.Document.Revision;
+        pane.Caret = 0;
+        vi.Type(' ');
+        vi.Type('m');
+        paint();
+        Assert.True(pane.Markdown);
+
+        int w = window.Display.Font.CellWidth, h = window.Display.Font.CellHeight;
+        int x = pane.Bounds.Left + 6 * w; // Inside the bold word at every VGA scale.
+        var outside = new Point(x, pane.Bounds.Bottom + h);
+        Mouse(window, Down, new Point(x, pane.Bounds.Top + h / 2));
+        Assert.InRange(pane.Caret, 4, 10);
+        Assert.True(window.Capture);
+        Mouse(window, Move, outside);
+        Assert.True(SpinWait.SpinUntil(() =>
+        {
+            Application.DoEvents();
+            return pane.ReadingRow > 0;
+        }, TimeSpan.FromSeconds(3)));
+        Mouse(window, Up, outside);
+        Assert.False(window.Capture);
+        Assert.False(vi.Selecting);
+        Assert.True(pane.Caret >= pane.Rows * row.Length);
+
+        // A cell between the endpoints stays selected after releasing the mouse.
+        int y = pane.Bounds.Top + h;
+        paint();
+        Assert.Equal(VgaSurface.White, frame.GetPixel(x, y).ToArgb());
+        vi.Key(Keys.Escape);
+        paint();
+        Assert.True(pane.Markdown);
+        Assert.Equal(VgaSurface.Black, frame.GetPixel(x, y).ToArgb());
+        Assert.Equal(revision, pane.Document.Revision);
+        Assert.Equal(original, pane.Document.Text.ToString());
     });
 
     [Theory]

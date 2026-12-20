@@ -50,6 +50,12 @@ internal sealed partial class ViDesk
 
     private void Execute(string action, string arg, bool force, Range? range = null)
     {
+        if (historyWindow != null)
+        {
+            if (action is "quit" or "force-quit") { CloseHistory(); return; }
+            if (action is not ("undo" or "redo" or "substitute" or "no-highlight"))
+                throw new IOException("Command unavailable in history");
+        }
         if (operatorToken.HasValue && action is "ai" or "ai-stop" or "ai-code")
             throw new IOException("Recursive AI command");
         if (Pane.Markdown && (action is "substitute" or "undo" or "redo" or "eval" or "eval-form" or "lisp"
@@ -61,12 +67,17 @@ internal sealed partial class ViDesk
             range = new Range(lo, hi);
         }
         anchor = preferred = -1;
-        if (arg.Length > 0 && action is not ("edit" or "split" or "vsplit" or "write" or "write-quit" or
+        if (arg.Length > 0 && action is not ("history" or "edit" or "split" or "vsplit" or "write" or "write-quit" or
             "save-quit" or "set" or "substitute" or "buffer" or "eval" or "lisp" or "source" or "runtime" or "ai" or "correlate" or "correlate-visit") &&
             !action.StartsWith("lisp:interactive:", StringComparison.Ordinal))
             throw new IOException("Unexpected argument");
         switch (action)
         {
+            case "history": HistoryCommand(arg, force); break;
+            case "command-history": HistoryCommand(":", false); break;
+            case "search-history": HistoryCommand("/", false); break;
+            case "reverse-history": HistoryCommand("?", false); break;
+            case "repeat-ex": RepeatEx(); break;
             case "correlate": Correlate(arg, force); break;
             case "correlate-stop": StopScan(); break;
             case "correlate-visit": VisitSearch(arg); break;
@@ -115,6 +126,9 @@ internal sealed partial class ViDesk
                     {
                         case "ic": case "ignorecase": ignoreCase = true; break;
                         case "noic": case "noignorecase": ignoreCase = false; break;
+                        case "clipboard=unnamedplus": case "cb=unnamedplus": copyYanks = true; break;
+                        case "clipboard=": case "cb=": copyYanks = false; break;
+                        case "clipboard?": case "cb?": Message = copyYanks ? "clipboard=unnamedplus" : "clipboard="; break;
                         case "wrap": Pane.SoftWrap = true; break;
                         case "nowrap": Pane.SoftWrap = false; break;
                         case "wrap!": case "invwrap": Pane.SoftWrap = !Pane.SoftWrap; break;

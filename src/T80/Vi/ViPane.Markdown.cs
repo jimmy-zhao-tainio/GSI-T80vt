@@ -83,12 +83,56 @@ internal sealed partial class ViPane
     private bool EnsurePage() => page != null &&
         (pageWidth == columns && pageRevision == Document.Revision || BuildPage());
 
-    private bool DrawPage(VgaSurface font, int lo, int hi)
+    private bool DrawPage(VgaSurface font, bool cursor, int lo, int hi, MdVisual? reading)
     {
         if (!EnsurePage()) return false;
         PositionPage();
-        page!.Draw(font, Bounds, pageTop, lo, hi);
+        page!.Draw(font, Bounds, pageTop, lo, hi, cursor ? caret : -1, reading);
         return true;
+    }
+
+    internal (int Start, string Text) CopyReading(MdVisual selection) =>
+        EnsurePage() ? page!.Copy(selection) : (caret, "");
+
+    internal (int Start, int End)? ReadingWord(bool large, bool around, int count) =>
+        EnsurePage() ? page!.Word(caret, large, around, count) : null;
+
+    internal void ReadingMotion(string action, int count, int delta, bool selecting, ref int preferred)
+    {
+        if (!EnsurePage()) return;
+        var p = page!.Locate(caret);
+        if (p.Row < 0) return;
+        if (!selecting && (p.Row < pageTop || p.Row >= pageTop + Rows))
+            p = page.Nearest(pageTop, 0);
+        if (delta != 0)
+        {
+            if (preferred < 0) preferred = p.X;
+            // Keep the reading scroll keys, but extend a selection in place
+            // until its moving endpoint reaches a viewport edge.
+            if (!selecting) Scroll(delta);
+            int row = (int)Math.Clamp((long)p.Row + delta, 0, page.Count - 1);
+            p = page.Nearest(row, preferred, Math.Sign(delta));
+        }
+        else
+        {
+            preferred = -1;
+            p = action switch
+            {
+                "home" or "first" => page.Nearest(p.Row, 0),
+                "end" => page.Nearest(p.Row, int.MaxValue),
+                "top" => page.Nearest(0, 0),
+                "bottom" => page.Nearest(page.Count - 1, int.MaxValue, -1),
+                "visual" or "visual-line" => p,
+                _ => page.Move(p, action, count)
+            };
+        }
+        Caret = page.Source(p);
+        if (delta != 0 && !selecting) AnchorPage();
+        else if (action is "top" or "bottom")
+        {
+            SetPageTop(action == "top" ? 0 : page.Count - 1);
+            AnchorPage();
+        }
     }
 
     internal string? LinkAt(Point point)

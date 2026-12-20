@@ -62,7 +62,11 @@ Keys are case sensitive. Counts go before a motion or an operator. `2d3w` delete
 | `u Ctrl+R .` | Undo, redo, repeat a change. Insert sessions undo as a unit. |
 | `qa … q`, `@a`, `@@` | Record into a, stop, replay a, replay the last macro. Macros run synchronous commands. |
 
-Click to focus a pane and position the cursor. Drag across text to enter Visual mode. Both endpoint characters belong to the selection. Shift+click extends it. Double-click selects a word and dragging from a double-click selects whole words. Release the button to keep the selection, then use motions, `y`, `d`, `c` or any other Visual command. Use `"+y` to copy to the Windows clipboard.
+Click to focus a pane and position the cursor. Drag across text to enter Visual mode. Both endpoint characters belong to the selection. Shift+click extends it. Double-click selects a word and dragging from a double-click selects whole words. Release the button to keep the selection, then use motions, `y`, `d`, `c` or any other Visual command. Plain yanks such as `y` on a selection, `yiw` and `yy` also copy to the Windows clipboard.
+
+Use `"0p` to put the last plain yank after a delete. For example, `yiw` copies a word, `dd` deletes its line, and `"0p` puts the word. Plain `p` still puts the deleted line.
+
+T80 applies `:set clipboard=unnamedplus` to plain yanks in this window. It starts enabled. Plain deletes, changes and named yanks leave Windows alone. Use `:set clipboard=` for local yanks only and `:set clipboard?` to check the setting. Explicit `"+y` and `"+p` always address Windows.
 
 Hold the pointer beyond a pane edge while dragging to scroll. Moving farther out increases the speed. The wheel and trackpad also extend a drag. The selection stays in the original pane, even across a split.
 
@@ -80,13 +84,20 @@ Use `:mdsplit` to read beside the source. Click in the source pane to edit. The 
 
 | While reading | Action |
 | --- | --- |
-| `j`, `k`, arrows, wheel | Scroll by displayed rows |
+| Click, drag, Shift+click | Place the block cursor, select text or extend the selection. Hold a drag beyond the pane to scroll. |
+| `h`, `j`, `k`, `l`, arrows | Move across rendered characters and rows. The wheel scrolls independently. |
+| `w`, `b`, `e`, `0`, `$` | Move by word or to the first or last character of a displayed row |
+| `v`, `V`, `viw` | Select characters, displayed rows or the word under the cursor |
+| `y` | Yank the rendered selection into Vi and, by default, copy it to Windows. |
+| Ctrl+C, `"+y` | Copy the rendered selection to Windows even when automatic copying is off. |
 | Page Up, Page Down, `gg`, `G` | Page through the document or jump to either end |
 | `/`, `?`, `n`, `N` | Search the original text, including hidden markup |
 | Click a link | Show its destination on the status line |
 | Double-click a word | Return to source at the character under the pointer |
-| `q` or Esc | Return this pane to source |
+| `q` or Esc | Clear a selection. With no selection, return this pane to source. |
 | `:q` | Close the pane |
+
+The reading pane copies rendered text. A link contributes its label. A table separates fields with tabs. Paragraphs and code retain their line breaks when a narrow pane wraps them. To copy the Markdown markup, switch to source first.
 
 Headings, quotes, lists, task boxes, code, emphasis and pipe tables use the VGA character grid. Narrow tables stack the fields of each record. Images show their label or destination. T80 displays HTML as text and never follows links or loads images while reading. Buffers above 2,097,152 UTF-16 units and pages too large to lay out stay in source mode.
 
@@ -131,9 +142,33 @@ If you type or switch panes while waiting, T80 rejects further operations on the
 
 `/needle` searches forward and `?needle` searches backward. Enter accepts the search. `n` repeats it and `N` reverses it. Both wrap. `*` and `#` search for the whole word under the cursor, forward or backward. `:set ic` ignores case and `:set noic` restores case sensitivity.
 
-In `:`, `/` and `?`, edit with Left, Right, Home, End, Backspace and Delete. Ctrl+W erases the preceding word and Ctrl+U erases back to the prompt. Up and Down recall entries matching the text before the cursor. Down past the newest match restores your draft. Searches share a history, separate from commands. Each history holds up to 100 distinct entries in this window. Entries longer than 4,096 UTF-16 units are skipped.
+A search leaves the cursor on the first character in Normal mode. After `/document` and **Enter**, use `ygn` to yank exactly `document`, even inside `documentary`. Use `yiw` for the whole word or `yy` for the line.
+
+`gn` selects the match under the cursor or the next match. `gN` searches backward. In Visual mode these extend the selection. Use `dgn` to delete a match or `cgn` to change it. After **Esc**, `.` repeats the change.
+
+In `:`, `/` and `?`, edit with Left, Right, Home, End, Backspace and Delete. Ctrl+W erases the preceding word and Ctrl+U erases back to the prompt.
 
 Patterns and replacements are literal. `:s/old/new/` changes the first match on the line. `:2,8s/old/new/g` changes every match on lines 2 through 8. `:%s|a/b|c/d|gi` replaces every occurrence of `a/b` with `c/d` throughout the buffer, ignoring case. With a selection, `:s` works inside it. Escape the delimiter with a backslash or choose a different delimiter.
+
+## Command history
+
+Type `:set` and press **Up** to recall the last command beginning with `set`. Press **Down** past the newest match to return to your draft. Up and Down match the text before the caret in `:`, `/` and `?`.
+
+| Normal mode | Operation |
+| --- | --- |
+| `@:` | Repeat the last Ex command entered in this window. A count repeats it that many times. |
+| `q:` or `:history` | Edit command history in a split |
+| `q/` or `q?` | Open the same search history for a forward or backward search |
+| `:history : set` | List commands beginning with `set` |
+| `:history / error` | List searches beginning with `error` |
+
+The caret starts on the newest entry. Move with `k` or `gg`, search with `/` and edit the line as usual. In Normal mode, **Enter** runs that line in the original pane. **Esc** or `q` discards the split. Only the submitted line enters history. For example, after `:set wrap`, type `q:`, then `A!`, **Esc**, **Enter** to run `:set wrap!`.
+
+Each new window reads the last 100 distinct commands and 100 distinct searches from `%LOCALAPPDATA%\GSI-T80vt\vi-history`. T80 stores them as plain UTF-8 text. Put a space after the colon (`: set wrap`) to keep a command in this window only. Entries longer than 4,096 UTF-16 units are skipped.
+
+Use `:history! :` to clear commands, `:history! /` to clear searches or `:history!` to clear both. This clears the current window and the saved record. Other open windows retain their own lists.
+
+Common Lisp supplies the rows of the split. See [programming the history window](LISP.md#vi-history).
 
 ## Panes, files and buffers
 

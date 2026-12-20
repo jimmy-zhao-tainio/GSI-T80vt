@@ -131,6 +131,16 @@ internal sealed class EditorView
         follow = false;
     }
 
+    internal int MeasureRows(int columns, int rows)
+    {
+        SyncSource();
+        view.Measure(columns, rows);
+        return view.Count;
+    }
+
+    internal bool FirstRow => Locate(Buffer.Caret).Row == 0;
+    internal bool LastRow => Locate(Buffer.Caret).Row == view.Count - 1;
+
     internal void Draw(VgaSurface font, Rectangle bounds, bool cursor)
     {
         area = bounds;
@@ -167,9 +177,9 @@ internal sealed class EditorView
             bool end = b.Caret == b.Text.Length || b.Text[b.Caret] == '\n';
             if (col >= 0 && (col < columns || col == columns && end))
             {
-                int x = bounds.X + Math.Min(col * cw, columns * cw - font.Scale);
+                int x = bounds.X + Math.Min(col * cw, columns * cw - 2 * font.Scale);
                 int y = bounds.Y + (row - view.Top) * ch;
-                font.Fill(new Rectangle(x, y, font.Scale, ch), b.Caret < hi ? VgaSurface.Black : VgaSurface.White);
+                font.Fill(new Rectangle(x, y, 2 * font.Scale, ch), b.Caret < hi ? VgaSurface.Black : VgaSurface.White);
             }
         }
         for (int i = 0; i < extra; i++)

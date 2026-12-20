@@ -53,6 +53,26 @@ internal sealed partial class NetworkView
         batches[pen].Segments[count[pen]++] = new(a.X, a.Y, b.X, b.Y, ink);
     }
 
+    // A quadratic with its midpoint offset by a fraction of the chord.
+    // Stable endpoint order keeps undirected links on the same side after
+    // a snapshot reorders the rows. Tree edges sweep out from their parent.
+    private void Arc(int pen, Vector2 start, Vector2 end, float ink, float amount, int limit)
+    {
+        var chord = end - start;
+        var bow = new Vector2(-chord.Y, chord.X) * amount;
+        // The maximum deviation per chord is |bow| / pieces^2 pixels.
+        int pieces = Math.Clamp((int)MathF.Ceiling(MathF.Sqrt(bow.Length() * 5)), 1, limit);
+        var prior = start;
+        for (int j = 1; j < pieces; j++)
+        {
+            float t = (float)j / pieces;
+            var next = start + t * chord + (4 * t * (1 - t)) * bow;
+            Stroke(pen, prior, next, ink);
+            prior = next;
+        }
+        Stroke(pen, prior, end, ink);
+    }
+
     private int Representative(int i) =>
         i >= 0 && Layout.Bodies[i].Group is { Fold: 1 } group ? group.First : i;
 
@@ -78,9 +98,12 @@ internal sealed partial class NetworkView
         float exposure = MathF.Pow(10, displayGain / 20f) * (1 - 2.8f * ease * (1 - ease));
         float treeInk = Math.Clamp(4.6f / MathF.Sqrt(Math.Max(1, nodes.Length)), .05f, .34f);
         Crossings = focusedCrossings = 0;
+        float curvature = .14f * bend * bend * (3 - 2 * bend);
+        int limit = Math.Clamp(720000 / Math.Max(1, scene.Links.Length), 1, 96);
         void Line(int a, int b, float weight)
         {
             bool direct = a == focus || b == focus;
+            bool? reverse = null;
             if (direct) neighbours[a] = neighbours[b] = true;
             float level = .132f;
             if (map != null)
@@ -94,6 +117,7 @@ internal sealed partial class NetworkView
                 else
                 {
                     bool spoke = map.Parent[u] == v || map.Parent[v] == u;
+                    if (spoke) reverse = map.Parent[u] == v;
                     if (mode == NetworkMode.Hops)
                     {
                         direct = spoke && route[u] && route[v];
@@ -106,6 +130,11 @@ internal sealed partial class NetworkView
             float ink = direct ? Math.Clamp(.88f * exposure * factor, .56f, 1)
                 : Math.Min(1, level * (1 - .81f * isolation) * exposure * factor);
             if (mode == NetworkMode.Bundle) Bundle(a, b, direct, ink, ease);
+            else if (curvature > 0)
+            {
+                if (reverse ?? string.CompareOrdinal(nodes[a].Id, nodes[b].Id) > 0) (a, b) = (b, a);
+                Arc(direct ? 1 : 0, screen[a], screen[b], ink, curvature, limit);
+            }
             else Stroke(direct ? 1 : 0, screen[a], screen[b], ink);
         }
 

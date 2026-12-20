@@ -11,6 +11,8 @@ internal sealed class TerminalCanvas : IDisposable
     internal Transcript Transcript { get; }
     internal Rectangle Area { get; private set; }
     internal VgaSurface Font { get; private set; }
+    internal Lisp.LispPrompt? Prompt { get; set; }
+    private int inputRows = 1;
     internal Rectangle CaretBounds { get; private set; }
     internal Position? SelectionStart, SelectionEnd;
     internal bool Selected => SelectionStart.HasValue && SelectionEnd.HasValue && SelectionStart != SelectionEnd;
@@ -54,7 +56,11 @@ internal sealed class TerminalCanvas : IDisposable
         Reflow();
     }
 
-    internal void Reflow() => Transcript.Arrange(Area, Font.Scale);
+    internal void Reflow()
+    {
+        inputRows = Prompt?.Measure(Screen.Columns, Screen.Rows) ?? 1;
+        Transcript.Arrange(Area, Font.Scale, inputRows);
+    }
     internal void Deselect() => SelectionStart = SelectionEnd = null;
 
     private (Position, Position) Range()
@@ -111,6 +117,13 @@ internal sealed class TerminalCanvas : IDisposable
                     line.Y + Font.CellHeight - 2 * Font.Scale, Font.CellWidth, 2 * Font.Scale);
         }
 
+        if (Prompt is { Active: true } prompt && !Transcript.Suspended && !CaretBounds.IsEmpty)
+        {
+            var bounds = new Rectangle(Area.X, CaretBounds.Bottom - Font.CellHeight,
+                Area.Width, inputRows * Font.CellHeight);
+            prompt.Draw(Font, bounds, cursor && Transcript.Focus == null);
+            CaretBounds = Rectangle.Empty;
+        }
         foreach (var item in Transcript.Placements)
             item.Tile.DrawText(Font, item.Body);
 
@@ -170,6 +183,7 @@ internal sealed class TerminalCanvas : IDisposable
 
     public void Dispose()
     {
+        Prompt?.Dispose();
         Transcript.Dispose();
         Font.Dispose();
     }

@@ -30,12 +30,26 @@ internal sealed partial class ViDesk
     private void Feed(string token)
     {
         if (prompt != null) { PromptKey(prompt, token); return; }
+        if (historyWindow != null && !insert && !Visual && waiting == null && prefix.Length == 0 &&
+            token is "<Esc>" or "<CR>" or "q")
+        {
+            if (token == "<CR>") AcceptHistory();
+            else CloseHistory();
+            return;
+        }
         if (recorder != 0 && playbackDepth == 0) recording.Add(token);
         command.Add(token);
 
+        if (Pane.Markdown && Visual && token == "<C-c>")
+        {
+            register = '+';
+            YankReading();
+            EndCommand();
+            return;
+        }
         if (Pane.Markdown && token is "<Esc>" or "q")
         {
-            if (prefix == "" && count == 0)
+            if (!Visual && prefix == "" && count == 0)
             {
                 if (Doc.IsAnswer && !Doc.Dirty && Doc.Path == null && Panes.All.Count > 1) Quit(false, false);
                 else Pane.ShowSource(reveal: false);
@@ -59,7 +73,12 @@ internal sealed partial class ViDesk
         {
             string pending = waiting;
             waiting = null;
-            if (token.Length == 1) Argument(pending, token[0]);
+            // q and @ normally take a register. Their Lisp-defined
+            // two-key bindings take precedence for the history commands.
+            string? chord = pending switch { "record" => "q", "play" => "@", _ => null };
+            if (chord != null && token.Length == 1 && map.Key(chord + token) is { } bound)
+                Run(bound, Count);
+            else if (token.Length == 1) Argument(pending, token[0]);
             if (pending == "register" && token.Length == 1) return;
             Complete();
             return;
@@ -107,8 +126,8 @@ internal sealed partial class ViDesk
         Complete();
     }
 
-    // Keep the full Vi command line and search. Reading keys move the
-    // viewport by rendered rows without placing a caret on synthetic text.
+    // Reading motions address visible glyphs. Editing actions never reach
+    // the source command dispatcher while the page is formatted.
     private bool ReadKey(string action)
     {
         int rows = Pane.Rows;
@@ -122,13 +141,29 @@ internal sealed partial class ViDesk
             "half-down" => Math.Max(1, rows / 2),
             _ => 0
         };
-        if (step != 0) Pane.Scroll((int)Math.Clamp(step * Count, int.MinValue, int.MaxValue));
-        else if (action is "top" or "bottom" && count == 0)
-            Pane.Scroll(action == "top" ? int.MinValue : int.MaxValue);
-        else if (action is "markdown" or "ex" or "top" or "bottom" or "next" or "prev" or "search" or
+        if (step != 0 || (count == 0 && action is "top" or "bottom") ||
+            action is "left" or "right" or "home" or "end" or "first" or "word" or "WORD" or
+                "end-word" or "end-WORD" or "back-word" or "back-WORD" or "visual" or "visual-line")
+        {
+            Pane.ReadingMotion(action, Count, (int)Math.Clamp(step * Count, int.MinValue, int.MaxValue),
+                Visual, ref preferred);
+            if (action is "visual" or "visual-line") Run(action, Count);
+        }
+        else if (action == "yank" && Visual) YankReading();
+        else if (Visual && action is "insert" or "append") return false;
+        else if (action is "register" or "select-match" or "select-match-back" or
+            "markdown" or "ex" or "top" or "bottom" or "next" or "prev" or "search" or
             "search-back" or "focus-left" or "focus-right" or "focus-up" or "focus-down" or
             "cycle" or "reverse-cycle" or "only" or "quit" or "split" or "vsplit" or "center") return false;
         return true;
+    }
+
+    private void YankReading()
+    {
+        var (start, value) = Pane.CopyReading(new(anchor, At, lineVisual));
+        if (value.Length != 0) Store(new Clip(value, lineVisual), yank: true);
+        anchor = preferred = -1;
+        At = start;
     }
 
     private void Complete()

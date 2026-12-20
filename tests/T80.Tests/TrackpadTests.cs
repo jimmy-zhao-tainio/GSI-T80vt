@@ -306,6 +306,41 @@ public sealed class TrackpadTests
     });
 
     [Fact]
+    public Task WheelUpMagnifiesTheNetworkAndWheelDownRetracesIt() => InWindow((window, paint) =>
+    {
+        window.Editor.Toggle();
+        using var session = new Lisp.LispSession();
+        // Two unlabelled stations at opposite ends of a horizontal diameter.
+        var graph = new Lisp.NetworkScene([new("A", "", "", 4), new("B", "", "", 4)], [], "bundle");
+        var reply = new Lisp.Reply(View: new Lisp.Panel("network", Network: graph));
+        var result = new Lisp.Result(session, session.Generation, reply, "");
+        var canvas = window.Display;
+        canvas.Transcript.InsertResult(result);
+        canvas.Reflow();
+        paint();
+        var body = Assert.Single(canvas.Transcript.Placements).Body;
+        using var bitmap = new Bitmap(canvas.Font.Size.Width, canvas.Font.Size.Height);
+        using var graphics = Graphics.FromImage(bitmap);
+        int Span()
+        {
+            paint();
+            canvas.Font.Present(graphics);
+            int y = body.Top + (body.Height / canvas.Font.CellHeight - 1) * canvas.Font.CellHeight / 2;
+            var lit = Enumerable.Range(body.Left, body.Width).Where(x => bitmap.GetPixel(x, y).R > 64).ToArray();
+            Assert.NotEmpty(lit);
+            return lit[^1] - lit[0];
+        }
+        int original = Span();
+        Wheel(window, body, Vertical, 60);
+        int half = Span();
+        Assert.True(half > original, $"Wheel up changed span from {original} to {half}.");
+        Wheel(window, body, Vertical, 60);
+        Assert.True(Span() > half);
+        Wheel(window, body, Vertical, -120);
+        Assert.InRange(Span(), original - 1, original + 1);
+    });
+
+    [Fact]
     public Task ScrollbackPreservesSubpixelInputAndReturnsToTheSameRow() => InWindow((window, paint) =>
     {
         window.Editor.Toggle();

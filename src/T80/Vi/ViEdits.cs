@@ -1,3 +1,5 @@
+using System.Runtime.InteropServices;
+
 namespace T80.Vi;
 
 internal sealed partial class ViDesk
@@ -109,16 +111,32 @@ internal sealed partial class ViDesk
         Operate(action, lo, hi, true);
     }
 
+    internal Action<string>? CopyToClipboard { get; set; }
+    private bool copyYanks = true;
+
+    private void Store(Clip clip, bool yank)
+    {
+        if (register == '_') return;
+        // An explicit clipboard operation must succeed before a delete.
+        // Mirroring a plain yank is secondary to keeping the local copy.
+        if (register is '+' or '*')
+        {
+            if (CopyToClipboard == null) throw new IOException("Windows clipboard unavailable.");
+            CopyToClipboard(clip.Text.Replace("\n", "\r\n"));
+        }
+        registers[register] = registers['"'] = clip;
+        if (!yank || register != '"') return;
+        registers['0'] = clip;
+        if (!copyYanks || CopyToClipboard == null) return;
+        try { CopyToClipboard(clip.Text.Replace("\n", "\r\n")); }
+        catch (ExternalException) { Message = "Yanked locally. Windows clipboard unavailable."; }
+    }
+
     private void Operate(string action, int lo, int hi, bool lines = false)
     {
         bool visual = Visual;
         FinishSelection();
-        if (hi > lo)
-        {
-            var clip = new Clip(Text.Slice(lo, hi - lo), lines);
-            if (register is '+' or '*') Clipboard.SetText(clip.Text.Replace("\n", "\r\n"));
-            if (register != '_') registers[register] = registers['"'] = clip;
-        }
+        if (hi > lo) Store(new Clip(Text.Slice(lo, hi - lo), lines), action == "yank");
         if (action == "yank") { if (visual) At = lo; return; }
         if (action == "change")
         {

@@ -32,7 +32,7 @@ The session uses PSReadLine to recognize simple, standalone listing commands and
 | Gesture | Result |
 | --- | --- |
 | Click a result | Give it focus and dim the surrounding transcript |
-| Q or Esc while focused | Return to the shell and scroll its caret into view. At the prompt Q types normally. |
+| Q or Esc while focused | Return to the active prompt and scroll its caret into view. At the prompt Q types normally. |
 | Ctrl+Shift+F8 | Turn local operator access off or on. Turning it off disconnects the operator. |
 | Enter while focused | Switch between the inline and full-window layout |
 | Tab or Shift+Tab while inspecting | Cycle through files in this gallery |
@@ -48,6 +48,7 @@ The session uses PSReadLine to recognize simple, standalone listing commands and
 | Wheel outside focus, Shift+Page Up or Shift+Page Down | Scroll through history |
 | Ctrl+C | Copy selected text, otherwise send the interrupt to the shell |
 | Ctrl+Shift+C or Ctrl+Shift+V | Copy or paste |
+| `lisp` or Alt+V at PowerShell | Open the [Lisp prompt](LISP.md#console) empty or with the clipboard ready to edit |
 | Ctrl+plus, Ctrl+minus, Ctrl+0 | Change or reset the integer VGA scale |
 
 Images open centered with the entire image visible. Fit follows the pane as you resize the window or switch to inspection. Manual zoom, pan and 1:1 keep their scale through a resize. Press R to restore fit.

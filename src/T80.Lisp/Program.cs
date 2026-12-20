@@ -134,6 +134,7 @@ internal sealed class Image
     private readonly HashSet<string> bindings = [];
     private readonly ViBindings vi = new();
     private ViInvocation? editor;
+    private ViHistoryData history = new([], []);
     private CancellationToken cancellation;
     private int next, start, end;
 
@@ -186,6 +187,8 @@ internal sealed class Image
                 ? Resource(module + ".lisp") : throw new ArgumentException("Unknown chart module."));
         EvalString(Resource("bi.lisp"));
         EvalString(Resource("observations.lisp"));
+        Register("%vi-history", a => ToLispList(a is ["search"] ? history.Searches : history.Commands));
+        EvalString(Resource("vi-history.lisp"));
         vi.Install(Resource("vi.lisp"));
         if (arguments is { Length: > 0 }) SetSpecial("*arguments*", ToLispList(arguments));
     }
@@ -198,14 +201,16 @@ internal sealed class Image
         Reply answer;
         try
         {
+            if (r.History != null) history = r.History;
             if (r.Editor != null) editor = new ViInvocation(r.Editor, r.Source, search);
             answer = r.Op switch
             {
-                "eval" => Evaluate(r),
+                "eval" or "prompt" => Evaluate(r),
                 "inspect" => Retain(ToClr(Call("cl-user::%inspect-last"))!),
                 "event" => Event(r),
                 "drop" => new Reply(views.Remove(r.Handle) ? "released" : "absent"),
                 "edit" => new Reply(Replacement: ToClr<string>(Call("cl-user::%transform", r.Key, r.Source))),
+                "vi-history" => new Reply(ToClr<string>(Call("cl-user::%vi-history-window", r.Key, r.Source))),
                 "vi" => new Reply(Replacement: vi.Transform(r.Key, r.Source)),
                 "vi-interactive" when editor != null => Invoke(r),
                 _ => throw new ArgumentException("Unknown Lisp operation.")
@@ -246,7 +251,8 @@ internal sealed class Image
 
     private Reply Evaluate(Request r)
     {
-        var result = Call("cl-user::%run-source", r.Source, r.Directory);
+        var result = Call(r.Op == "prompt" ? "cl-user::%run-prompt" : "cl-user::%run-source",
+            r.Source, r.Directory);
         if (observing) return new Reply();
         var values = ToClrArray<object>(result);
         if (values.Length > 0 && Instruments.IsView(values[0])) return Retain(values[0]);

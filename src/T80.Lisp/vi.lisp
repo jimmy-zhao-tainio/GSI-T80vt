@@ -28,6 +28,8 @@
 (vi-bind "T" "till-back")
 (vi-bind "n" "next")
 (vi-bind "N" "prev")
+(vi-bind "gn" "select-match")
+(vi-bind "gN" "select-match-back")
 (vi-bind "/" "search")
 (vi-bind "?" "search-back")
 (vi-bind "*" "search-word")
@@ -64,6 +66,10 @@
 (vi-bind "\"" "register")
 (vi-bind "q" "record")
 (vi-bind "@" "play")
+(vi-bind "@:" "repeat-ex")
+(vi-bind "q:" "command-history")
+(vi-bind "q/" "search-history")
+(vi-bind "q?" "reverse-history")
 
 ;; Viewports
 (vi-bind "zz" "center")
@@ -90,6 +96,8 @@
 (vi-bind " m" "markdown")
 
 ;; Ex commands
+(vi-command "history" "history")
+(vi-command "his" "history")
 (vi-command "w" "write")
 (vi-command "write" "write")
 (vi-command "q" "quit")

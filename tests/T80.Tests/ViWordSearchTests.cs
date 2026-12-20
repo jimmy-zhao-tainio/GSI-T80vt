@@ -91,6 +91,53 @@ public sealed class ViWordSearchTests : IDisposable
         Assert.Equal(0, At);
     }
 
+    [Theory]
+    [InlineData("ygnP", "<p>documentdocumentary.</p>")]
+    [InlineData("gnyP", "<p>documentdocumentary.</p>")]
+    [InlineData("2lygNP", "<p>documentdocumentary.</p>")]
+    [InlineData("\"aygn\"aP", "<p>documentdocumentary.</p>")]
+    [InlineData("yiwP", "<p>documentarydocumentary.</p>")]
+    [InlineData("yyP", "<p>documentary.</p>\n<p>documentary.</p>")]
+    public void SearchYanksOnlyTheRequestedRange(string keys, string expected)
+    {
+        vi.Paste("<p>documentary.</p>");
+        Feed("0/document\n" + keys);
+        Assert.Equal(expected, vi.Panes.Current.Document.Text.ToString());
+    }
+
+    [Fact]
+    public void ASearchHighlightDoesNotTurnYIntoALineOrSelectionYank()
+    {
+        vi.Paste("keep <p>document</p>");
+        Feed("0yiw/document\ny");
+        vi.Key(Keys.Escape);
+        Feed("P");
+        Assert.Equal("keep <p>keepdocument</p>", vi.Panes.Current.Document.Text.ToString());
+    }
+
+    [Theory]
+    [InlineData("/doc\n02ygnP", "doc: DocDocX : DOC")]
+    [InlineData("?doc\n0ygNP", "docdoc: DocX : DOC")]
+    [InlineData("?doc\n$y2gNP", "doc: DocDocX : DOC")]
+    [InlineData("?doc\n0gngnyP", "doc: Docdoc: DocX : DOC")]
+    [InlineData("/doc\n$dgn", "doc: DocX : ")]
+    public void MatchSelectionsKeepSourceCaseAndFollowTheirOwnDirection(string keys, string expected)
+    {
+        vi.Paste("doc: DocX : DOC");
+        Feed(":set ic\n0" + keys);
+        Assert.Equal(expected, vi.Panes.Current.Document.Text.ToString());
+    }
+
+    [Fact]
+    public void ChangeMatchRepeatsOnTheNextWholeWord()
+    {
+        vi.Paste("cat scatter cat cat");
+        Feed("0*cgnfox");
+        vi.Key(Keys.Escape);
+        Feed(".");
+        Assert.Equal("cat scatter fox fox", vi.Panes.Current.Document.Text.ToString());
+    }
+
     public void Dispose()
     {
         vi.Dispose();

@@ -148,6 +148,7 @@ public sealed class ViRuntimeTests : IDisposable
         Assert.False(vi.Visible);
         var original = chart.Frame!.Network!;
         Assert.True(original.Nodes.Length > 1000);
+        Assert.Null(original.Curved);
         using var surface = new VgaSurface(new Size(608, 336), 1);
         var area = new Rectangle(Point.Empty, surface.Size);
         chart.Draw(surface, area);
@@ -156,6 +157,7 @@ public sealed class ViRuntimeTests : IDisposable
         Assert.True(chart.NetworkPress(new Point(250, 140), true, false));
         chart.NetworkDrag(new Point(260, 145));
         chart.NetworkRelease();
+        await chart.Send("B");
         await chart.Send("G");
         await chart.Send("SPACE");
         Assert.Same(original, chart.Frame.Network);

@@ -91,6 +91,9 @@ internal sealed partial class ViDesk
                     to = Text.End(Text.LineAt(to) - 1);
                 inclusive = end;
                 break;
+            case "select-match": case "select-match-back":
+                SelectMatch(action == "select-match-back", n);
+                return true;
             case "next": case "prev":
                 Search("", action == "next" ? backward : !backward, n);
                 return true;
@@ -163,6 +166,16 @@ internal sealed partial class ViDesk
 
     private void Object(char key, bool around)
     {
+        if (Pane.Markdown)
+        {
+            if (key is 'w' or 'W' && Pane.ReadingWord(key == 'W', around, Count) is { } word)
+            {
+                anchor = word.Start;
+                At = word.End;
+                lineVisual = false;
+            }
+            return;
+        }
         if (At == Text.Length) return;
         int lo = At, hi = At;
         if (key is 'w' or 'W' && At < Text.Length)
@@ -224,6 +237,41 @@ internal sealed partial class ViDesk
         Move(p, true);
     }
 
+    private int FindWrapped(int from, bool reverse)
+    {
+        int found = Text.Find(pattern, from, reverse, ignoreCase, continuesWord);
+        return found >= 0 ? found :
+            Text.Find(pattern, reverse ? Text.Length : 0, reverse, ignoreCase, continuesWord);
+    }
+
+    private void SelectMatch(bool reverse, int n)
+    {
+        if (pattern.Length == 0) { Message = "No previous search"; return; }
+        // Include a match containing the cursor. In Visual mode another gn
+        // extends the selection once the caret reaches the far edge.
+        int length = pattern.Length;
+        int start = FindWrapped(reverse ? At : At - length + 1, reverse);
+        if (start < 0) { Message = "Pattern not found"; return; }
+        if (Visual && At == (reverse ? start : Back(start + length))) n++;
+        for (int i = 1; i < n; i++)
+        {
+            int next = FindWrapped(start + (reverse ? -length : length), reverse);
+            if (next == start) break;
+            start = next;
+        }
+        preferred = -1;
+        if (op != null)
+        {
+            if (op == "yank") At = start;
+            Operate(op, start, start + length);
+            return;
+        }
+        int last = Back(start + length);
+        if (!Visual) anchor = reverse ? last : start;
+        lineVisual = false;
+        At = reverse ? start : last;
+    }
+
     private void Search(string value, bool reverse, int n, int? wordStart = null)
     {
         if (value.Length != 0)
@@ -237,8 +285,7 @@ internal sealed partial class ViDesk
         int target = wordStart ?? At;
         for (int i = 0; i < n; i++)
         {
-            int next = Text.Find(pattern, target + (reverse ? -1 : 1), reverse, ignoreCase, continuesWord);
-            if (next < 0) next = Text.Find(pattern, reverse ? Text.Length : 0, reverse, ignoreCase, continuesWord);
+            int next = FindWrapped(target + (reverse ? -1 : 1), reverse);
             if (next < 0) { Message = "Pattern not found"; return; }
             if (next == target) break;
             target = next;

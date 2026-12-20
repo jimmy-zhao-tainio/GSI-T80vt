@@ -50,6 +50,7 @@ internal sealed class Structure
     private readonly bool[] comments, literal;
     private readonly int[] paired;
     internal Form Root { get; }
+    internal int UnexpectedClose { get; private set; } = -1;
 
     internal Structure(string text)
     {
@@ -131,6 +132,7 @@ internal sealed class Structure
             }
             if (c == ')')
             {
+                if (UnexpectedClose < 0 && (scope == Root || scope.Arity > 0)) UnexpectedClose = i;
                 while (scope.Arity > 0) Finish(false);
                 if (scope == Root) { Begin(i++); Finish(false); continue; }
                 scope.Close = i;

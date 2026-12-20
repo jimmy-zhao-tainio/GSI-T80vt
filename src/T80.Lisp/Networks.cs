@@ -25,7 +25,7 @@ internal static class Networks
         }
     }
 
-    internal static Panel Create(object? nodes, object? links, object? name, object? layout)
+    internal static Panel Create(object? nodes, object? links, object? name, object? layout, object? curved)
     {
         string part = Text(name, "name", 128, required: true);
         if (layout is not string style || style is not ("force" or "fan" or "bundle" or "hops"))
@@ -56,7 +56,13 @@ internal static class Networks
             if (from == to) throw new ArgumentException($"Network self-link at '{points[from].Id}'.");
             edges.Add(new(from, to, tail.Cdr is Cons third ? Weight(third.Car) : 1));
         }
-        return new Panel("network", Name: part, Network: new(points.ToArray(), edges.ToArray(), style));
+        return new Panel("network", Name: part, Network: new(points.ToArray(), edges.ToArray(), style,
+            curved switch
+            {
+                Symbol { HomePackage.Name: "KEYWORD", Name: "AUTO" } => null,
+                null or Nil or false => false,
+                _ => true
+            }));
     }
 
     // Walk the original conses once. The limit also bounds circular lists.

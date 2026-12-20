@@ -13,6 +13,10 @@ internal sealed partial class NetworkView : IDisposable
     private Vector2 center, origin;
     private float scale, zoom = 1;
     private bool automatic = true, paused, pressed;
+    private readonly Dictionary<NetworkMode, bool> linkStyles = [];
+    internal bool Curved => mode != NetworkMode.Bundle &&
+        linkStyles.GetValueOrDefault(mode, Layout.Scene.Curved ?? mode is NetworkMode.Force or NetworkMode.Hops);
+    private float bend;
     private int gain;
     private float displayGain, isolation;
     private string? selected, held;
@@ -177,6 +181,7 @@ internal sealed partial class NetworkView : IDisposable
                 zoom = 1;
                 rebuild = true;
                 break;
+            case "B" when mode != NetworkMode.Bundle: linkStyles[mode] = !Curved; break;
             case "SPACE": paused = !paused; break;
             case "C": Toggle(Layout.IndexOf(selected)); break;
             case "G":
@@ -214,10 +219,10 @@ internal sealed partial class NetworkView : IDisposable
         var field = bounds with { Height = bounds.Height - bar };
         if (field.Width < 1 || field.Height < 1) return;
         double dt = Math.Clamp(seconds - (previous ?? seconds), 0, .067);
-        previous = seconds;
         if (!ReferenceEquals(scene, Layout.Scene))
         {
             var old = Layout.Scene;
+            if (old.Curved != scene.Curved) linkStyles.Clear();
             if (old.Layout != scene.Layout)
                 Switch(scene.Layout switch
                 {
@@ -234,9 +239,15 @@ internal sealed partial class NetworkView : IDisposable
                 if (map != null) rebuild = true;
             }
         }
+        if (previous == null) bend = Curved ? 1 : 0;
+        previous = seconds;
         if (rebuild || mode == NetworkMode.Fan && plot.Size != field.Size) Arrange(field);
         if (transition < 1) transition = Math.Min(1, transition + (float)dt / .42f);
         Animating = Layout.Advance(dt, paused || map != null, Layout.IndexOf(held)) || transition < 1;
+        float goalBend = Curved ? 1 : 0;
+        float step = (float)dt * 5;
+        bend += Math.Clamp(goalBend - bend, -step, step);
+        Animating |= bend != goalBend;
         // Change exposure in place, keeping projections and hit tests current.
         float Approach(float value, float goal)
         {

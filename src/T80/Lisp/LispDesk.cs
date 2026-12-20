@@ -14,13 +14,12 @@ internal sealed class LispDesk(Transcript transcript, Action redraw) : IDisposab
     internal LispSession Image => image;
     private string? file;
     private Tile? last, returnTo;
-    private string[] bindings = [];
     private bool closed, busy;
     private int inFlight;
     private string? pathEntry;
     private bool saving;
     private string? loaded;
-    private const int MaxSource = 1_048_576;
+    internal const int MaxSource = 1_048_576;
     internal EditorView Editor { get; } = new();
     internal bool Visible { get; private set; }
     internal bool Dirty => Editor.Buffer.Text != (loaded ?? "").ReplaceLineEndings("\n");
@@ -140,7 +139,6 @@ internal sealed class LispDesk(Transcript transcript, Action redraw) : IDisposab
             var answer = await image.Ask(request);
             if (closed) return false;
             bool same = b == Editor.Buffer && before == b.Text && b.Caret == originalCaret && originalAnchor == b.Anchor;
-            if (answer.Bindings != null) bindings = answer.Bindings;
             if (answer.Error != null)
             {
                 if (same)
@@ -196,7 +194,6 @@ internal sealed class LispDesk(Transcript transcript, Action redraw) : IDisposab
     internal void Reset()
     {
         image.Reset();
-        bindings = [];
         Editor.Message = "Lisp image ended";
         redraw();
     }
@@ -240,7 +237,7 @@ internal sealed class LispDesk(Transcript transcript, Action redraw) : IDisposab
         }
         else if (keys == (Keys.Control | Keys.Enter)) _ = Evaluate(false);
         else if (keys == (Keys.Shift | Keys.Enter)) _ = Evaluate(false, true);
-        else if (keys == key && bindings.Contains(key.ToString())) _ = Evaluate(false, false, key.ToString());
+        else if (keys == key && image.EditorBindings.Contains(key.ToString())) _ = Evaluate(false, false, key.ToString());
         else if (key is Keys.Left or Keys.Right or Keys.Up or Keys.Down or Keys.Home or Keys.End or Keys.PageDown or Keys.PageUp
                  && (keys & Keys.Alt) == 0 && !(ctrl && key is Keys.Left or Keys.Right or Keys.Up or Keys.Down))
             Editor.Move(key, shift, ctrl);

@@ -10,6 +10,12 @@ public sealed class ViMapTests
     public void ColdMapKeepsCaseQuotesAndStrictPrefixes()
     {
         var map = new ViMap();
+        Assert.Equal("command-history", map.Key("q:"));
+        Assert.Equal("search-history", map.Key("q/"));
+        Assert.Equal("repeat-ex", map.Key("@:"));
+        Assert.Equal("history", map.Command("history"));
+        Assert.Equal("select-match", map.Key("gn"));
+        Assert.Equal("select-match-back", map.Key("gN"));
         Assert.Equal("word", map.Key("w"));
         Assert.Equal("WORD", map.Key("W"));
         Assert.Equal("write", map.Command("w"));
@@ -94,6 +100,8 @@ public sealed class ViMapTests
             (vi-command "slug" nil)
             (vi-bind "gx" nil)
             (vi-bind "gg" nil)
+            (vi-bind "gn" nil)
+            (vi-bind "gN" nil)
             (vi-bind "gj" nil)
             (vi-bind "gk" nil)
             (vi-bind "J" "misspelled-action")

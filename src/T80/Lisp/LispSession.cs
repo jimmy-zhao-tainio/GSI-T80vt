@@ -13,6 +13,9 @@ internal sealed class LispSession : IDisposable
     private ScopeWire scopes = new();
     private bool closed;
     internal int Generation { get; private set; }
+    internal ViHistoryData? History { get; set; }
+    private ViHistoryData? deliveredHistory;
+    internal string[] EditorBindings { get; private set; } = [];
     internal event Action<Reply>? Replied;
     internal event Action? Resetting;
     internal Func<SearchCall, string>? Search { get; set; }
@@ -56,6 +59,10 @@ internal sealed class LispSession : IDisposable
         {
             if (closed || image != Generation) return new Reply(Error: "Lisp image was reset.");
             var worker = process ??= Start();
+            // The window retains a cold copy for Up/Down. Send changes only
+            // when the running Lisp image needs a new snapshot.
+            if (History is { } history && history != deliveredHistory)
+                request = request with { History = history };
             await Write(worker, request);
             // Interrupt only while this invocation owns the image. Keep
             // reading through its reply to preserve the protocol framing.
@@ -72,7 +79,9 @@ internal sealed class LispSession : IDisposable
                     await Write(worker, new Request("search-answer", Answer: answer));
                     continue;
                 }
+                if (request.History != null && reply.Error == null) deliveredHistory = request.History;
                 reply = scopes.Decode(reply);
+                if (reply.Bindings != null) EditorBindings = reply.Bindings;
                 Replied?.Invoke(reply);
                 return reply;
             }
@@ -116,6 +125,8 @@ internal sealed class LispSession : IDisposable
     internal void Reset()
     {
         Generation++;
+        deliveredHistory = null;
+        EditorBindings = [];
         scopes = new ScopeWire();
         Resetting?.Invoke();
         if (process is not { } worker) return;

@@ -163,6 +163,116 @@ public sealed class MarkdownViewTests : IDisposable
     }
 
     [Fact]
+    public void MouseAndKeyboardCopyTheDisplayedTextWithoutEditingSource()
+    {
+        const string original = "A **bold** [label](./secret.txt) &amp; `code`";
+        Start(original);
+        string? copied = null;
+        vi.CopyToClipboard = text => copied = text;
+        Feed(":md\n");
+        Paint();
+        long revision = Pane.Document.Revision;
+        vi.Pick(new(3 * 8, 0)); // b
+        Assert.True(vi.Selecting);
+        vi.DragSelection(new Point(19 * 8, 0)); // e in code
+        vi.ReleaseSelection();
+        Feed("dix");
+        vi.Paste("paste");
+        Assert.Equal(revision, Pane.Document.Revision);
+        Feed("y");
+        Assert.Equal("bold label & code", copied);
+        Assert.True(Pane.Markdown);
+        Assert.Equal(original.IndexOf("bold", StringComparison.Ordinal), Pane.Caret);
+        Feed("q$P");
+        Assert.Contains("bold label & code", Text);
+        Feed("ugg0:md\n");
+        Paint();
+        Feed("wvey");
+        Assert.True(Pane.Markdown);
+        Feed("q$P");
+        Assert.Equal(original.Insert(original.Length - 1, "bold"), Text);
+    }
+
+    [Fact]
+    public void CopyPreservesParagraphsAndCodeWithoutAddingSoftLineBreaks()
+    {
+        const string original = "# Title\n\nOne **two** three four five six longwordacrossrows.\n\n" +
+            "```txt\nabcdefghijklmnopqrstu\n  indented\n```";
+        Start(original);
+        Feed(":md\n");
+        Paint(13, 9);
+        Feed("ggvGy");
+        Assert.True(Pane.Markdown);
+        Feed("qggP");
+        Assert.Equal("Title\n\nOne two three four five six longwordacrossrows.\n\nabcdefghijklmnopqrstu\n  indented" + original, Text);
+    }
+
+    [Fact]
+    public void ActiveReadingCaretAndVisualMotionSkipHiddenDelimitersAndRules()
+    {
+        Start("# Heading\n\nA **bold** [label](url) end");
+        Feed(":md\n");
+        Paint();
+        vi.Pick(new Point(6 * 8, 2 * 16));
+        Paint();
+        Assert.Equal(Text.IndexOf("d**", StringComparison.Ordinal), Pane.Caret);
+        using var bitmap = new Bitmap(960, 640);
+        using var g = Graphics.FromImage(bitmap);
+        font.Present(g);
+        Assert.Equal(VgaSurface.White, bitmap.GetPixel(6 * 8, 2 * 16).ToArgb());
+        vi.ReleaseSelection();
+        Feed("vll");
+        Assert.Equal(Text.IndexOf("label", StringComparison.Ordinal), Pane.Caret);
+        Feed("\e");
+        Assert.True(Pane.Markdown);
+        Feed("0vk$");
+        Assert.Equal(Text.IndexOf("g\n", StringComparison.Ordinal), Pane.Caret);
+        Feed("\e\e");
+        Assert.False(Pane.Markdown);
+    }
+
+    [Fact]
+    public void ClipboardFollowsDisplayedWordsAndShiftClickAcrossAReflow()
+    {
+        const string original = "Alpha [**Bravo**](target) Charlie\nDelta echoed twice.";
+        Start(original);
+        string? copied = null;
+        vi.CopyToClipboard = text => copied = text;
+        Feed(":md\n");
+        Paint();
+        vi.Pick(new Point(10 * 8, 0));
+        vi.ReleaseSelection();
+        Feed("viw");
+        vi.Key(Keys.Control | Keys.C);
+        Assert.Equal("Bravo", copied);
+        Assert.True(Pane.Markdown);
+        Assert.Equal(original.IndexOf("Bravo", StringComparison.Ordinal), Pane.Caret);
+        vi.Pick(new Point(25 * 8, 0), extend: true);
+        vi.ReleaseSelection();
+        Paint(12, 8);
+        Feed("\"+y");
+        Assert.Equal("Bravo Charlie Delta", copied);
+        Assert.Equal(original, Text);
+    }
+
+    [Fact]
+    public void BackwardsSelectionAndLineSelectionSkipTableRulesAndPadding()
+    {
+        const string original = "| Key | Value |\n| --- | --- |\n| A | **123** |\n| B | [four](url) |";
+        Start(original);
+        string? copied = null;
+        vi.CopyToClipboard = text => copied = text;
+        Feed(":md\n");
+        Paint();
+        Feed("Gvgg");
+        vi.Key(Keys.Control | Keys.C);
+        Assert.Equal("Key\tValue\r\nA\t123\r\nB\tfour", copied);
+        Feed("GV\"+y");
+        Assert.Equal("B\tfour\r\n", copied);
+        Assert.Equal(original, Text);
+    }
+
+    [Fact]
     public void SavingFromAReadingPanePreservesTheExactMarkdownFile()
     {
         string path = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.md");

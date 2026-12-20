@@ -8,9 +8,36 @@ The [modal editor](VI.md) uses this same image. Evaluate a `vi-bind` or `vi-comm
 
 Wrap a zero-argument function in [`vi-interactive`](VI.md#interactive-lisp-commands) to give it access to the active Vi buffer, cursor, selection, edits and status line when invoked from Vi. The [checklist extension](samples/vi-tasks.lisp) is a working example.
 
-See [Monochrome charts](BI.md) for the 24-chart Lisp gallery and the row formats accepted by `bi`.
+See [Monochrome charts](BI.md) for the 36-chart Lisp gallery and the row formats accepted by `bi`.
 
-## First session
+## Console
+
+At the T80 PowerShell prompt, type `lisp` and press **Enter**. At `CL>`, paste both lines and press **Enter** once.
+
+```lisp
+(defparameter *signal* '(12 17 9 23 14 19))
+(graph *signal*)
+```
+
+The first line names six readings. The second plots them. Press **Home** to read 12, then **Right** to read 17. Press **q** to leave the graph in the transcript. The readings are still in memory. At `CL>`, try the same sweep backwards.
+
+```lisp
+(graph (reverse *signal*))
+```
+
+Press **q**, then **Esc** at `CL>` to return to PowerShell. Definitions stay in the window's Lisp image. The [graph controls](GRAPH.md#operation) work in either plot.
+
+**Alt+V** at a waiting PowerShell prompt opens `CL>` with the clipboard ready to edit. Any PowerShell draft stays in place. Ordinary paste goes to the current prompt. Both ways into Lisp use the shell's current filesystem directory for relative pathnames.
+
+| Input at `CL>` | Operation |
+| --- | --- |
+| **Enter** | Evaluate the input. Continue on the next line if a form is still open. |
+| **Shift+Enter**, **Ctrl+Enter** | Insert a line break, or submit the input directly to the Lisp reader. |
+| **Up**, **Down** | Move through the input. At the first or last line, recall an earlier or later submission. |
+| **Ctrl+C** | Copy a selection, clear the draft or interrupt a running form. |
+| **Esc** | Discard the draft and return to PowerShell when idle. |
+
+## Running files
 
 Run these from the project directory after [publishing](README.md#build-and-test).
 
@@ -22,7 +49,7 @@ Run these from the project directory after [publishing](README.md#build-and-test
 
 `-Lisp` opens an editor. The optional file is loaded as text. `-Run` explicitly evaluates a file and displays its result.
 
-At a T80 PowerShell prompt, `lisp` runs a file in the current window's Lisp image.
+At a T80 PowerShell prompt, `lisp path` runs a file in the current window’s Lisp image.
 
 ```powershell
 lisp .\samples\scope.lisp
@@ -111,6 +138,26 @@ Open [keys.lisp](samples/keys.lisp) with `-Lisp`. F5 installs two functions. Put
 
 The first form installs a source transformation. The second removes it. F1 through F4 and F7 through F9 are available. Each function receives the selected source or current form and returns a string. The editor applies the replacement as one undoable change only if the buffer and selection still match the request. Bindings live as long as this Lisp image. The layout, input handling and structural scanner remain native.
 
+### Vi history
+
+The console and Vi share the same Lisp image. At `CL>`, ask for the last five `set` commands and the last three searches.
+
+```lisp
+(vi-history :command :prefix "set " :limit 5)
+(vi-history :search :limit 3)
+```
+
+Each call returns fresh strings in chronological order, without the prompt character. `(vi-history)` returns the command list. Prefixes are case-sensitive.
+
+Vi calls [`vi-history-window`](src/T80.Lisp/vi-history.lisp) when you open [a history split](VI.md#command-history). Evaluate this definition to display only the last ten matching lines.
+
+```lisp
+(defun vi-history-window (kind prefix)
+  (vi-history kind :prefix prefix :limit 10))
+```
+
+The next `q:`, `q/`, `q?` or `:history` uses that definition. Return up to 100 single-line strings. Vi places the caret on the last row. Up and Down still recall the full history directly in the prompt.
+
 ## Instruments as values
 
 The native vocabulary lives in [instrument.lisp](src/T80.Lisp/instrument.lisp) in `CL-USER`. Construction, operation and presentation are separate.
@@ -159,11 +206,14 @@ HOPS starts at the selected station or, on first use without a selection, the st
 | Wheel | Magnify about the pointer. Names appear as space permits, hubs first. |
 | Double-click a station, C | Fold or open its group |
 | G | Fold all groups, or open them when all are folded |
+| B | Switch between straight and curved links in FORCE, FAN and HOPS |
 | Space | Hold or resume the simulation |
 | `[`, `]` | Change link gain in 3 dB steps |
 | 0, R | Clear the selection and resume automatic framing. R also restores 0 dB. |
 
-Supply nodes and undirected links in Common Lisp. Choose the initial view with `:layout :force` (default), `:fan`, `:bundle` or `:hops`. In FORCE, node weight affects the size of the mark. Link weight affects attraction and brightness. Groups attract their members toward a common centre.
+FORCE and HOPS start with curved links. FAN starts with straight spokes. Each view remembers its own **B** setting as stations enter and leave. In FORCE, press **Space** to hold the stations, then **B** to compare the two drawings. BUNDLE always routes links by sector.
+
+Supply nodes and undirected links in Common Lisp. Choose the initial view with `:layout :force` (default), `:fan`, `:bundle` or `:hops`. The default `:curved :auto` follows the view. Use `:curved t` or `:curved nil` to start all three views with curved or straight links. In FORCE, node weight affects the size of the mark. Link weight affects attraction and brightness. Groups attract their members toward a common centre.
 
 ```lisp
 (network '((:id 1 :label "North" :group "West")

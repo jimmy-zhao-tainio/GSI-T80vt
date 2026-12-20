@@ -45,6 +45,70 @@ public sealed class ViCommandTests : IDisposable
     }
 
     [Fact]
+    public void PlainYankCopiesToWindowsAndRegisterZeroSurvivesADelete()
+    {
+        Start("alpha beta gamma\r\ndelta\r\n");
+        var copies = new List<string>();
+        vi.CopyToClipboard = copies.Add;
+        Feed("yiwwdiw");
+        Assert.Equal("alpha  gamma\ndelta\n", Body);
+        Feed("\"0P");
+        Assert.Equal("alpha alpha gamma\ndelta\n", Body);
+        Assert.Equal(["alpha"], copies);
+        Feed("Gyyggv4ly");
+        Assert.Equal(["alpha", "delta\r\n", "alpha"], copies);
+        Feed("G\"ayiwgg\"_yy");
+        Assert.Equal(3, copies.Count);
+        Feed("\"aP");
+        Assert.StartsWith("deltaalpha", Body);
+    }
+
+    [Fact]
+    public void ClipboardOptionControlsOnlyImplicitCopies()
+    {
+        Start("one two");
+        var copies = new List<string>();
+        vi.CopyToClipboard = copies.Add;
+        Feed(":set clipboard?\n");
+        Assert.Equal("clipboard=unnamedplus", vi.Message);
+        Feed(":set clipboard=\nyiwP");
+        Assert.Null(vi.Message);
+        Assert.Equal("oneone two", Body);
+        Assert.Empty(copies);
+        Feed("w\"+yiw");
+        Assert.Equal(["two"], copies);
+        Feed(":set clipboard=unnamedplus\n0/two\nygn");
+        Assert.Null(vi.Message);
+        Assert.Equal(["two", "two"], copies);
+        Feed("ciwthree\e");
+        Assert.Equal(2, copies.Count);
+    }
+
+    [Fact]
+    public void LineYanksPreserveTextAndOnlyConvertDocumentNewlines()
+    {
+        const string text = "one\u2028two\nthree\n";
+        File.WriteAllText(FileName, text);
+        vi.Open(FileName);
+        Assert.Equal(text, Body);
+        string? copied = null;
+        vi.CopyToClipboard = text => copied = text;
+        Feed("2yy");
+        Assert.Equal("one\u2028two\r\nthree\r\n", copied);
+    }
+
+    [Fact]
+    public void ABusyClipboardDoesNotLoseTheLocalYank()
+    {
+        Start("alpha beta");
+        vi.CopyToClipboard = _ => throw new System.Runtime.InteropServices.ExternalException("busy");
+        Feed("yiw");
+        Assert.Contains("clipboard", vi.Message, StringComparison.OrdinalIgnoreCase);
+        Feed("P");
+        Assert.Equal("alphaalpha beta", Body);
+    }
+
+    [Fact]
     public void WrapIsLocalToEachSplitAndLeavesTheFileAndUndoHistoryAlone()
     {
         const string text = "one two three four five six\r\nsecond line\r\n";

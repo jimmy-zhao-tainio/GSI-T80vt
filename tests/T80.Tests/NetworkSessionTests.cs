@@ -32,6 +32,9 @@ public sealed class NetworkSessionTests
         Assert.Equal("sites", first.View!.Name);
         var graph = first.View.Network!;
         Assert.Equal("force", graph.Layout);
+        Assert.Null(graph.Curved);
+        var straight = await Ask(image, new("eval", "(network nil nil :curved nil)"));
+        Assert.False(straight.View!.Network!.Curved);
         Assert.Equal(new NetworkNode("7", "Receiver", "West", 1.5f), graph.Nodes[0]);
         Assert.Equal(new NetworkNode("East", "East", "", 1), graph.Nodes[1]);
         Assert.Equal(new NetworkLink(0, 1, .5f), Assert.Single(graph.Links));
@@ -43,8 +46,9 @@ public sealed class NetworkSessionTests
         Assert.Equal(new[] { new NetworkLink(2, 0, 1), new NetworkLink(1, 2, .5f) }, after.Links);
         foreach (var style in new[] { "force", "fan", "bundle", "hops" })
         {
-            var sample = await Ask(image, new("eval", $"(network '((:id 1)) nil :layout :{style})"));
+            var sample = await Ask(image, new("eval", $"(network '((:id 1)) nil :layout :{style} :curved t)"));
             Assert.Equal(style, sample.View!.Network!.Layout);
+            Assert.True(sample.View.Network.Curved);
         }
     }
 

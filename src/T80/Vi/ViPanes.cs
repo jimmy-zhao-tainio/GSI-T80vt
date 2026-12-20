@@ -154,7 +154,7 @@ internal sealed class ViPanes : IDisposable
         var r = Current.Bounds;
         int x = Math.Clamp(point.X, r.Left, r.Right - 1);
         int y = Math.Clamp(point.Y, r.Top, r.Bottom - 1);
-        int dx = Current.SoftWrap ? 0 : point.X - x, dy = point.Y - y;
+        int dx = Current.SoftWrap || Current.Markdown ? 0 : point.X - x, dy = point.Y - y;
         // Advance on timer ticks, independent of how many mouse moves
         // Windows delivers. Distance beyond the edge sets the speed.
         static int Step(int distance, int cell) =>
@@ -211,7 +211,7 @@ internal sealed class ViPanes : IDisposable
     }
 
     internal void Draw(VgaSurface font, Rectangle area, bool cursor, bool insert, string? prompt, string? message,
-        int selectionStart, int selectionEnd, ViStatus? status = null, int promptCaret = -1)
+        int selectionStart, int selectionEnd, ViStatus? status = null, int promptCaret = -1, MdVisual? reading = null)
     {
         bool command = !string.IsNullOrEmpty(prompt);
         string? text = command ? prompt : message;
@@ -230,7 +230,7 @@ internal sealed class ViPanes : IDisposable
         foreach (var divider in dividers) font.Fill(divider, VgaSurface.Dim);
         foreach (var pane in panes)
         {
-            pane.Draw(font, pane == Current, cursor && !command, insert, selectionStart, selectionEnd);
+            pane.Draw(font, pane == Current, cursor && !command, insert, selectionStart, selectionEnd, reading);
             if (status is { } bar && bars.TryGetValue(pane, out var bounds))
                 bar.Draw(font, bounds, pane, pane == Current);
         }
@@ -261,7 +261,7 @@ internal sealed class ViPanes : IDisposable
         }
         font.Print(text[start..], strip.X, strip.Y, strip.Width, command ? VgaSurface.White : VgaSurface.Dim);
         if (command && cursor && strip.Width >= cw)
-            font.Fill(new Rectangle(strip.X + column * cw, strip.Y, font.Scale, height), VgaSurface.White);
+            ViPane.DrawInsertCaret(font, strip.X + column * cw, strip.Y);
     }
 
     public void Dispose()

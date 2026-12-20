@@ -91,7 +91,15 @@ function global:Receive-T80Selection([byte]$Kind = 68) {
     $pipe = [IO.Pipes.NamedPipeClientStream]::new('.', '__PIPE__', [IO.Pipes.PipeDirection]::InOut)
     try {
         $pipe.Connect(500)
-        $pipe.WriteByte($Kind)
+        if ($Kind -eq 82 -and $PWD.Provider.Name -eq 'FileSystem') {
+            # C is a read start with the shell's current filesystem directory.
+            $bytes = [Text.Encoding]::UTF8.GetBytes($PWD.ProviderPath)
+            $w = [IO.BinaryWriter]::new($pipe)
+            $w.Write([byte]67)
+            $w.Write([int]$bytes.Length)
+            $w.Write($bytes)
+            $w.Flush()
+        } else { $pipe.WriteByte($Kind) }
         $r = [IO.BinaryReader]::new($pipe)
         $n = $r.ReadInt32()
         if ($n -gt 0 -and $n -le 131073) { [Text.Encoding]::UTF8.GetString($r.ReadBytes($n)) }

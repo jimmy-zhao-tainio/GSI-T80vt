@@ -11,6 +11,39 @@ public sealed class LispShellTests : IDisposable
     private readonly DirectoryInfo root = Directory.CreateTempSubdirectory("T80 Lisp shell ");
 
     [Fact]
+    public async Task BareLispAndTheIdlePromptUseTheShellsCurrentFilesystemDirectory()
+    {
+        var folder = root.CreateSubdirectory("blå [one] ' $");
+        var requests = await Run("""
+            Set-PSReadLineOption -HistorySaveStyle SaveNothing
+            Set-Location -LiteralPath 'blå [one] '' $'
+            """, input: async (pipe, session) =>
+            {
+                using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+                async Task Ready(string? directory)
+                {
+                    while (!pipe.Reading || pipe.PromptDirectory != directory)
+                        await Task.Delay(20, timeout.Token);
+                }
+                void Send(string command) => session.Write(Encoding.UTF8.GetBytes(command + "\r"));
+
+                await Ready(folder.FullName);
+                Send("lisp; Push-Location Env:");
+                await Ready(null);
+                Send("Pop-Location; Set-Location ..");
+                await Ready(root.FullName);
+                Send("Invoke-T80Lisp; exit 17");
+                await session.ExitCode.WaitAsync(timeout.Token);
+                Assert.False(pipe.Reading);
+                Assert.Null(pipe.PromptDirectory);
+            });
+
+        Assert.Collection(requests,
+            first => Check(first, folder.FullName, runLisp: false, prompt: true),
+            second => Check(second, root.FullName, runLisp: false, prompt: true));
+    }
+
+    [Fact]
     public async Task OnlyExplicitRunResolvesALiteralLispFileAgainstTheShellDirectory()
     {
         const string name = "blå's $probe [3].lisp";
@@ -82,12 +115,16 @@ public sealed class LispShellTests : IDisposable
         root.CreateSubdirectory("folder.lisp");
         string path = Path.Combine(root.FullName, "code1.lisp");
         File.WriteAllText(path, "42");
+        File.WriteAllText(Path.Combine(root.FullName, "PATH"), "42");
 
         var requests = await Run("""
-            foreach ($name in 'absent.lisp', 'folder.lisp', 'code[1].lisp', '*.lisp') {
+            foreach ($name in 'absent.lisp', 'folder.lisp', 'code[1].lisp', '*.lisp', '', $null, 'Env:PATH') {
                 try { lisp $name; exit 30 } catch {}
             }
             try { lisp 'code1.lisp' 'code1.lisp'; exit 31 } catch {}
+            Push-Location Env:
+            try { lisp; exit 32 } catch {}
+            Pop-Location
             lisp 'code1.lisp'
             """);
 
@@ -96,11 +133,13 @@ public sealed class LispShellTests : IDisposable
     }
 
     [Theory]
-    [InlineData(0)]
-    [InlineData(2)]
-    public async Task BrokerRequiresOneRunTargetBeforeReadingAnyPaths(byte count)
+    [InlineData('F', 0)]
+    [InlineData('F', 2)]
+    [InlineData('P', 0)]
+    [InlineData('P', 2)]
+    public async Task BrokerRequiresOneLispTargetBeforeReadingAnyPaths(char action, byte count)
     {
-        using var wire = new MemoryStream([(byte)'F', count, 0, 0, 0]);
+        using var wire = new MemoryStream([(byte)action, count, 0, 0, 0]);
         await Assert.ThrowsAsync<InvalidDataException>(() => ViewPipe.ReadRequest(wire, CancellationToken.None));
     }
 
@@ -113,16 +152,20 @@ public sealed class LispShellTests : IDisposable
         File.WriteAllText(path, "42");
         var requests = await Run("""
             if ((lisp 'unchanged') -ne 'unchanged') { exit 32 }
+            Invoke-T80Lisp
             Invoke-T80Lisp 'test.lisp'
             """, setup);
 
-        Check(Assert.Single(requests), path, runLisp: true);
+        Assert.Collection(requests,
+            prompt => Check(prompt, root.FullName, runLisp: false, prompt: true),
+            run => Check(run, path, runLisp: true));
     }
 
-    private static void Check(ViewRequest request, string path, bool runLisp, bool inspect = false)
+    private static void Check(ViewRequest request, string path, bool runLisp, bool inspect = false, bool prompt = false)
     {
         Assert.Equal(path, Assert.Single(request.Paths));
         Assert.Equal(runLisp, request.RunLisp);
+        Assert.Equal(prompt, request.LispPrompt);
         Assert.Equal(inspect, request.Inspect);
         Assert.False(request.Edit);
         Assert.False(request.Scratch);
@@ -130,7 +173,7 @@ public sealed class LispShellTests : IDisposable
     }
 
     private async Task<List<ViewRequest>> Run(string commands, string setup = "",
-        Func<Task<bool>>? display = null, Action<string>? observe = null)
+        Func<Task<bool>>? display = null, Action<string>? observe = null, Func<ViewPipe, PtySession, Task>? input = null)
     {
         var requests = new List<ViewRequest>();
         using var pipe = new ViewPipe(request =>
@@ -149,7 +192,7 @@ public sealed class LispShellTests : IDisposable
             {{bootstrap}}
             $ErrorActionPreference = 'Stop'
             {{commands}}
-            exit 17
+            {{(input == null ? "exit 17" : "")}}
             """;
         shell.Arguments[^1] = Convert.ToBase64String(Encoding.Unicode.GetBytes(script));
         using var session = PtySession.Start(shell.Executable, shell.Arguments, root.FullName, 100, 30);
@@ -169,7 +212,8 @@ public sealed class LispShellTests : IDisposable
             }
         }
 
-        await Task.WhenAll(Drain(), session.ExitCode).WaitAsync(TimeSpan.FromSeconds(20));
+        await Task.WhenAll(Drain(), session.ExitCode, input?.Invoke(pipe, session) ?? Task.CompletedTask)
+            .WaitAsync(TimeSpan.FromSeconds(20));
         int exitCode = await session.ExitCode;
         Assert.True(exitCode == 17, $"PowerShell exited {exitCode}. {output}");
         return requests;

@@ -236,7 +236,9 @@ Lisp draws the sky once and calculates the image positions and critical curve. T
 
 ## Programming instruments
 
-Vi and the Lisp editor share a Lisp image in each window. Press **Ctrl+Shift+L** at the prompt for the Lisp editor. The PowerShell command `lisp path` runs a file in the same window. In Vi, **Space** then `e` evaluates the enclosing form, **Ctrl+Enter** evaluates the selection or current line and **F5** evaluates the whole buffer. Use `-Lisp` to open a file as text or `-Run` to evaluate it with your account's permissions.
+Type `lisp` at PowerShell for a [Common Lisp prompt](LISP.md#console), or press **Alt+V** to open it with the clipboard ready to edit. Press **Enter** to evaluate. The prompt, Vi and the Lisp editor share one Lisp image per window.
+
+Press **Ctrl+Shift+L** at the prompt for the Lisp editor. The PowerShell command `lisp path` runs a file in the same window. In Vi, **Space** then `e` evaluates the enclosing form, **Ctrl+Enter** evaluates the selection or current line and **F5** evaluates the whole buffer. Use `-Lisp` to open a file as text or `-Run` to evaluate it with your account's permissions.
 
 | Interface | Operation |
 | --- | --- |

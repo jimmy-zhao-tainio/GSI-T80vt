@@ -28,6 +28,8 @@ internal sealed class EditBuffer
     internal static (int Start, int Length)[] Forms(string text) =>
         new Structure(text).Root.Children.Select(form => (form.Start, form.Length)).ToArray();
 
+    internal bool Complete => Syntax.Root.Complete;
+    internal int UnexpectedClose => Syntax.UnexpectedClose;
     internal int Mate(int position) => (uint)position < Text.Length && Text[position] is '(' or ')'
         ? Syntax.Pair(position) : -1;
     internal bool Muted(int position) => Syntax.Muted(position);

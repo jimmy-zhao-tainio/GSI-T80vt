@@ -4,7 +4,6 @@ namespace T80.Vi;
 
 internal sealed partial class ViDesk
 {
-    private const int HistoryLimit = 100, HistoryEntryLimit = 4096;
     private readonly List<string> commandHistory = [], searchHistory = [];
     private (string Draft, int Caret, int Index)? browsing;
     private int promptCaret; // UTF-16 offset, including the protected prompt character.
@@ -43,13 +42,7 @@ internal sealed partial class ViDesk
     {
         prompt = null;
         string value = text[1..];
-        if (value.Length is > 0 and <= HistoryEntryLimit)
-        {
-            var history = History(text[0]);
-            history.Remove(value);
-            history.Add(value);
-            if (history.Count > HistoryLimit) history.RemoveAt(0);
-        }
+        if (historyWindow == null) RememberHistory(text[0], value);
 
         // Repeat and macros need the accepted text. Replaying an Up key
         // could select a different command after the history has changed.
@@ -93,7 +86,7 @@ internal sealed partial class ViDesk
             Explore(token);
             return;
         }
-        if (token == "<Tab>" && text[0] == ':')
+        if (historyWindow == null && token == "<Tab>" && text[0] == ':')
         {
             BeginExplorer(text);
             return;

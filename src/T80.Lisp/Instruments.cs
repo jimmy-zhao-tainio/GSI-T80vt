@@ -14,7 +14,7 @@ internal static class Instruments
     {
         RegisterDrawing();
         Scopes.RegisterDrawing();
-        DotclHost.Register("%network", a => Networks.Create(a[0], a[1], a[2], a[3]));
+        DotclHost.Register("%network", a => Networks.Create(a[0], a[1], a[2], a[3], a[4]));
         DotclHost.Register("%text", a => new Panel((string)a[0]!, a.Skip(1).Cast<string>().ToArray()));
         DotclHost.Register("%box", a => new Box((string)a[0]!, a[1..]));
         DotclHost.Register("%live", a => new Live(a[0]!, a[1]));

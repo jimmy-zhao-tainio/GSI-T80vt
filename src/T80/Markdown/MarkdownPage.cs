@@ -3,7 +3,7 @@ namespace T80;
 // A page is an immutable rendering of one source revision at one width.
 // Source runs are sorted separately: the cells of a wrapped table row are
 // displayed in visual order, which can differ from their order in the file.
-internal sealed class MarkdownPage
+internal sealed partial class MarkdownPage
 {
     internal const int MaxLength = 2 * 1024 * 1024;
     private readonly List<MdRow> rows = [];
@@ -74,14 +74,15 @@ internal sealed class MarkdownPage
 
     internal int Position(int row, int column)
     {
-        var line = rows[Math.Clamp(row, 0, Count - 1)];
-        int at = line.Cells.Length == 0 ? line.Source :
-            line.Cells[Math.Clamp(column - margin, 0, line.Cells.Length - 1)].Source;
-        return Math.Clamp(at, 0, length);
+        var p = Nearest(row, column - margin);
+        return Math.Clamp(Source(p), 0, length);
     }
 
-    internal void Draw(VgaSurface font, Rectangle bounds, int top, int highlight = -1, int highlightEnd = -1)
+    internal void Draw(VgaSurface font, Rectangle bounds, int top, int highlight = -1, int highlightEnd = -1,
+        int caret = -1, MdVisual? visual = null)
     {
+        var cursor = caret < 0 ? new MdPoint(-1, -1) : Locate(caret);
+        var (from, to) = visual is { } selection ? Range(selection) : default;
         const int paper = unchecked((int)0xff323232), body = unchecked((int)0xffcecece);
         int w = font.CellWidth, h = font.CellHeight;
         int height = Math.Min(Count - top, bounds.Height / h);
@@ -93,7 +94,11 @@ internal sealed class MarkdownPage
             {
                 var cell = cells[j];
                 var style = cell.Style;
-                bool selected = cell.Source >= highlight && cell.Source < highlightEnd && (style & MdStyle.Decoration) == 0;
+                int r = i + top;
+                bool selected = Content(cell) && (visual.HasValue
+                    ? (r > from.Row || r == from.Row && j >= from.X) && (r < to.Row || r == to.Row && j <= to.X)
+                    : cell.Source >= highlight && cell.Source < highlightEnd);
+                selected |= cursor.Row == r && cursor.X == j;
                 bool reverse = (style & MdStyle.Inverse) != 0;
                 int fg = (style & MdStyle.Dim) != 0 ? VgaSurface.Dim :
                     (style & (MdStyle.Strong | MdStyle.Code | MdStyle.Literal | MdStyle.Link | MdStyle.Task | MdStyle.Emphasis)) != 0

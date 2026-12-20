@@ -24,6 +24,7 @@
     <EmbeddedResource Include="bi-special.lisp" LogicalName="bi-special.lisp" />
     <EmbeddedResource Include="bi-measures.lisp" LogicalName="bi-measures.lisp" />
     <EmbeddedResource Include="observations.lisp" LogicalName="observations.lisp" />
+    <EmbeddedResource Include="vi-history.lisp" LogicalName="vi-history.lisp" />
     <EmbeddedResource Include="vi.lisp" LogicalName="vi.lisp" />
     <None Update="vi.lisp" CopyToOutputDirectory="PreserveNewest" />
     <None Update="DotCL.LICENSE.txt" CopyToOutputDirectory="PreserveNewest" />

@@ -173,7 +173,7 @@ internal sealed partial class Transcript(TerminalScreen screen) : IDisposable
         Focus = tiles[(Array.IndexOf(tiles, Focus) + direction + tiles.Length) % tiles.Length];
     }
 
-    internal void Arrange(Rectangle area, int scale)
+    internal void Arrange(Rectangle area, int scale, int inputRows = 1)
     {
         viewport = area;
         row = scale * 16;
@@ -215,6 +215,9 @@ internal sealed partial class Transcript(TerminalScreen screen) : IDisposable
             while (last > caret && IsBlank(screen.GetLine(last))) last--;
             end = Math.Max(end, (last + 1) * row + extra - area.Height);
         }
+        // A multiline Lisp prompt borrows the shell's cursor row. Reserve
+        // its extra height without resizing or feeding text into ConPTY.
+        if (inputRows > 1) end = Math.Max(end, caretTop + inputRows * row - area.Height);
         start = Math.Clamp(pinned ?? end, minimum, end);
         // A shell may have moved back above a gallery and nonblank output.
         // Keep the entire input row visible without shortening the scroll range.
