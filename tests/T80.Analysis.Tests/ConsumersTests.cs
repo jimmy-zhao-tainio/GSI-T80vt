@@ -237,6 +237,10 @@ public sealed class ConsumersTests : IDisposable
         Assert.Equal(4, row.Cells[0].Sites[0].Line);
         Assert.Equal(7, row.Cells[1].Sites[0].Line);
         Assert.Contains("return a;", row.Cells[1].Sites[0].Original);
+        var a = row.Inputs!.Single(v => v.Name == "a");
+        Assert.Equal([4], a.Guard);
+        Assert.Equal([7], a.Uses);
+        Assert.Equal([5, 6], row.Inputs!.Single(v => v.Name == "b").Uses);
         Assert.Empty(Consumers.Flow(file, "fork", 3, 0, 10).Rows);
         Assert.Empty(Consumers.Flow(file, "fork", 1, 3, 10).Rows);
         Assert.Single(Consumers.Flow(file, "fork", 2, 2, 10).Rows);
@@ -264,6 +268,10 @@ public sealed class ConsumersTests : IDisposable
         Assert.Equal(0, row.Cells[1].Count);
         Assert.Equal([4, 3], row.Cells[0].Sites.Select(s => s.Line));
         Assert.Equal(5, row.Cells[1].Sites[0].Line);
+        var carried = Assert.Single(row.Inputs!);
+        Assert.Equal(3, carried.Origin);
+        Assert.Empty(carried.Guard);
+        Assert.Equal([5], carried.Uses);
         Assert.Equal(3, Sources.Capture(report).Lines.Length);
         Assert.Throws<OperationCanceledException>(() => Consumers.Flow(file, "fork", 1, 0, 5, new(true)));
         Assert.Throws<ArgumentException>(() => Consumers.Flow(file, "typo", 1, 0, 5));
@@ -272,6 +280,27 @@ public sealed class ConsumersTests : IDisposable
         var partial = Consumers.Flow(tree.FullName, "carry", 1, 0, 1);
         Assert.Contains("1 input issues", partial.Notes[0]);
         Assert.All(Assert.Single(partial.Rows).Cells, c => Assert.True(c.Partial));
+    }
+
+    [Fact]
+    public void CarryStopsAtADefiniteReplacementAndCountsRepeatedReads()
+    {
+        var file = Write("overwrite.cs", """
+            class C {
+                void Run(int[] items) {
+                    int prior = 1;
+                    foreach (var item in items) {
+                        var both = prior + prior;
+                        prior = prior + item;
+                        var later = prior;
+                    }
+                }
+            }
+            """);
+        var row = Assert.Single(Consumers.Flow(file, "carry", 1, 0, 10).Rows);
+        var input = Assert.Single(row.Inputs!);
+        Assert.Equal([5, 5, 6], input.Uses);
+        Assert.DoesNotContain(row.Cells[1].Sites, e => e.Line == 7);
     }
 
     public void Dispose() => tree.Delete(true);

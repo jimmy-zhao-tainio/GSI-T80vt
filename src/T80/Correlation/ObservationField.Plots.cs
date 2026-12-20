@@ -13,7 +13,8 @@ internal sealed partial class ObservationField
         public Vector2[] Samples = [];
     }
     private readonly Trace[] traces = [];
-    private string Style => traces.Length == 0 ? Kind : "SPAN";
+    private string Style => Chart ? Kind + (Instrument == "fork" ? "  SANKEY" : "  RIBBON") :
+        traces.Length == 0 ? Kind : "SPAN";
     private Trace? Current => traces.FirstOrDefault(t => t.Row == Index && (rows[Index].Length == 2 || t.Member == member));
 
     private Trace[] BuildSpans()

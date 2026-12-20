@@ -22,7 +22,8 @@ internal sealed partial class ObservationField
     private readonly int[] uncaptured;
     private readonly bool clipped;
     private const int Units = 65536;
-    internal MatrixCamera Camera { get; } = new(Units, Units);
+    private readonly MatrixCamera graphCamera = new(Units, Units);
+    internal MatrixCamera Camera => Chart ? flowCamera : graphCamera;
     internal int Index { get; private set; }
     internal int Count => rows.Length;
     internal int PointCount => sites.Length;
@@ -33,7 +34,7 @@ internal sealed partial class ObservationField
     private int member;
     private Point? drag;
     private int Primary => rows[Index].Length > 0 ? rows[Index][member] : -1;
-    private int Secondary => rows[Index].Length > 1 ? rows[Index][(member + 1) % rows[Index].Length] : -1;
+    private int Secondary => partner >= 0 ? partner : rows[Index].Length > 1 ? rows[Index][(member + 1) % rows[Index].Length] : -1;
 
     internal ObservationField(FieldReport snapshot)
     {
@@ -77,6 +78,8 @@ internal sealed partial class ObservationField
             rows[i] = ids.ToArray();
         }
         sites = [.. vertices];
+        series = snapshot.Series;
+        showChart = series != null;
         // Source order along X. Y is the stable fingerprint of the line
         // spelling. Identical spellings land on the same ordinate.
         int rank = 0;
@@ -127,11 +130,14 @@ internal sealed partial class ObservationField
     private Point Screen(int id) => new(Camera.Bounds.X + (int)((sites[id].X - Camera.Left) / Camera.StepX),
         Camera.Bounds.Y + (int)((sites[id].Y - Camera.Top) / Camera.StepY));
 
-    private void Select(int index, int site = 0)
+    private void Select(int index, int site = 0, int paired = -1, int input = -1)
     {
+        partner = paired;
+        focus = input;
         Index = Math.Clamp(index, 0, Count - 1);
         member = Math.Max(0, site);
         if (traces.Length != 0) AimAtPair();
+        else if (Chart) AimFlow();
         else if (Primary >= 0) Camera.Locate(sites[Primary].X, sites[Primary].Y);
         upper = Preview(Primary);
         lower = Preview(Secondary);
@@ -148,6 +154,7 @@ internal sealed partial class ObservationField
     {
         switch (key)
         {
+            case "v" when series != null: ChangeView(); break;
             case "n" or "j" or "<Down>": Select((Index + 1) % Count); break;
             case "N" or "k" or "<Up>": Select((Index + Count - 1) % Count); break;
             case "<PageDown>": Select(Index + Math.Max(1, listRows - 1)); break;
@@ -167,6 +174,7 @@ internal sealed partial class ObservationField
 
     private void Pick(Point pt)
     {
+        if (Chart) { PickFlow(pt); return; }
         if (traces.Length != 0) { PickCurve(pt); return; }
         int nearest = -1;
         double best = double.MaxValue;
@@ -206,9 +214,9 @@ internal sealed partial class ObservationField
             return true;
         }
         if (!Camera.Bounds.Contains(pt)) return false;
-        int current = Primary, old = Index;
+        int current = Primary, other = Secondary, old = Index, was = focus;
         Pick(pt);
-        return Primary != current || old != Index;
+        return Primary != current || Secondary != other || old != Index || was != focus;
     }
 
     internal void Release() => drag = null;

@@ -135,13 +135,26 @@ Load [vi-flow.lisp](samples/vi-flow.lisp) with `:runtime vi-flow`. From a file i
 
 **CARRY** selects a `foreach` whose source is a parameter named directly. X shows the enumeration. Y shows a use in its body of a local initialized earlier in the same block. Inspect what can happen while obtaining the next element.
 
+FORK opens a **Sankey** diagram for the current finding. Each band joins a shared input to its references in the guard or continuation and ends at a physical source line. Width counts occurrences, including repeated uses on one line. Both regions can execute on the same invocation.
+
+![FORK showing the shared inputs to ExecuteJoin, the guard and continuation and their source lines](docs/images/flow-sankey.png)
+
+CARRY opens a **ribbon** chart. Read from left to right in source order. The bright column is the enumeration. Width counts remaining references, one strand per use. In this example the builder reaches the checkpoint, parser call and rollback. The parser reaches one call. A definite assignment ends the incoming value after the assigning statement in the loop body. Branches are shown together, including error paths. This is a static reading of one pass through the body.
+
+![CARRY showing the parser and builder across the enumeration in ImportSqlCodeBatch](docs/images/flow-ribbon.png)
+
+Press **v** to switch between the chart and the source graph. The finding, source pair and gain follow the selection. Each view retains its own zoom and pan. Point at a band to select its evidence. Enter visits the source pair. Use `:corr` to return.
+
 `IN` counts distinct inputs. `DEPTH` gives the maximum number of nested loop bodies around a use inside the continuation or body. Headers add no depth for their own loop. The deepest examples come first, ties in source order. The first cell also records the early return or local declarations. Left and Right cycle through sites. Enter opens the selected pair. `:corr` recalls the graph.
 
-The query uses Roslyn's `DataFlowsIn` and local symbol identity with a core library reference. It skips nested functions when locating uses. A use can refer to a later value of the same symbol. The results locate experiments and do not establish equivalent behavior or reachability. The report notes include input issues and failed regions. Evidence is sampled for at most 12 inputs per row. `flow-cuts` defaults to 100 rows, and the sample requests 200.
+The query uses Roslyn's `DataFlowsIn` and local symbol identity with a core library reference. It skips nested functions when locating uses. A use can refer to a later value of the same symbol. The results locate experiments and do not establish equivalent behavior or reachability. The report notes include input issues and failed regions. The report retains up to 12 inputs per row and 32 reference occurrences per input in each region. A partial count is marked with a question mark. `flow-cuts` defaults to 100 rows, and the sample requests 200.
 
 ```powershell
 & $machine --observe .\samples\vi-flow.lisp -- fork .\src 1 0
+& $machine --run .\samples\vi-flow.lisp -- chart 1 carry .\src
 ```
+
+The optional `chart` argument takes a one-based finding number. It renders that finding through the [BI library](BI.md). Vi uses the same Lisp series for the left pane. In Lisp, `(sc-flow-series item instrument)` returns the chart kind, rows and columns. The inputs remain on the observation under `:inputs`.
 
 [SC-003](docs/sc-003/README.md) follows two such observations through paired executions. [SC-004](docs/sc-004/README.md) finds a difference that appears only on a second export. The [Lisp reader](docs/sc-003/pairs.lisp) accepts literal tab-separated `family`, `input`, `A` and `B` columns, with a header and up to 512 trials per family. Pass files after `--` in the headless runner. Supply `:project` to `pair-display` in Lisp to compare a selected part of each result. The readout retains the original strings.
 

@@ -66,9 +66,10 @@ internal sealed partial class ObservationField
         int span = Math.Min(4096, Math.Min(area.Height, Math.Max(area.Width / 2, area.Width - w * 33)));
         var plot = new Rectangle(area.X, area.Y + (area.Height - span) / 2, span, span);
         Camera.Place(plot);
-        fade.Begin(Camera, 0, GainDb, selectedPixels, (Index, member), ticks);
+        fade.Begin(Camera, Chart ? 1 : 0, GainDb, selectedPixels, (Index, Chart ? HashCode.Combine(member, partner, focus) : member), ticks);
         Render(plot);
         fade.Blit(font, plot, selectedPixels);
+        if (Chart) FlowLabels(font, plot);
 
         int x = plot.Right + w, y = area.Y, width = area.Right - x;
         int lineCount = area.Height / h;
@@ -182,6 +183,12 @@ internal sealed partial class ObservationField
     {
         if (Instrument is "procedures" or "failures" or "contracts" or "boundaries")
             return string.Join("   ", report.Columns.Select(p => Path.GetFileName(Path.TrimEndingDirectorySeparator(p))));
+        if (Chart && focus >= 0 && item.Inputs is { } inputs)
+        {
+            var v = inputs[focus];
+            return Instrument == "fork" ? $"{v.Name}   GUARD {v.Guard.Length}   CONTINUATION {v.Uses.Length}" :
+                $"{v.Name}   DECL {v.Origin}   REFS {string.Join(" ", v.Uses)}";
+        }
         return item.Detail ?? "";
     }
 
@@ -189,12 +196,13 @@ internal sealed partial class ObservationField
     // because several pieces of evidence pass through the same pixel.
     private void Render(Rectangle plot)
     {
+        if (Chart) { PaintFlow(plot); return; }
         if (traces.Length != 0) { PaintTraces(plot); return; }
         int side = plot.Width;
         var state = (side, Camera.Left, Camera.Top, Camera.Zoom, GainDb);
         if (frame != state)
         {
-            if (pixels.Length != side * side)
+            if (pixels.Length != side * side || selectedPixels.Length != side * side)
             {
                 light = new float[side * side];
                 pixels = new int[light.Length];

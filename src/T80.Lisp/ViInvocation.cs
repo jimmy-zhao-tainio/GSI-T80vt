@@ -21,6 +21,7 @@ internal sealed class ViInvocation(ViContext context, string source, Func<Search
     internal Report? Latest { private get; set; }
     internal BoundaryFrame? History { private get; set; }
     private FieldReport? field;
+    private List<FlowSeries>[]? series;
     private BoundaryAction? boundary;
     private readonly List<BoundaryLinks> links = [];
 
@@ -45,7 +46,27 @@ internal sealed class ViInvocation(ViContext context, string source, Func<Search
     {
         switch (args)
         {
+            case ["flow-series", var index, var input, var route, .. var values]:
+                int row = ViSearch.Index(index), symbol = ViSearch.Index(input), lane = ViSearch.Index(route);
+                if (field == null || row >= field.Report.Rows.Length ||
+                    field.Report.Rows[row].Inputs is not { } inputs || symbol >= inputs.Length ||
+                    lane > 2 || values.Length is < 2 or > 800 || values.Length % 2 != 0 ||
+                    (field.Report.Instrument == "fork" ? lane == 2 || values.Length != 2 : lane != 2))
+                    throw new ArgumentException("Invalid flow series.");
+                series ??= field.Report.Rows.Select(_ => new List<FlowSeries>()).ToArray();
+                int half = values.Length / 2;
+                if (series[row].Count >= (lane == 2 ? 12 : 768))
+                    throw new ArgumentException("Too many flow series.");
+                var lines = values[..half].Select(ViSearch.Index).ToArray();
+                var weights = values[half..].Select(ViSearch.Index).ToArray();
+                if (lane == 2 ? half < 2 || series[row].Any(s => s.Input == symbol || !s.Lines.SequenceEqual(lines)) ||
+                    weights.Any(w => w > inputs[symbol].Uses.Length) || weights.Max() == 0 :
+                    weights[0] is < 1 or > 32)
+                    throw new ArgumentException("Invalid flow weights or columns.");
+                series[row].Add(new(symbol, lane, lines, weights));
+                return null;
             case ["field"]:
+                series = null;
                 field = History != null ? new(new("boundary", [], [], History.Reading.Diagnostics, History.Reading.Rows.Length), [], History)
                     : Sources.Capture(Latest ?? throw new InvalidOperationException("Run an observation in this invocation."));
                 correlation = null;
@@ -138,6 +159,8 @@ internal sealed class ViInvocation(ViContext context, string source, Func<Search
         if (boundary != null && (changes.Count != 0 || moved || wrap != null ||
             correlation != null || field != null || searchVisit != null))
             throw new InvalidOperationException("Run the boundary action on its own.");
+        if (field != null && series != null)
+            field = field with { Series = series.Select(s => s.ToArray()).ToArray() };
         return boundary == null && changes.Count == 0 && !moved && status == null && message == null &&
             wrap == null && correlation == null && !searched && field == null ? null :
             new([.. changes], moved ? point : null, selected ? end : null, status, message, wrap,

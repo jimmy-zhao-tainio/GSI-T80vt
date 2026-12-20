@@ -58,7 +58,7 @@ public static partial class Consumers
                         var fallback = model.AnalyzeDataFlow(statements[i + 1], statements[last]);
                         if (inputs?.Succeeded != true || fallback?.Succeeded != true) { rejected++; continue; }
                         var shared = inputs.DataFlowsIn.Where(Local).Intersect(fallback.DataFlowsIn, SymbolEqualityComparer.Default);
-                        Record(model, branch.IfKeyword, statements.Skip(i + 1).Take(last - i), shared, result.Identifier);
+                        Record(model, branch.IfKeyword, statements.Skip(i + 1).Take(last - i), shared, result.Identifier, call);
                     }
                     if (kind == "carry" && statements[i] is ForEachStatementSyntax loop &&
                         loop.Expression is IdentifierNameSyntax source &&
@@ -91,20 +91,37 @@ public static partial class Consumers
              .. issues.Take(4)], total);
 
         void Record(SemanticModel model, SyntaxToken start, IEnumerable<StatementSyntax> region,
-                    IEnumerable<ISymbol> symbols, SyntaxToken returned)
+                    IEnumerable<ISymbol> symbols, SyntaxToken returned, InvocationExpressionSyntax? guard = null)
         {
             token.ThrowIfCancellationRequested();
             var shared = symbols.ToHashSet(SymbolEqualityComparer.Default);
             if (shared.Count < minimum) return;
             var hits = new Dictionary<ISymbol, (SyntaxToken Site, int Depth)>(SymbolEqualityComparer.Default);
+            var references = new Dictionary<ISymbol, List<SyntaxToken>>(SymbolEqualityComparer.Default);
+            var truncated = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
+            // CARRY follows the incoming value through one lexical pass.
+            // A definite write cuts off later references, including on the same line.
+            if (guard == null && region.Single() is BlockSyntax body) region = body.Statements;
             foreach (var statement in region)
             {
                 foreach (var id in statement.DescendantNodesAndSelf(Descend).OfType<IdentifierNameSyntax>())
                 {
                     if (model.GetSymbolInfo(id, token).Symbol is not { } symbol || !shared.Contains(symbol)) continue;
+                    if (guard == null && (id.Parent is AssignmentExpressionSyntax a && a.Left == id &&
+                        a.IsKind(SyntaxKind.SimpleAssignmentExpression) ||
+                        id.Parent is ArgumentSyntax arg && arg.RefKindKeyword.IsKind(SyntaxKind.OutKeyword))) continue;
+                    if (!references.TryGetValue(symbol, out var uses)) references[symbol] = uses = [];
+                    if (uses.Count < 32) uses.Add(id.Identifier);
+                    else truncated.Add(symbol);
                     int level = id.Ancestors().TakeWhile(p => p != statement.Parent)
                         .Count(p => InLoopBody(p, id));
                     if (!hits.TryGetValue(symbol, out var prev) || level > prev.Depth) hits[symbol] = (id.Identifier, level);
+                }
+                if (guard == null && statement is not LocalFunctionStatementSyntax &&
+                    model.AnalyzeDataFlow(statement) is { Succeeded: true } step)
+                {
+                    shared.ExceptWith(step.AlwaysAssigned);
+                    if (shared.Count == 0) break;
                 }
             }
             if (hits.Count < minimum) return;
@@ -130,11 +147,30 @@ public static partial class Consumers
                 foreach (var s in ordered.Take(12))
                     context.Add(At(s.Key.DeclaringSyntaxReferences.Single().GetSyntax(token).GetFirstToken(), "initialization"));
             }
+            // Keep the original pair first. Every plotted reference must also
+            // be available for exact-line visits from the ordinary graph.
             bool partial = hits.Count > 12;
+            var inputs = new List<FlowInput>();
+            var extra = new Dictionary<int, Evidence>();
+            static int Line(SyntaxToken t) => t.GetLocation().GetLineSpan().StartLinePosition.Line + 1;
+            var arguments = guard?.DescendantNodes(Descend).OfType<IdentifierNameSyntax>()
+                .Select(id => (Token: id.Identifier, Symbol: model.GetSymbolInfo(id, token).Symbol)).ToArray() ?? [];
+            foreach (var (symbol, _) in ordered.Take(12))
+            {
+                var passed = arguments.Where(a => SymbolEqualityComparer.Default.Equals(a.Symbol, symbol))
+                    .Select(a => a.Token).Take(33).ToArray();
+                var uses = references[symbol];
+                partial |= passed.Length > 32 || truncated.Contains(symbol);
+                foreach (var t in passed.Take(32).Concat(uses))
+                    extra.TryAdd(Line(t), At(t, symbol.Name));
+                int origin = guard == null ? Line(symbol.DeclaringSyntaxReferences.Single().GetSyntax(token).GetFirstToken()) : Line(start);
+                inputs.Add(new(Clip(symbol.Name), origin, passed.Take(32).Select(Line).ToArray(), uses.Select(Line).ToArray()));
+            }
+            sites = sites.Concat(extra.Values).DistinctBy(e => e.Line).ToArray();
             rows.Add(new(Clip(label),
                 [new("present", [.. context], Count: hits.Count, Partial: partial),
                  new("present", sites, Count: loops, Partial: partial)],
-                Clip($"IN {hits.Count}  DEPTH {loops}  {names}")));
+                Clip($"IN {hits.Count}  DEPTH {loops}  {names}"), [.. inputs]));
         }
     }
 
