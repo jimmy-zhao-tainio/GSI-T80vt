@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <MetaBiRoot Condition="'$(MetaBiRoot)' == ''">../../../meta-bi</MetaBiRoot>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="$(MetaBiRoot)/MetaTransform/Script/Sql/MetaTransformScript.Sql.csproj" />
+  </ItemGroup>
+</Project>
