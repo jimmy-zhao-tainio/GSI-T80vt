@@ -195,13 +195,36 @@ A returns zero rows. B reports `ValueKindMismatch`. Press **Enter** to inspect [
 
 ## Common Lisp
 
-Press `q` to leave PAIR and **Ctrl+Shift+E** to return to PowerShell. Run the [binary lens](samples/lens.lisp).
+T80’s built-in Common Lisp graphing library draws [live networks](LISP.md#live-networks), [sampled traces](GRAPH.md) and [36 chart types](BI.md#gallery). In a [linked dashboard](BI.md#linked-charts), select a row in one chart to follow it through the others, even when the sort order changes.
+
+### NETWORK · exchange circuits
+
+Press `q` to leave PAIR and **Ctrl+Shift+E** to return to PowerShell. Connect 1,949 stations across [17 exchanges](samples/network.lisp).
+
+```powershell
+lisp .\samples\network.lisp
+```
+
+<picture>
+  <source media="(prefers-reduced-motion: no-preference)" type="image/avif" srcset="docs/images/network-views.avif">
+  <img src="docs/images/network.png" alt="The same 5,121 circuits in four views. Clusters of stations separate into fans, bundles between exchanges and rings of equal distance from one station.">
+</picture>
+
+In [FAN](docs/images/network-fan.png) (**2**), click a hub to count its spokes. Press **R** to clear the selection.
+
+Switch to [BUNDLE](docs/images/network-bundle.png) (**3**) and press **X**. Of the 5,121 circuits, 281 run between exchanges. Press **G**. The 1,949 stations collapse to 17 points. The counter still reads 281.
+
+Press **G** and **X** again to restore the full network. In [HOPS](docs/images/network-hops.png) (**4**), click a station to trace a shortest route to it. Press **H** to measure from that station instead.
+
+Press **1** to return to FORCE. **A** adds an exchange. **D** withdraws it.
+
+### LENS · binary microlensing
+
+Press **Esc** to return to the prompt. Run the [binary lens](samples/lens.lisp).
 
 ```powershell
 lisp .\samples\lens.lisp
 ```
-
-### LENS · binary microlensing
 
 <picture>
   <source media="(prefers-reduced-motion: no-preference)" type="image/avif" srcset="docs/images/lens-orbit.avif">
@@ -222,6 +245,7 @@ Vi and the Lisp editor share a Lisp image in each window. Press **Ctrl+Shift+L**
 | --- | --- |
 | [Panels](LISP.md#instruments-as-values) | `text` and `dim` produce VGA lines. `row` divides the width. `stack` reserves text rows and distributes the remaining height. |
 | [Drawing](LISP.md#vector-scope) | `plot` supplies a raster for `dot` and `line`. `scope` draws vector layers with independent intensity, transformations and rotation. Paths, curves and point clouds scale with the display. |
+| [Charts](BI.md) | In Vi, `:runtime vi-bi` opens the gallery. Press **Space** for the index. Use `:runtime dashboard` to follow one selection across four charts. |
 | Live input | `(live paint receive)` retains a display function and a receiver for `(key x y part)`. A click supplies the panel name and logical coordinates. `operate` delivers an event from Lisp. `snapshot` captures the display. |
 | [Correlation](samples/vi-correlator.lisp) | Supply a comparison function in Lisp. Run a [background search](VI.md#ranked-investigations) to rank differences between similar passages. |
 | [Editor commands](VI.md#interactive-lisp-commands) | `vi-bind` assigns a key sequence. `vi-command` installs a command. Interactive commands can read the selection, replace text and update the status line. |
@@ -285,4 +309,4 @@ In Vi, [`:ai`](VI.md#ai-in-the-editor) sends the request and editor context, inc
 
 ## Manuals
 
-[Terminal](TERMINAL.md) · [Vi](VI.md) · [Common Lisp](LISP.md) · [Charts](BI.md) · [Structural Correlator](VI.md#structural-correlator) · [Source observations](OBSERVATIONS.md) · [Shell link](LINK.md)
+[Terminal](TERMINAL.md) · [Vi](VI.md) · [Common Lisp](LISP.md) · [Graphs](GRAPH.md) · [Charts](BI.md) · [Networks](LISP.md#live-networks) · [Structural Correlator](VI.md#structural-correlator) · [Source observations](OBSERVATIONS.md) · [Shell link](LINK.md)
