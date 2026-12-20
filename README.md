@@ -150,6 +150,49 @@ $report = .\out\lisp\t80-lisp.exe --observe .\out\samples\vi-observe.lisp -- dec
     Select-Object line, text
 ```
 
+## Instrument specimens
+
+### CARRY · remaining uses
+
+How wide should the table in the [first Vi session](#first-run-in-vi) be? In the `VI.md` source pane, load the [flow instruments](OBSERVATIONS.md#local-flow) and select the Markdown layout routine.
+
+```text
+:runtime vi-flow
+:carry src/T80/Markdown | 5
+```
+
+![CARRY showing five inputs to T80's Markdown table layout routine. The bright column marks the row enumeration at line 23.](docs/images/flow-layout.png)
+
+Read from left to right in source order. Five ribbons cross the bright column where `Layout` takes the next row. Each strand ends at a use of the variable. Point at `natural` and `word` to see the two measurements made at [lines 37 and 38](src/T80/Markdown/MdTable.cs#L37-L38). One records the longest line in a column, the other its longest unbroken run.
+
+Press `v` to switch to the source graph and back. The selected pair stays in place. Press `q` to return to Vi.
+
+### FORK · alternative paths
+
+In [MetaWeave](https://github.com/jimmy-zhao-tainio/meta/blob/fedb9d8950b00f5d51adf151071f1e2a300fabc1/MetaWeave/Script/Execution/MetaWeaveScriptExecutionSession.Tables.cs#L409-L445), five inputs reach two implementations of a join. With `meta` beside the T80 repository, run `:fork ../meta/MetaWeave/Script/Execution` and select `ExecuteJoin`.
+
+![FORK tracing five inputs through the hash join guard and the continuation to their source lines. The selected strand ends at line 428.](docs/images/flow-sankey.png)
+
+Follow `predicate`. Line 411 passes it to `TryExecuteHashJoin`. If the call returns a result, the method exits. Otherwise line 428 passes the same predicate to the evaluator inside two nested loops. Band width counts source references.
+
+Do the two paths agree?
+
+### PAIR · observed results
+
+At the T80 PowerShell prompt, run the [comparison reader](docs/sc-003/pairs.lisp). It opens the recorded trials directly from this repository.
+
+```powershell
+lisp .\docs\sc-003\pairs.lisp
+```
+
+![PAIR showing 49 inner joins. The selected comparison of integer 0 and string '1' returns an empty result on the left and ValueKindMismatch on the right.](docs/sc-003/pairs.png)
+
+The centre lists 49 trials in order. Equal results occupy the same height on both margins. Sixteen traces change height when `ON a.Id = b.Id` becomes `ON a.Id = b.Id AND 1 = 1`.
+
+Press **Space** four times to reach [line 19](docs/sc-003/Weave.tsv#L19). The keys are now integer `1` and string `'1'`. The first query succeeds with zero rows. The second reports `ValueKindMismatch`.
+
+[SC-003](docs/sc-003/README.md) repeats the comparison with the hash join disabled. [SC-004](docs/sc-004/README.md) examines two SQL exports that agree until a view in another model is renamed.
+
 ## Common Lisp
 
 At the same T80 prompt, run the [binary lens](samples/lens.lisp).
@@ -170,6 +213,41 @@ The crosses mark the two masses. The five circles mark **one star**. Press **Rig
 Click to move the pair across the sky. Press **Space** to remove the lens. Press it again to restore the field.
 
 Lisp draws the sky once and calculates the image positions and critical curve. The [`:deflect` layer](LISP.md#binary-lens) samples the sky at each display pixel as the masses orbit. Press **Esc** to return to the prompt. The orbit continues in the transcript.
+
+## Common Lisp chart library
+
+From the T80 prompt, run `lisp .\samples\vi-bi.lisp`. In Vi, use `:runtime vi-bi`. The [library](samples/vi-bi.lisp) opens a gallery of 24 charts. Press **Space** for the index. **Page Up** and **Page Down** change charts and retain each selection. The following readings use synthetic data.
+
+### STREAM · volume
+
+![STREAM showing eight series over 18 revisions. Filter is selected and the total rises from 18 to 134.](docs/images/bi-stream.png)
+
+The opening chart follows eight series through 18 revisions. Read the total above each column and the selected series along the bottom. Between revisions 13 and 14 the total falls by two while `Filter` reaches its maximum of 26. Click another band to read its contribution.
+
+### STRATA · displacement
+
+![STRATA showing 22 profiles of 36 samples each. Revision 14 is highlighted across two peaks.](docs/images/bi-strata.png)
+
+Select STRATA in the index or enter `:bi strata` in Vi. Each trace contains 36 samples. Press **Home**, then **End**. The first peak advances eight sample positions and the second advances two. The peaks are six positions closer together by revision 22.
+
+### REPEAT · paired positions
+
+With the library loaded, enter `:vnew` in Vi, insert the following form and press **F5**.
+
+```lisp
+(bi :repeat
+    (loop for i below 144
+          collect (list :label (format nil "Sample ~D" i)
+                        :from (/ i 144)
+                        :to (/ (mod (* 17 i) 144) 144)))
+    :title "144 positions   /   x17" :initial 43)
+```
+
+![REPEAT linking 144 positions around a circle. The selected arc runs from sample 43 to sample 11.](docs/images/bi-repeat.png)
+
+Positions are measured in turns clockwise from the top. The selected curve joins 43 to 11. Every ninth position maps to itself, producing 16 straight spokes. Change the multiplier to `8` and run the form again. Only the top spoke remains.
+
+The [chart manual](BI.md) gives the row format for each plot and describes how to link selections across views with a shared cursor.
 
 ## Programming instruments
 
@@ -242,4 +320,4 @@ In Vi, [`:ai`](VI.md#ai-in-the-editor) sends the request and editor context, inc
 
 ## Manuals
 
-[Terminal](TERMINAL.md) · [Vi](VI.md) · [Common Lisp](LISP.md) · [Structural Correlator](VI.md#structural-correlator) · [Source observations](OBSERVATIONS.md) · [Shell link](LINK.md)
+[Terminal](TERMINAL.md) · [Vi](VI.md) · [Common Lisp](LISP.md) · [Charts](BI.md) · [Structural Correlator](VI.md#structural-correlator) · [Source observations](OBSERVATIONS.md) · [Shell link](LINK.md)
