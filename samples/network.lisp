@@ -1,0 +1,47 @@
+;; A reproducible traffic network. The operator can introduce or withdraw
+;; one exchange at a time. Every circuit terminates at an existing station.
+(in-package :cl-user)
+
+(defun exchange-network ()
+  (let ((nodes nil) (links nil) (history nil) (seed 80) (count 0) (groups 0)
+        (centres nil) (panel nil))
+    (labels ((pick (n)
+               (setf seed (mod (* seed 48271) 2147483647))
+               (mod seed n))
+             (add-exchange ()
+               (when (< groups 32)
+                 (push (list nodes links centres count seed) history)
+                 (incf groups)
+                 (let* ((name (format nil "EX ~2,'0D" groups))
+                        (start count) (q (pick 100))
+                        (size (+ 22 (floor (* 285 q q) 10000))))
+                   (dotimes (j size)
+                     (let ((id count))
+                       (incf count)
+                       (push (list :id id :group name
+                                   :label (format nil "~2,'0D.~3,'0D" groups j)
+                                   :weight (cond ((= j 0) 6) ((< j 5) 2) (t 1))) nodes)
+                       (when (plusp j)
+                         (push (list id (+ start (pick (min j (1+ (floor size 16))))) 1.4) links)
+                         (dotimes (k (pick 4))
+                           (push (list id (+ start (pick j))) links)))
+                       (when (and centres (or (zerop j) (< (pick 100) 12)))
+                         (push (list id (pick start) .65) links))))
+                   (when centres
+                     (loop for hub in centres for distance from 1
+                           when (or (< distance 3) (zerop (mod (+ hub groups) 5)))
+                             do (push (list start hub 1.5) links)))
+                   (push start centres)
+                   (setf panel nil))))
+             (remove-exchange ()
+               (when history
+                 (destructuring-bind (n l c i s) (pop history)
+                   (setf nodes n links l centres c count i seed s panel nil)
+                   (decf groups)))))
+      (dotimes (i 17) (add-exchange))
+      (live (lambda () (or panel (setf panel (network (reverse nodes) (reverse links)))))
+            (lambda (key x y part)
+              (declare (ignore x y part))
+              (case key (:a (add-exchange)) (:d (remove-exchange))))))))
+
+(exchange-network)

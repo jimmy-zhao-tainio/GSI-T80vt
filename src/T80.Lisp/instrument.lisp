@@ -152,11 +152,21 @@
 (defun dim (&rest lines)
   (apply #'%text "dim" (mapcar #'princ-to-string lines)))
 
+(defun inverse (&rest lines)
+  (apply #'%text "inverse" (mapcar #'princ-to-string lines)))
+
 (defun row (&rest parts) (apply #'%box "row" parts))
 (defun stack (&rest parts) (apply #'%box "stack" parts))
 
 (defun plot (width height &optional (name ""))
   (%plot width height name))
+
+(defun network (nodes links &key (name "network") (layout :force))
+  "Draw a network in :force, :fan, :bundle or :hops layout. Supply node plists
+with :id and optional :label, :group and :weight. Each link is (from-id to-id [weight]).
+Keep the name and node IDs stable across LIVE snapshots to retain positions."
+  (unless (keywordp layout) (error "Expected a network layout keyword."))
+  (%network nodes links name (string-downcase (symbol-name layout))))
 
 (defun line (plot x0 y0 x1 y1 &optional (ink 255))
   (%line plot (round x0) (round y0) (round x1) (round y1) ink))
@@ -201,6 +211,15 @@
   `(let ((*scope-target* (%geometry)))
      ,@forms
      (%geometry-finish *scope-target*)))
+
+(defun scope-fill (points &optional (ink 255) alpha)
+  "Fill a closed polygon in scope coordinates using the even-odd rule."
+  (%scope-fill *scope-target* points ink alpha))
+
+(defun scope-label (x y value &key (align :center) (ink 153) (paper 0))
+  "Place VGA text at a scope coordinate. Earlier labels have priority."
+  (%scope-label *scope-target* x y (princ-to-string value)
+                (ecase align (:left 0) (:center 1) (:right 2)) ink paper))
 
 (defun scope-line (x0 y0 x1 y1 &optional (ink 255))
   (%scope-line *scope-target* x0 y0 x1 y1 ink))

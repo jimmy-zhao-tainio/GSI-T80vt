@@ -111,6 +111,66 @@ public sealed class ViRuntimeTests : IDisposable
     }
 
     [Fact]
+    public async Task ShippedChartRuntimesReturnLiveResultsFromVi()
+    {
+        Result? output = null;
+        vi.DisplayResult = view => output = view;
+        await Run(":runtime dashboard\n");
+        Assert.True(output != null, vi.Message);
+        using var dashboard = output;
+        Assert.False(vi.Visible);
+        Assert.Equal("stack", dashboard.Frame!.Kind);
+        Assert.Equal(2, dashboard.Frame.Children!.Length);
+        await dashboard.Send("PAGEDOWN");
+        Assert.Contains("BULLET", dashboard.Frame.Children[0].Children![1].Children![1].Lines![0]);
+
+        vi.Open();
+        output = null;
+        await Run(":runtime\n");
+        Assert.Contains("dashboard", vi.Message);
+        await Run(":runtime ../dashboard\n");
+        Assert.Contains("Unknown runtime", vi.Message);
+        Assert.Null(output);
+        await Run(":runtime vi-bi\n");
+        Assert.True(output != null, vi.Message);
+        using var gallery = output;
+        Assert.Contains("STREAM", gallery.Frame!.Children![1].Lines![0]);
+    }
+
+    [Fact]
+    public async Task NetworkRuntimeRetainsItsGraphBetweenLispAndNativeEvents()
+    {
+        Result? output = null;
+        vi.DisplayResult = view => output = view;
+        await Run(":runtime network\n");
+        Assert.True(output != null, vi.Message);
+        using var chart = output;
+        Assert.False(vi.Visible);
+        var original = chart.Frame!.Network!;
+        Assert.True(original.Nodes.Length > 1000);
+        using var surface = new VgaSurface(new Size(608, 336), 1);
+        var area = new Rectangle(Point.Empty, surface.Size);
+        chart.Draw(surface, area);
+        Assert.True(chart.Animating);
+        Assert.True(chart.NetworkWheel(new Point(270, 110), 1.5));
+        Assert.True(chart.NetworkPress(new Point(250, 140), true, false));
+        chart.NetworkDrag(new Point(260, 145));
+        chart.NetworkRelease();
+        await chart.Send("G");
+        await chart.Send("SPACE");
+        Assert.Same(original, chart.Frame.Network);
+        await chart.Send("A");
+        Assert.Null(chart.Error);
+        var next = chart.Frame!.Network!;
+        Assert.True(next.Nodes.Length > original.Nodes.Length);
+        Assert.Equal(original.Nodes, next.Nodes[..original.Nodes.Length]);
+        chart.Draw(surface, area);
+        await chart.Send("D");
+        Assert.Equal(original.Nodes, chart.Frame!.Network!.Nodes);
+        Assert.Equal(original.Links, chart.Frame.Network.Links);
+    }
+
+    [Fact]
     public async Task ShippedTaskModeCanBeLoadedIntoALiveBufferAndRebound()
     {
         const string text = "List\n- [ ] One\n  - [x] Two\n- [ ] Three";

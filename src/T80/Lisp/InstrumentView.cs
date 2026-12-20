@@ -17,8 +17,8 @@ internal sealed class InstrumentView : IDisposable
             Panel = panel;
             HorizontalScrollbar.Mode = VerticalScrollbar.Mode = ScrollbarMode.Hidden;
             Expand.Horizontal = true;
-            Expand.Vertical = panel.Kind is "plot" or "scope";
-            if (panel.Kind is "text" or "dim")
+            Expand.Vertical = panel.Kind is "plot" or "scope" or "network";
+            if (panel.Kind is "text" or "dim" or "inverse")
                 UserMinSize.Height = panel.Lines?.Length ?? 0;
             if (panel.Kind is not ("row" or "stack") || panel.Children == null) return;
 
@@ -43,7 +43,40 @@ internal sealed class InstrumentView : IDisposable
     private Rectangle visible;
     private readonly List<ScopeRenderer> scopes = [];
     private readonly System.Diagnostics.Stopwatch clock = new();
+    private readonly Dictionary<(string Name, int Occurrence), NetworkView> networks = [];
+    private readonly Dictionary<string, int> occurrences = [];
+    private NetworkView? activeNetwork;
     private int used;
+
+    private NetworkView? NetworkAt(Point p)
+    {
+        if (visible.Contains(p))
+            foreach (var view in networks.Values)
+                if (view.Contains(p)) return view;
+        return null;
+    }
+
+    internal bool NetworkPress(Point p, bool pan, bool twice)
+    {
+        activeNetwork?.Release();
+        activeNetwork = NetworkAt(p);
+        if (activeNetwork == null) return false;
+        activeNetwork.Press(p, pan, twice);
+        return true;
+    }
+
+    internal bool NetworkWheel(Point p, double steps)
+    {
+        if (NetworkAt(p) is not { } target) return false;
+        activeNetwork = target;
+        target.Wheel(p, steps);
+        return true;
+    }
+
+    internal void NetworkDrag(Point p) => activeNetwork?.Drag(p);
+    internal void NetworkRelease() => activeNetwork?.Release();
+    internal bool NetworkKey(string key) => activeNetwork?.Key(key) == true;
+
     private double seconds;
     internal bool Animating { get; private set; }
     private readonly List<(Rectangle Bounds, string Name, int Width, int Height)> hits = [];
@@ -67,6 +100,7 @@ internal sealed class InstrumentView : IDisposable
     internal void Draw(VgaSurface surface, Rectangle area, Panel root)
     {
         hits.Clear();
+        occurrences.Clear();
         Animating = false;
         used = 0;
         seconds = clock.Elapsed.TotalSeconds;
@@ -85,6 +119,13 @@ internal sealed class InstrumentView : IDisposable
 
     private void ReleaseUnused()
     {
+        foreach (var (key, view) in networks)
+        {
+            if (key.Occurrence < occurrences.GetValueOrDefault(key.Name)) continue;
+            if (activeNetwork == view) activeNetwork = null;
+            view.Dispose();
+            networks.Remove(key);
+        }
         while (scopes.Count > used)
         {
             scopes[^1].Dispose();
@@ -94,6 +135,7 @@ internal sealed class InstrumentView : IDisposable
 
     public void Dispose()
     {
+        occurrences.Clear();
         used = 0;
         ReleaseUnused();
     }
@@ -115,6 +157,20 @@ internal sealed class InstrumentView : IDisposable
                 Paint(surface, part, Rectangle.Intersect(bounds, rect));
             }
         }
+        else if (panel.Network is { } scene)
+        {
+            int occurrence = occurrences.GetValueOrDefault(panel.Name);
+            occurrences[panel.Name] = occurrence + 1;
+            var key = (panel.Name, occurrence);
+            if (!networks.TryGetValue(key, out var view))
+            {
+                networks.Add(key, view = new NetworkView());
+                activeNetwork ??= view;
+            }
+            if (!clock.IsRunning) clock.Start();
+            view.Draw(surface, bounds, scene, seconds);
+            Animating |= view.Animating;
+        }
         else if (panel.Kind == "scope" && panel.Layers != null && panel.Width > 0 && panel.Height > 0)
         {
             var fitted = Fit(bounds, panel.Width, panel.Height);
@@ -123,6 +179,7 @@ internal sealed class InstrumentView : IDisposable
             if (used == scopes.Count) scopes.Add(new ScopeRenderer());
             var renderer = scopes[used++];
             surface.Blit(fitted, renderer.Render(panel, fitted.Size, seconds));
+            if (panel.Labels is { Length: > 0 }) DrawLabels(surface, panel, fitted);
             Animating |= renderer.Animated;
             hits.Add((fitted, panel.Name, panel.Width, panel.Height));
         }
@@ -133,14 +190,36 @@ internal sealed class InstrumentView : IDisposable
             surface.Mono(fitted, pixels, panel.Width, panel.Height);
             hits.Add((fitted, panel.Name, panel.Width, panel.Height));
         }
-        else if (panel.Kind is "text" or "dim" && panel.Lines is { } lines)
+        else if (panel.Kind is "text" or "dim" or "inverse" && panel.Lines is { } lines)
         {
-            int ink = panel.Kind == "dim" ? VgaSurface.Dim : VgaSurface.White;
+            bool reverse = panel.Kind == "inverse";
+            int ink = reverse ? VgaSurface.Black : panel.Kind == "dim" ? VgaSurface.Dim : VgaSurface.White;
+            int paper = reverse ? VgaSurface.White : VgaSurface.Black;
             int count = Math.Min(lines.Length, bounds.Height / ch);
+            if (reverse) surface.Fill(new(x, y, bounds.Width, count * ch), paper);
             for (int i = Math.Max(0, (visible.Top - y) / ch); i < count && y + i * ch < visible.Bottom; i++)
-                surface.Print(lines[i], x, y + i * ch, bounds.Width, ink);
+                surface.Print(lines[i], x, y + i * ch, bounds.Width, ink, paper);
             bounds.Height = count * ch;
             hits.Add((bounds, panel.Name, bounds.Width / cw, count));
+        }
+    }
+
+    // Anchor in scope units, typeset once at the terminal's actual cell size.
+    private static void DrawLabels(VgaSurface surface, Panel panel, Rectangle plot)
+    {
+        int w = surface.CellWidth, h = surface.CellHeight;
+        var occupied = new List<Rectangle>();
+        foreach (var label in panel.Labels!)
+        {
+            if (label.X < 0 || label.Y < 0 || label.X > panel.Width || label.Y > panel.Height) continue;
+            int width = label.Text.EnumerateRunes().Count() * w;
+            int x = plot.X + (int)Math.Round(label.X / panel.Width * plot.Width) - width * label.Align / 2;
+            int y = plot.Y + (int)Math.Round(label.Y / panel.Height * plot.Height) - h / 2;
+            var rect = new Rectangle(x, y, width, h);
+            if (width == 0 || !plot.Contains(rect) || occupied.Any(r => r.IntersectsWith(rect))) continue;
+            occupied.Add(Rectangle.Inflate(rect, w, 1));
+            surface.Print(label.Text, x, y, width, VgaSurface.Black | (label.Ink * 0x10101),
+                VgaSurface.Black | (label.Paper * 0x10101));
         }
     }
 

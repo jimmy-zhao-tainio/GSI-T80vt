@@ -76,10 +76,5 @@
   (vi-interactive (lambda () (%vi-editor "pair" *source-directory* (vi-argument)))))
 (when *arguments*
   (if (equal (first *arguments*) "chart")
-      (progn
-        (defvar *bi-autostart* t)
-        (let ((*bi-autostart* nil))
-          (declare (special *bi-autostart*))
-          (load (beside-source "vi-bi.lisp")))
-        (sc-flow-chart (apply #'sc-flow (cddr *arguments*)) (parse-integer (second *arguments*))))
+      (sc-flow-chart (apply #'sc-flow (cddr *arguments*)) (parse-integer (second *arguments*)))
       (observation-table (apply #'sc-flow *arguments*))))

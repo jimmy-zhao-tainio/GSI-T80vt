@@ -71,6 +71,29 @@ internal static class Scopes
         private readonly Budget budget = new();
         private readonly List<(ScopeLayer Style, Recorder Path)> layers = [];
         private Recorder? direct;
+        private readonly List<ScopeLabel> labels = [];
+
+        private readonly List<ScopeFill> fills = [];
+
+        internal void Fill(object? points, float ink, float? alpha)
+        {
+            var path = new List<float>();
+            foreach (var item in Sequence(points, MaxCommands))
+            {
+                var point = Position(item);
+                path.Add(point.X);
+                path.Add(point.Y);
+            }
+            if (path.Count < 6) throw new ArgumentException("Expected at least three polygon vertices.");
+            budget.Add(path.Count / 2, path.Count);
+            fills.Add(new(path.ToArray(), ink, alpha));
+        }
+
+        internal void Label(ScopeLabel label)
+        {
+            if (labels.Count >= 128) throw new ArgumentException("Scope label limit exceeded.");
+            labels.Add(label);
+        }
 
         // A run of primitives outside explicit layers uses the default pen.
         // Start a new run after a layer to preserve the original paint order.
@@ -89,6 +112,8 @@ internal static class Scopes
         }
 
         internal Panel Finish() => new("scope", Width: width, Height: height, Name: name,
+            Labels: labels.Count == 0 ? null : labels.ToArray(),
+            Fills: fills.Count == 0 ? null : fills.ToArray(),
             Layers: layers.Select(p => p.Style with { Commands = p.Path.Finish().Commands }).ToArray());
     }
 
@@ -194,6 +219,20 @@ internal static class Scopes
             return frame.Layer(new ScopeLayer([], Scalar(a[1], 0, 1), Scalar(a[2], 0.125, 128),
                 Transform(a[3]), Scalar(a[4], -1000, 1000), pivot.X, pivot.Y,
                 Deflect: Deflectors(a[7])), (Geometry?)a[6]);
+        });
+        Register("%scope-fill", a =>
+        {
+            if (a[0] is not Frame frame) throw new ArgumentException("Place fills directly inside a scope.");
+            frame.Fill(a[1], Ink(a[2]), a[3] == null ? null : Scalar(a[3], 0, 1));
+            return null;
+        });
+        Register("%scope-label", a =>
+        {
+            if (a[0] is not Frame frame) throw new ArgumentException("Place labels directly inside a scope.");
+            if (a[3] is not string { Length: <= 256 } label || label.Any(char.IsControl))
+                throw new ArgumentException("Expected a scope label up to 256 characters.");
+            frame.Label(new(Scalar(a[1]), Scalar(a[2]), label, (int)Scalar(a[4], 0, 2), (int)Scalar(a[5], 0, 255), (int)Scalar(a[6], 0, 255)));
+            return null;
         });
         Register("%scope-line", a =>
         {

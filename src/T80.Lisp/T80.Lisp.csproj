@@ -16,6 +16,13 @@
              Link="Correlation/%(Filename)%(Extension)" />
     <Compile Include="../T80/Vi/Rope.cs" Link="Rope.cs" />
     <EmbeddedResource Include="instrument.lisp" LogicalName="instrument.lisp" />
+    <EmbeddedResource Include="graph.lisp" LogicalName="graph.lisp" />
+    <EmbeddedResource Include="bi-common.lisp" LogicalName="bi-common.lisp" />
+    <EmbeddedResource Include="bi.lisp" LogicalName="bi.lisp" />
+    <EmbeddedResource Include="bi-profiles.lisp" LogicalName="bi-profiles.lisp" />
+    <EmbeddedResource Include="bi-bands.lisp" LogicalName="bi-bands.lisp" />
+    <EmbeddedResource Include="bi-special.lisp" LogicalName="bi-special.lisp" />
+    <EmbeddedResource Include="bi-measures.lisp" LogicalName="bi-measures.lisp" />
     <EmbeddedResource Include="observations.lisp" LogicalName="observations.lisp" />
     <EmbeddedResource Include="vi.lisp" LogicalName="vi.lisp" />
     <None Update="vi.lisp" CopyToOutputDirectory="PreserveNewest" />

@@ -576,6 +576,11 @@ internal sealed partial class TerminalWindow : Form
         if (flow.Focus is { } tile)
         {
             if (flow.Hit(point) is not { } placement || placement.Tile != tile) return;
+            if (!horizontal && tile.Result?.NetworkWheel(point, delta / 120d) == true)
+            {
+                Invalidate(Rectangle.Intersect(canvas.Area, placement.Body));
+                return;
+            }
             if (tile.IsImage || tile.IsModel)
             {
                 if (horizontal) return;
@@ -644,8 +649,9 @@ internal sealed partial class TerminalWindow : Form
         if (flow.Hit(e.Location) is { } placement)
         {
             canvas.Deselect();
-            flow.Press(placement.Tile, e.Button, e.Clicks);
-            if (placement.Tile.Result is { } r && e.Button == MouseButtons.Left && e.Clicks == 1)
+            bool network = placement.Tile.Result?.NetworkPress(e.Location, e.Button == MouseButtons.Right, e.Clicks >= 2) == true;
+            flow.Press(placement.Tile, e.Button, network ? 1 : e.Clicks);
+            if (!network && placement.Tile.Result is { } r && e.Button == MouseButtons.Left && e.Clicks == 1)
                 _ = lisp!.Event(r, "CLICK", e.Location);
             dragging = placement.Tile;
             clickOrigin = lastPointer = e.Location;
@@ -743,6 +749,7 @@ internal sealed partial class TerminalWindow : Form
         {
             var placement = canvas.Transcript.Placements.FirstOrDefault(p => p.Tile == dragging);
             if (placement.Body.IsEmpty) return;
+            dragging.Result?.NetworkDrag(e.Location);
             dragging.Drag(placement.Body.Size, e.X - lastPointer.X, e.Y - lastPointer.Y, rightButton);
             lastPointer = e.Location;
             if (dragging.IsImage) Invalidate(Rectangle.Intersect(canvas.Area, placement.Body));
@@ -773,6 +780,8 @@ internal sealed partial class TerminalWindow : Form
                 Send(KeyEncoder.Encode(Keys.Control | Keys.Shift | Keys.F12, false)!);
         }
         pressedEntry = null;
+        dragging?.Result?.NetworkDrag(e.Location);
+        dragging?.Result?.NetworkRelease();
         if (dragging != null && rightButton && e.Location == clickOrigin) dragging.RightClick();
         dragging = null;
         draggingScroll = false;
@@ -790,6 +799,7 @@ internal sealed partial class TerminalWindow : Form
             selectingSource = false;
             pressedEntry = null;
             draggingScroll = false;
+            dragging?.Result?.NetworkRelease();
             dragging = null;
         }
         base.OnMouseCaptureChanged(e);

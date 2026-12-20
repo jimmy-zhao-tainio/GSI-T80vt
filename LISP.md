@@ -115,7 +115,7 @@ The first form installs a source transformation. The second removes it. F1 throu
 
 The native vocabulary lives in [instrument.lisp](src/T80.Lisp/instrument.lisp) in `CL-USER`. Construction, operation and presentation are separate.
 
-- `(text &rest lines)` and `(dim &rest lines)` give each argument one VGA line. `(row &rest panels)` shares width with a one-column gutter. `(stack &rest panels)` reserves lines for text and shares the remaining height between flexible branches. A string in a box is a one-line panel. The window uses Box Layout for both nested panels and transcript galleries.
+- `(text &rest lines)`, `(dim &rest lines)` and `(inverse &rest lines)` give each argument one VGA line. `(row &rest panels)` shares width with a one-column gutter. `(stack &rest panels)` reserves lines for text and shares the remaining height between flexible branches. A string in a box is a one-line panel. The window uses Box Layout for both nested panels and transcript galleries.
 - `(plot w h "name")` creates a black raster. `(dot p x y ink)` and `(line p x0 y0 x1 y1 ink)` mutate it and return it. Coordinates are logical pixels from the top left. The optional brightness runs from 0 to 255, default 255. Plot names are optional. The renderer preserves aspect ratio and retains the brightest sample when reducing line drawings.
 - `(live paint receive)` retains a zero-argument function returning the panel tree. The optional receiver accepts `(key x y part)`. It updates state, then the host requests a new tree. A plain box passes events to its live children in order. A live wrapper owns dispatch to anything its paint function constructs. If several views share one cursor, assign a single writer to each gesture.
 - Named events include `:left`, `:right`, `:up`, `:down`, `:pageup`, `:pagedown`, `:home`, `:end`, `:space`, `:click`, `:wheel-up` and `:wheel-down`. A plot click returns the original logical coordinates and its name. Text uses columns and lines. Keyboard events have coordinates 0,0 and an empty part name. Enter, Tab, Q, Esc, F5 and F6 have terminal meanings.
@@ -123,6 +123,59 @@ The native vocabulary lives in [instrument.lisp](src/T80.Lisp/instrument.lisp) i
 - `(operate object :right)` calls a receiver and returns the instrument. `(operate object :click 42 17 "scope")` supplies coordinates. `(snapshot object)` renders a detached copy, including pixels. `(inspect-panel object)` returns a nested list of kinds, names, dimensions, text and children. Neither inspection nor snapshot includes the live receiver in its output.
 
 The inspector itself is [written in Lisp](src/T80.Lisp/instrument.lisp). Try `(browse '((alpha 3) (beta 7)))`. Move up and down, right into a value, left back out. The current item is available as `*point*`. Ctrl+I inspects the last result without re-evaluating the source. It can also browse vectors and hash-table entries. A Lisp printer may itself have behavior.
+
+## Graphs
+
+Use `(bi :bar '((:label "A" :value 14) (:label "B" :value 21)))` for categorical data. See [BI charts](BI.md) for all 36 chart types, linked dashboards and the gallery.
+
+`(graph '(2 5 3 8 4))` plots a sequence in the current Lisp image. Pass a list of sequences to compare traces. Press **P** to pin a sample and read signed differences as the cursor moves. See [Graphs](GRAPH.md) for waterfall, overlay, scatter and path displays, including the [diffraction](samples/slits.lisp) and [rotor](samples/rotor.lisp) programs.
+
+## Live networks
+
+Run `:runtime network` in Vi, or `lisp .\samples\network.lisp` at a T80 prompt in the project directory. The [exchange network](samples/network.lisp) starts with 1,949 stations, 5,121 circuits and 17 exchanges. Press **A** to commission another exchange. **D** withdraws the last one. The example uses a repeatable sequence, so adding it again restores the same stations and circuits.
+
+![Network with seventeen exchanges and a common link field](docs/images/network.png)
+
+Click a station to illuminate its direct connections. Press **C** to fold its exchange into a single point. Drag the point, release it and press **C** again. The stations open around their new centre. Parallel connections between folded endpoints appear as one link with their combined weight.
+
+The number keys change the view of the same network. Each view retains its own camera. Selection, folded groups, gain and additions travel with the data.
+
+| Key | View | Reading |
+| --- | --- | --- |
+| 1 | FORCE | Springs and mutual repulsion move the stations. Switching views holds their positions and velocities. |
+| 2 | [FAN](docs/images/network-fan.png) | Bright spokes connect each satellite to one directly linked hub. Other links remain visible at lower intensity. Select a hub to read its spoke count. |
+| 3 | [BUNDLE](docs/images/network-bundle.png) | Each group occupies an arc in source order. Local links stay near the rim. Press **X** to isolate links between different named groups. |
+| 4 | [HOPS](docs/images/network-hops.png) | Each ring adds one link from the centre. Pick a destination to trace one shortest route. **H** makes the selected station the new centre. |
+
+In BUNDLE, press **X** on the initial network. Of the 5,121 links, 281 run between exchanges. Press **G**. The status line still counts the individual links as the drawing combines them by endpoint.
+
+HOPS starts at the selected station or, on first use without a selection, the station with the most incident links. Distance counts links regardless of weight. Stations beyond reach appear separately on the right and read `NO ROUTE` when selected. A folded exchange counts as a single vertex. This can shorten a route or connect otherwise separate stations. Open all exchanges to read station-to-station distances.
+
+| Control | Operation |
+| --- | --- |
+| Click, Left, Right | Select a station by position or in source order. Click open space to clear. |
+| Drag a station or folded exchange | Pull it through FORCE. In the fixed layouts, drag to pan. |
+| Drag open space, right drag | Pan |
+| Wheel | Magnify about the pointer. Names appear as space permits, hubs first. |
+| Double-click a station, C | Fold or open its group |
+| G | Fold all groups, or open them when all are folded |
+| Space | Hold or resume the simulation |
+| `[`, `]` | Change link gain in 3 dB steps |
+| 0, R | Clear the selection and resume automatic framing. R also restores 0 dB. |
+
+Supply nodes and undirected links in Common Lisp. Choose the initial view with `:layout :force` (default), `:fan`, `:bundle` or `:hops`. In FORCE, node weight affects the size of the mark. Link weight affects attraction and brightness. Groups attract their members toward a common centre.
+
+```lisp
+(network '((:id 1 :label "North" :group "West")
+           (:id 2 :label "South" :group "West")
+           (:id 3 :label "Relay" :weight 3)
+           (:id 4 :label "East"))
+         '((1 2) (1 3 2) (2 3) (3 4)))
+```
+
+Each node needs a distinct integer or string `:id`. Integer `7` and string `"7"` refer to the same station. Labels default to the ID. Omit `:group` for independent stations. Each link gives two distinct existing IDs and an optional positive weight. Weights default to 1. One frame holds up to 4,096 nodes and 32,768 links.
+
+For live data, return a new `network` from the paint function of `live` when the data changes. Keep the panel's `:name` and surviving IDs stable. The display retains positions, velocities, selection and camera across snapshots. Lisp handles the data changes. The window computes motion, resolves pointer input and draws the links between updates.
 
 ## Vector scope
 
@@ -154,7 +207,9 @@ A scope defaults to 640 × 360 logical units and the name `"scope"`. X increases
 | `(crosshair p radius)` | Two perpendicular strokes. Radius defaults to 5. |
 | `(grid :cartesian :step 32)`, `(grid :polar :rings 4 :spokes 12)` | A rectangular or polar grid. Polar grids accept `:center` and `:radius`. |
 
-The last optional argument of each primitive is ink, from 0 to 255. Grids take `:ink`. A layer multiplies ink by `:intensity` (0 to 1, default 1). Stroke `:width` stays in display pixels, from 0.125 to 128, default 1.25. Where strokes overlap, the brightest contribution wins. Put VGA readouts above or beside the scope with `stack`, `row`, `text` and `dim`.
+The last optional argument of each primitive is ink, from 0 to 255. Grids take `:ink`. A layer multiplies ink by `:intensity` (0 to 1, default 1). Stroke `:width` stays in display pixels, from 0.125 to 128, default 1.25. Where strokes overlap, the brightest contribution wins. Put VGA readouts above or beside the scope with `stack`, `row`, `text`, `dim` and `inverse`.
+
+Use `(scope-label x y value :align :center :ink 153 :paper 0)` directly inside a scope. The anchor follows the scale of the scope. The glyphs keep the terminal cell size. Alignment can be `:left`, `:center` or `:right` about the anchor, vertically centred. Earlier labels take precedence when two would overlap. A label that would cross the edge is omitted. Each scope takes up to 128 labels of 256 characters apiece. Labels stay fixed as layers move.
 
 Use `:transform '(a b c d tx ty)` to map local coordinates to `(a*x + c*y + tx, b*x + d*y + ty)`. The display then applies `:spin` in radians per second about `:pivot` in scope coordinates. The default pivot is the origin. Layers share the elapsed time of the displayed instrument. Animation runs in the window without invoking Lisp.
 
@@ -174,6 +229,10 @@ Record a path once with `geometry`. This example changes a layer's intensity wit
 ```
 
 Scope snapshots copy the paths and settings, including spin. Consecutive replies for one instrument reuse unchanged paths. The display retains geometry between paints and refines curves as magnification increases. OpenGL 3.3 combines the layers in one monochrome buffer. The window reads that buffer for composition with VGA text. The software renderer uses the same stroke geometry and coverage calculation.
+
+`(scope-fill points ink alpha)` fills a closed polygon directly inside the scope. Supply a list or vector of at least three points. Ink defaults to 255. Omit alpha to keep the brighter fill at each point. Supply alpha from 0 to 1 to blend over earlier fills in drawing order. Two passes of white at `.5` give 75% brightness where they overlap. Strokes retain peak intensity.
+
+The renderer uses the even-odd rule. Each vertex counts as a primitive. Like labels, fills stay fixed in scope coordinates while layers move.
 
 ## Binary lens
 

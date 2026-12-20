@@ -3,8 +3,8 @@ using System.Numerics;
 
 namespace T80.Lisp;
 
-// A renderer belongs to one displayed scope. Static repaints use the last
-// intensity buffer. Motion updates only uniform values, on the UI thread.
+// One renderer per displayed instrument. Retained scopes animate through
+// uniforms. Live networks supply new positions on each simulated frame.
 internal sealed class ScopeRenderer(bool software = false) : IDisposable
 {
     private ScopeGl? device;
@@ -64,13 +64,34 @@ internal sealed class ScopeRenderer(bool software = false) : IDisposable
         }
 
         Frames++;
+        DrawStrokes(target, batches, deflectors, streaming: false);
+        if (panel.Fills is { Length: > 0 })
+            ScopePolygons.Paint(panel.Fills, target.Width, target.Height, fit.M11, fit.M22, pixels);
+        return pixels;
+    }
+
+    internal byte[] RenderNetwork(Size target, ScopeBatch[] layers)
+    {
+        ObjectDisposedException.ThrowIf(disposed, this);
+        previous = null;
+        Animated = false;
+        int count = checked(target.Width * target.Height);
+        if (pixels.Length != count) pixels = new byte[count];
+        Frames++;
+        DrawStrokes(target, layers, [], streaming: true);
+        return pixels;
+    }
+
+    private void DrawStrokes(Size target, ScopeBatch[] layers, Vector3[] points, bool streaming)
+    {
+        if (layers.Length == 0) { Array.Clear(pixels); return; }
         if (!software && FallbackReason == null)
         {
             try
             {
                 device ??= new ScopeGl();
-                device.Draw(target.Width, target.Height, batches, pixels, deflectors);
-                return pixels;
+                device.Draw(target.Width, target.Height, layers, pixels, points, streaming);
+                return;
             }
             catch (Exception ex) when (ex is NotSupportedException or InvalidOperationException
                 or Win32Exception or EntryPointNotFoundException or DllNotFoundException)
@@ -81,19 +102,18 @@ internal sealed class ScopeRenderer(bool software = false) : IDisposable
                 device = null;
             }
         }
-        if (deflectors.Length == 0) Rasterize(target.Width, target.Height, batches, pixels);
+        if (points.Length == 0) Rasterize(target.Width, target.Height, layers, pixels);
         else
         {
-            if (source == null || cached != batches[0])
+            if (source == null || cached != layers[0])
             {
                 source ??= new byte[pixels.Length];
-                cached = batches[0];
-                Rasterize(target.Width, target.Height, batches.AsSpan(0, 1), source);
+                cached = layers[0];
+                Rasterize(target.Width, target.Height, layers.AsSpan(0, 1), source);
             }
-            Deflect(target.Width, target.Height, source, pixels, deflectors);
-            Rasterize(target.Width, target.Height, batches.AsSpan(1), pixels, clear: false);
+            Deflect(target.Width, target.Height, source, pixels, points);
+            Rasterize(target.Width, target.Height, layers.AsSpan(1), pixels, clear: false);
         }
-        return pixels;
     }
 
     private void Prepare(Panel panel, Size target)
@@ -170,7 +190,7 @@ internal sealed class ScopeRenderer(bool software = false) : IDisposable
         });
     }
 
-    // Same distance, coverage, gamma and maximum blend as the fragment
+    // Same distance, coverage, gamma and blending as the fragment
     // shader. Scan a narrow band along the major axis, even for long traces.
     internal static void Rasterize(int width, int height, ReadOnlySpan<ScopeBatch> layers, byte[] output, bool clear = true)
     {
@@ -181,7 +201,7 @@ internal sealed class ScopeRenderer(bool software = false) : IDisposable
             float radius = (layer.Width + 1) * .5f;
             float peak = Math.Min(1, layer.Width);
             float band = radius * MathF.Sqrt(2);
-            foreach (var segment in layer.Segments)
+            foreach (var segment in layer.Strokes)
             {
                 float ink = layer.Intensity * segment.Ink * 255;
                 if (ink <= 0) continue;
@@ -199,6 +219,7 @@ internal sealed class ScopeRenderer(bool software = false) : IDisposable
                     Math.Max(a.Y, b.Y) < -radius || Math.Min(a.Y, b.Y) > minor + radius) continue;
                 var delta = b - a;
                 float length2 = Math.Max(1e-20f, delta.LengthSquared());
+                float length = layer.Additive && delta != Vector2.Zero ? MathF.Sqrt(length2) : 0;
                 float slope = delta.X == 0 ? 0 : delta.Y / delta.X;
                 int first = (int)Math.Max(0, a.X - radius);
                 int last = (int)Math.Min(major - 1, b.X + radius);
@@ -212,12 +233,17 @@ internal sealed class ScopeRenderer(bool software = false) : IDisposable
                     for (int y = lo; y <= hi; y++)
                     {
                         var offset = new Vector2(dx, y + .5f - a.Y);
-                        float t = Math.Clamp(Vector2.Dot(offset, delta) / length2, 0, 1);
+                        float t = Vector2.Dot(offset, delta) / length2;
+                        float extent = 1;
+                        if (length > 0)
+                            extent = Math.Clamp(t * length + .5f, 0, 1) - Math.Clamp((t - 1) * length + .5f, 0, 1);
+                        else t = Math.Clamp(t, 0, 1);
                         float coverage = radius - (offset - t * delta).Length();
                         if (coverage <= 0) continue;
                         int index = vertical ? x * width + y : y * width + x;
-                        byte value = (byte)MathF.Round(ink * MathF.Pow(Math.Min(peak, coverage), 1 / 2.2f));
-                        output[index] = Math.Max(output[index], value);
+                        int value = (int)MathF.Round(ink * extent * MathF.Pow(Math.Min(peak, coverage), 1 / 2.2f));
+                        int prior = output[index];
+                        output[index] = (byte)Math.Min(255, layer.Additive ? prior + value : Math.Max(prior, value));
                     }
                 }
             }

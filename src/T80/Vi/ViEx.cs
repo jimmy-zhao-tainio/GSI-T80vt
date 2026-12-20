@@ -148,7 +148,7 @@ internal sealed partial class ViDesk
                 LispAction("eval", "", range);
                 break;
             case "runtime":
-                var files = Directory.EnumerateFiles(Path.Combine(AppContext.BaseDirectory, "samples"), "vi-*.lisp")
+                var files = Directory.EnumerateFiles(Path.Combine(AppContext.BaseDirectory, "samples"), "*.lisp")
                     .Order(StringComparer.OrdinalIgnoreCase).ToArray();
                 if (arg.Length == 0) Message = string.Join("  ", files.Select(Path.GetFileNameWithoutExtension));
                 else

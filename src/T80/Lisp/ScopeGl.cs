@@ -4,8 +4,8 @@ using T80.Stl;
 
 namespace T80.Lisp;
 
-// Each immutable segment array is a stream of instances. Camera changes,
-// animation and resizing affect uniforms only.
+// Retained paths have their own instance buffers. Moving network edges and
+// nodes share a stream buffer, independent of the retained geometry cache.
 internal sealed class ScopeGl : IDisposable
 {
     private readonly WglContext context = new();
@@ -13,9 +13,10 @@ internal sealed class ScopeGl : IDisposable
     private uint remap, triangle, texture;
     private int count, centers;
     private ScopeBatch? cached;
-    private readonly int viewport, transform, radius, intensity;
+    private readonly int viewport, transform, radius, intensity, additive;
     private readonly Dictionary<ScopeSegment[], (uint Array, uint Buffer)> geometry = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<ScopeSegment[]> active = new(ReferenceEqualityComparer.Instance);
+    private (uint Array, uint Buffer) stream;
     private Size frame;
     private bool disposed;
     internal int Uploads { get; private set; }
@@ -32,6 +33,7 @@ internal sealed class ScopeGl : IDisposable
             transform = gl.GetUniformLocation(program, "transform");
             radius = gl.GetUniformLocation(program, "radius");
             intensity = gl.GetUniformLocation(program, "intensity");
+            additive = gl.GetUniformLocation(program, "additive");
 
             gl.BindFramebuffer(FramebufferTarget.Framebuffer, gl.GenFramebuffer());
             uint color = gl.GenRenderbuffer();
@@ -40,6 +42,7 @@ internal sealed class ScopeGl : IDisposable
                 RenderbufferTarget.Renderbuffer, color);
             gl.Disable(EnableCap.Dither);
             gl.Enable(EnableCap.Blend);
+            gl.BlendFunc(BlendingFactor.One, BlendingFactor.One);
             gl.BlendEquation(GLEnum.Max);
             gl.PixelStore(PixelStoreParameter.PackAlignment, 1);
             Check();
@@ -74,14 +77,12 @@ internal sealed class ScopeGl : IDisposable
         if (error != GLEnum.NoError) throw new InvalidOperationException("OpenGL: " + error);
     }
 
-    private uint Instances(ScopeSegment[] segments)
+    private (uint Array, uint Buffer) CreateInstances()
     {
-        if (geometry.TryGetValue(segments, out var cached)) return cached.Array;
         var gl = context.Api;
         uint array = gl.GenVertexArray(), buffer = gl.GenBuffer();
         gl.BindVertexArray(array);
         gl.BindBuffer(BufferTargetARB.ArrayBuffer, buffer);
-        gl.BufferData<ScopeSegment>(BufferTargetARB.ArrayBuffer, segments, BufferUsageARB.StaticDraw);
         const uint stride = 5 * sizeof(float);
         gl.EnableVertexAttribArray(0);
         gl.EnableVertexAttribArray(1);
@@ -89,13 +90,31 @@ internal sealed class ScopeGl : IDisposable
         gl.VertexAttribPointer(1, 1, VertexAttribPointerType.Float, false, stride, 4 * sizeof(float));
         gl.VertexAttribDivisor(0, 1);
         gl.VertexAttribDivisor(1, 1);
-        Check();
-        geometry.Add(segments, (array, buffer));
-        Uploads++;
-        return array;
+        return (array, buffer);
     }
 
-    internal void Draw(int width, int height, ScopeBatch[] layers, byte[] output, ReadOnlySpan<Vector3> points)
+    private uint Instances(ScopeBatch layer, bool streaming)
+    {
+        var gl = context.Api;
+        if (streaming)
+        {
+            if (stream.Array == 0) stream = CreateInstances();
+            gl.BindBuffer(BufferTargetARB.ArrayBuffer, stream.Buffer);
+            gl.BufferData<ScopeSegment>(BufferTargetARB.ArrayBuffer, layer.Strokes, BufferUsageARB.StreamDraw);
+            Uploads++;
+            return stream.Array;
+        }
+        if (geometry.TryGetValue(layer.Segments, out var prior)) return prior.Array;
+        var item = CreateInstances();
+        gl.BufferData<ScopeSegment>(BufferTargetARB.ArrayBuffer, layer.Segments, BufferUsageARB.StaticDraw);
+        Check();
+        geometry.Add(layer.Segments, item);
+        Uploads++;
+        return item.Array;
+    }
+
+    internal void Draw(int width, int height, ScopeBatch[] layers, byte[] output, ReadOnlySpan<Vector3> points,
+        bool streaming = false)
     {
         ObjectDisposedException.ThrowIf(disposed, this);
         if (width <= 0 || height <= 0) return;
@@ -105,7 +124,8 @@ internal sealed class ScopeGl : IDisposable
         using var scope = context.Bind();
         var gl = context.Api;
         active.Clear();
-        foreach (var layer in layers) active.Add(layer.Segments);
+        if (!streaming)
+            foreach (var layer in layers) active.Add(layer.Segments);
         foreach (var (segments, item) in geometry)
         {
             if (active.Contains(segments)) continue;
@@ -162,15 +182,19 @@ internal sealed class ScopeGl : IDisposable
 
         void Stroke(ScopeBatch layer)
         {
-            if (layer.Segments.Length == 0) return;
-            gl.BindVertexArray(Instances(layer.Segments));
+            int instances = layer.Strokes.Length;
+            if (instances == 0) return;
+            gl.BindVertexArray(Instances(layer, streaming));
             var m = layer.Transform;
             // Matrix3x2's rows form the three columns of the GLSL matrix.
             ReadOnlySpan<float> matrix = [m.M11, m.M12, m.M21, m.M22, m.M31, m.M32];
             gl.UniformMatrix3x2(transform, false, matrix);
             gl.Uniform1(radius, layer.Width * .5f);
             gl.Uniform1(intensity, layer.Intensity);
-            gl.DrawArraysInstanced(PrimitiveType.TriangleStrip, 0, 4, (uint)layer.Segments.Length);
+            gl.Uniform1(additive, layer.Additive ? 1 : 0);
+            if (layer.Additive) gl.BlendEquation(GLEnum.FuncAdd);
+            gl.DrawArraysInstanced(PrimitiveType.TriangleStrip, 0, 4, (uint)instances);
+            if (layer.Additive) gl.BlendEquation(GLEnum.Max);
         }
         // Map screen y=0 to the first GL row so the readback is already top-down.
         gl.ReadPixels(0, 0, w, h, Silk.NET.OpenGL.PixelFormat.Red, PixelType.UnsignedByte, output.AsSpan());
@@ -246,17 +270,25 @@ internal sealed class ScopeGl : IDisposable
     private const string Fragment = """
         #version 330 core
         uniform float radius;
+        uniform bool additive;
         flat in vec2 start, delta;
         flat in float level;
         out float pixel;
 
         void main() {
             vec2 offset = gl_FragCoord.xy - start;
-            float t = clamp(dot(offset, delta) / max(dot(delta, delta), 1e-20), 0.0, 1.0);
+            float length2 = dot(delta, delta);
+            float t = dot(offset, delta) / max(length2, 1e-20);
+            float extent = 1.0;
+            if (additive && length2 > 0.0) {
+                // A shared endpoint contributes one pixel's worth of light in total.
+                float len = sqrt(length2);
+                extent = clamp(t * len + .5, 0.0, 1.0) - clamp((t - 1.0) * len + .5, 0.0, 1.0);
+            } else t = clamp(t, 0.0, 1.0);
             float distancePx = length(offset - t * delta);
             // A subpixel stroke cannot cover more than its own width.
             float coverage = clamp(radius + 0.5 - distancePx, 0.0, min(1.0, 2.0 * radius));
-            pixel = pow(coverage, 1.0 / 2.2) * level;
+            pixel = pow(coverage, 1.0 / 2.2) * level * extent;
         }
         """;
 }

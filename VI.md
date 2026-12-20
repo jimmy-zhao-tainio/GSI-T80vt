@@ -331,7 +331,7 @@ Ctrl+G interrupts Lisp. Ctrl+Shift+G discards the image and restores the factory
 
 ## Interactive Lisp commands
 
-`:runtime` lists the `vi-*.lisp` extensions beside the application in `samples`. `:runtime vi-tools` loads the alignment tools. `:runtime vi-tasks` loads the [checklist commands](samples/vi-tasks.lisp). Run `:tasks` on a Markdown file with lines such as `- [ ] Adjust bias`. The status field counts completed items out of the total. `]t` and `[t` jump between unfinished items, with counts and wraparound. `gt` toggles the current item. The named commands are `:next-task`, `:previous-task` and `:task`. A regular edit or undo clears the count until the next task command.
+`:runtime` lists the Lisp files in the application’s `samples` directory. Use the filename without `.lisp`. For example, `:runtime dashboard` opens the [linked charts](BI.md) and `:runtime vi-bi` opens the gallery. Use `:runtime network` for the [live exchange network](LISP.md#live-networks). `:runtime vi-tools` loads the alignment tools. `:runtime vi-tasks` loads the [checklist commands](samples/vi-tasks.lisp). Run `:tasks` on a Markdown file with lines such as `- [ ] Adjust bias`. The status field counts completed items out of the total. `]t` and `[t` jump between unfinished items, with counts and wraparound. `gt` toggles the current item. The named commands are `:next-task`, `:previous-task` and `:task`. A regular edit or undo clears the count until the next task command.
 
 An interactive command receives no arguments. It operates on the active buffer, including unsaved edits. Paste the following into a scratch buffer and press F5 in normal mode.
 

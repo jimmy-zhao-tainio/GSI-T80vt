@@ -22,6 +22,11 @@ internal sealed class Result(LispSession image, int generation, Reply first, str
     internal Panel? Frame => frame;
     internal string? Error => fault;
 
+    internal bool NetworkPress(Point p, bool pan, bool twice) => view.NetworkPress(p, pan, twice);
+    internal bool NetworkWheel(Point p, double steps) => view.NetworkWheel(p, steps);
+    internal void NetworkDrag(Point p) => view.NetworkDrag(p);
+    internal void NetworkRelease() => view.NetworkRelease();
+
     internal async Task Send(string key, Point? at = null)
     {
         if (Released) return;
@@ -42,6 +47,7 @@ internal sealed class Result(LispSession image, int generation, Reply first, str
             }
             return;
         }
+        if (at == null && view.NetworkKey(key)) return;
         var (part, x, y) = at is Point p ? view.Hit(p) : ("", 0, 0);
         Reply reply = await image.Ask(new Request("event", Handle: handle, Key: key, X: x, Y: y, Part: part), generation);
         if (reply.View != null) frame = reply.View;

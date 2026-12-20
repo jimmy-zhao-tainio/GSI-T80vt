@@ -3,9 +3,14 @@ using System.Numerics;
 namespace T80.Lisp;
 
 // A pair of equal endpoints is a dot. The GL instance buffer and the
-// software renderer consume exactly the same round-ended strokes.
+// software renderer use round caps for peak strokes. Additive paths share endpoints.
 internal readonly record struct ScopeSegment(float X0, float Y0, float X1, float Y1, float Ink);
-internal readonly record struct ScopeBatch(ScopeSegment[] Segments, Matrix3x2 Transform, float Width, float Intensity);
+internal readonly record struct ScopeBatch(ScopeSegment[] Segments, Matrix3x2 Transform, float Width, float Intensity,
+    bool Additive = false, int Count = -1)
+{
+    // A live network reuses its storage even when the visible set shrinks.
+    internal ReadOnlySpan<ScopeSegment> Strokes => Count < 0 ? Segments : Segments.AsSpan(0, Count);
+}
 
 internal sealed class ScopeGeometry
 {

@@ -180,6 +180,11 @@ internal sealed class Image
             return reader.ReadToEnd();
         }
         EvalString(Resource("instrument.lisp"));
+        EvalString(Resource("graph.lisp"));
+        Register("%bi-source", a => a[0] is string module &&
+            module is "bi-common" or "bi-bands" or "bi-profiles" or "bi-special" or "bi-measures"
+                ? Resource(module + ".lisp") : throw new ArgumentException("Unknown chart module."));
+        EvalString(Resource("bi.lisp"));
         EvalString(Resource("observations.lisp"));
         vi.Install(Resource("vi.lisp"));
         if (arguments is { Length: > 0 }) SetSpecial("*arguments*", ToLispList(arguments));

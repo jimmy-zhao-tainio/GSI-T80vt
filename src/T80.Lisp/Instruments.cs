@@ -14,6 +14,7 @@ internal static class Instruments
     {
         RegisterDrawing();
         Scopes.RegisterDrawing();
+        DotclHost.Register("%network", a => Networks.Create(a[0], a[1], a[2], a[3]));
         DotclHost.Register("%text", a => new Panel((string)a[0]!, a.Skip(1).Cast<string>().ToArray()));
         DotclHost.Register("%box", a => new Box((string)a[0]!, a[1..]));
         DotclHost.Register("%live", a => new Live(a[0]!, a[1]));
@@ -54,6 +55,7 @@ internal static class Instruments
     {
         int count = 0, bytes = 0;
         var scopes = new Scopes.Budget();
+        var networks = new Networks.Budget();
         Panel Visit(object? o, int depth)
         {
             if (++count > 512 || depth >= 20) throw new InvalidOperationException("Instrument exceeds layout limit.");
@@ -65,10 +67,18 @@ internal static class Instruments
                 case Panel p:
                     bytes = checked(bytes + (p.Pixels?.Length ?? 0) + (p.Lines?.Sum(s => s.Length) ?? 0));
                     if (p.Layers != null) bytes = checked(bytes + scopes.Measure(p.Layers));
+                    if (p.Network != null) bytes = checked(bytes + networks.Measure(p.Network));
+                    if (p.Fills != null)
+                        foreach (var fill in p.Fills)
+                        {
+                            scopes.Add(fill.Vertices.Length / 2, fill.Vertices.Length);
+                            bytes = checked(bytes + sizeof(float) * fill.Vertices.Length);
+                        }
+                    if (p.Labels != null) bytes = checked(bytes + p.Labels.Sum(label => label.Text.Length));
                     if (bytes > 4_194_304) throw new InvalidOperationException("Instrument exceeds frame limit.");
                     return p with { Children = p.Children?.Select(v => Visit(v, depth + 1)).ToArray() };
                 case string s: return Visit(new Panel("text", [s]), depth + 1);
-                default: throw new ArgumentException("Expected a text, plot, scope, box or live instrument.");
+                default: throw new ArgumentException("Expected a text, plot, scope, network, box or live instrument.");
             }
         }
         return Visit(value, 0);

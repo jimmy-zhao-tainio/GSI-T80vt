@@ -3,7 +3,17 @@ namespace T80.Lisp;
 // Only values cross the process boundary. A handle denotes a retained result
 // in one Lisp image. A panel contains nothing the terminal can execute.
 internal sealed record Panel(string Kind, string[]? Lines = null, Panel[]? Children = null,
-    int Width = 0, int Height = 0, byte[]? Pixels = null, string Name = "", ScopeLayer[]? Layers = null);
+    int Width = 0, int Height = 0, byte[]? Pixels = null, string Name = "", ScopeLayer[]? Layers = null,
+    ScopeLabel[]? Labels = null, ScopeFill[]? Fills = null, NetworkScene? Network = null);
+
+// Stable ids survive additions and reordering. Links use indices in this snapshot.
+internal sealed record NetworkScene(NetworkNode[] Nodes, NetworkLink[] Links, string Layout = "force");
+internal sealed record NetworkNode(string Id, string Label, string Group, float Weight);
+internal readonly record struct NetworkLink(int From, int To, float Weight);
+
+internal sealed record ScopeFill(float[] Vertices, float Ink, float? Alpha = null);
+
+internal readonly record struct ScopeLabel(float X, float Y, string Text, int Align, int Ink, int Paper = 0);
 
 // Flat, immutable paths in local coordinates. One opcode, its coordinates
 // and normalized ink per primitive. Layer parameters stay separate so the
