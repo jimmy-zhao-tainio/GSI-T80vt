@@ -212,41 +212,6 @@ Click to move the pair across the sky. Press **Space** to remove the lens. Press
 
 Lisp draws the sky once and calculates the image positions and critical curve. The [`:deflect` layer](LISP.md#binary-lens) samples the sky at each display pixel as the masses orbit. Press **Esc** to return to the prompt. The orbit continues in the transcript.
 
-## Common Lisp chart library
-
-From the T80 prompt, run `lisp .\samples\vi-bi.lisp`. In Vi, use `:runtime vi-bi`. The [library](samples/vi-bi.lisp) opens a gallery of 24 charts. Press **Space** for the index. **Page Up** and **Page Down** change charts and retain each selection. The following readings use synthetic data.
-
-### STREAM · volume
-
-![STREAM showing eight series over 18 revisions. Filter is selected and the total rises from 18 to 134.](docs/images/bi-stream.png)
-
-The opening chart follows eight series through 18 revisions. Read the total above each column and the selected series along the bottom. Between revisions 13 and 14 the total falls by two while `Filter` reaches its maximum of 26. Click another band to read its contribution.
-
-### STRATA · displacement
-
-![STRATA showing 22 profiles of 36 samples each. Revision 14 is highlighted across two peaks.](docs/images/bi-strata.png)
-
-Select STRATA in the index or enter `:bi strata` in Vi. Each trace contains 36 samples. Press **Home**, then **End**. The first peak advances eight sample positions and the second advances two. The peaks are six positions closer together by revision 22.
-
-### REPEAT · paired positions
-
-With the library loaded, enter `:vnew` in Vi, insert the following form and press **F5**.
-
-```lisp
-(bi :repeat
-    (loop for i below 144
-          collect (list :label (format nil "Sample ~D" i)
-                        :from (/ i 144)
-                        :to (/ (mod (* 17 i) 144) 144)))
-    :title "144 positions   /   x17" :initial 43)
-```
-
-![REPEAT linking 144 positions around a circle. The selected arc runs from sample 43 to sample 11.](docs/images/bi-repeat.png)
-
-Positions are measured in turns clockwise from the top. The selected curve joins 43 to 11. Every ninth position maps to itself, producing 16 straight spokes. Change the multiplier to `8` and run the form again. Only the top spoke remains.
-
-The [chart manual](BI.md) gives the row format for each plot and describes how to link selections across views with a shared cursor.
-
 ## Programming instruments
 
 Vi and the Lisp editor share a Lisp image in each window. Press **Ctrl+Shift+L** at the prompt for the Lisp editor. The PowerShell command `lisp path` runs a file in the same window. In Vi, **Space** then `e` evaluates the enclosing form, **Ctrl+Enter** evaluates the selection or current line and **F5** evaluates the whole buffer. Use `-Lisp` to open a file as text or `-Run` to evaluate it with your account's permissions.
