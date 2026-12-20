@@ -8,6 +8,8 @@ The [modal editor](VI.md) uses this same image. Evaluate a `vi-bind` or `vi-comm
 
 Wrap a zero-argument function in [`vi-interactive`](VI.md#interactive-lisp-commands) to give it access to the active Vi buffer, cursor, selection, edits and status line when invoked from Vi. The [checklist extension](samples/vi-tasks.lisp) is a working example.
 
+See [Monochrome charts](BI.md) for the 24-chart Lisp gallery and the row formats accepted by `bi`.
+
 ## First session
 
 Run these from the project directory after [publishing](README.md#build-and-test).
