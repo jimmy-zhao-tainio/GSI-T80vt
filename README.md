@@ -239,14 +239,14 @@ At the T80 prompt, connect 1,949 stations across [17 exchanges](samples/network.
 lisp .\samples\network.lisp
 ```
 
-<a href="https://raw.githubusercontent.com/jimmy-zhao-tainio/GSI-T80vt/4b5e12547eae04ea46f481fa5c5212b905379904/docs/images/network-views.webm" title="Download the 60 fps WebM">
+<a href="https://raw.githubusercontent.com/jimmy-zhao-tainio/GSI-T80vt/ea628965fd9cd7a2964b5a1b96e28068c8ea0e57/docs/images/network-views.webm" title="Download the 60 fps WebM">
   <picture>
     <source media="(prefers-reduced-motion: no-preference)" type="image/avif" srcset="docs/images/network-views.avif">
     <img src="docs/images/network.png" alt="The same 5,121 circuits drawn as curved links between stations, radial fans, bundles between exchanges and rings of equal distance from one station.">
   </picture>
 </a>
 
-The [recording](https://raw.githubusercontent.com/jimmy-zhao-tainio/GSI-T80vt/4b5e12547eae04ea46f481fa5c5212b905379904/docs/images/network-views.webm) starts in [FORCE](docs/images/network.png) at +6 dB. Press `]` twice to match it. **B** switches between curved and straight links. Press **R** to restore 0 dB.
+The [recording](https://raw.githubusercontent.com/jimmy-zhao-tainio/GSI-T80vt/ea628965fd9cd7a2964b5a1b96e28068c8ea0e57/docs/images/network-views.webm) starts in [FORCE](docs/images/network.png) at +6 dB. Press `]` twice to match it. **B** switches between curved and straight links. Press **R** to restore 0 dB.
 
 In [FAN](docs/images/network-fan.png) (**2**), click a hub to count its spokes. Press **R** to clear the selection.
 
