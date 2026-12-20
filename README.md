@@ -150,8 +150,6 @@ $report = .\out\lisp\t80-lisp.exe --observe .\out\samples\vi-observe.lisp -- dec
     Select-Object line, text
 ```
 
-## Instrument specimens
-
 ### CARRY · remaining uses
 
 How wide should the table in the [first Vi session](#first-run-in-vi) be? In the `VI.md` source pane, load the [flow instruments](OBSERVATIONS.md#local-flow) and select the Markdown layout routine.
