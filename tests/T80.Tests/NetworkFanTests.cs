@@ -30,6 +30,47 @@ public sealed class NetworkFanTests
     }
 
     [Theory]
+    [InlineData(1, 2.4f)]
+    [InlineData(1, .45f)]
+    [InlineData(3, 1.8f)]
+    [InlineData(3, .65f)]
+    [InlineData(17, 1.875f)]
+    [InlineData(65, 1.8f)]
+    public void RingsStayCircularAndSeparateAcrossAspectRatios(int groups, float aspect)
+    {
+        var nodes = new List<NetworkNode>();
+        var links = new List<NetworkLink>();
+        var hubs = new List<int>();
+        for (int i = 0; i < groups; i++)
+        {
+            int hub = nodes.Count;
+            hubs.Add(hub);
+            nodes.Add(new(hub.ToString(), "", i.ToString(), 1));
+            // Each group has a different population but only one tier.
+            for (int j = 0; j < 24 + i % 17; j++)
+            {
+                links.Add(new(hub, nodes.Count, 1));
+                nodes.Add(new(nodes.Count.ToString(), "", i.ToString(), 1));
+            }
+        }
+
+        var points = new Vector2[nodes.Count];
+        NetworkFan.Arrange(new([.. nodes], [.. links]), points, aspect);
+        float Radius(int h) => Vector2.Distance(points[h], points[h + 1]);
+        foreach (var link in links)
+        {
+            float length = Vector2.Distance(points[link.From], points[link.To]);
+            Assert.InRange(MathF.Abs(length - Radius(link.From)), 0, 1e-5f);
+        }
+        foreach (int h in hubs)
+        {
+            Assert.True(Radius(h) > 0);
+            foreach (int k in hubs.Where(k => k < h))
+                Assert.True(Vector2.Distance(points[h], points[k]) > Radius(h) + Radius(k));
+        }
+    }
+
+    [Theory]
     [InlineData(0, false)]
     [InlineData(1, false)]
     [InlineData(4096, false)]

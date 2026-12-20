@@ -2,7 +2,7 @@
   "name": "gsi-t80vt",
   "displayName": "GSI-T80vt",
   "publisher": "jimmy-zhao-tainio",
-  "version": "0.1.25",
+  "version": "0.1.26",
   "description": "Open Markdown, files, images, STL models and PowerShell in a native T80 tab.",
   "repository": {
     "type": "git",
