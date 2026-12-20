@@ -226,7 +226,7 @@ The number keys switch between [four views of the same network](docs/images/netw
 | Key | View | Reading |
 | --- | --- | --- |
 | 1 | FORCE | Springs and mutual repulsion move the stations. Switching views holds their positions and velocities. |
-| 2 | [FAN](docs/images/network-fan.png) | Each satellite connects to its hub by a bright spoke. Resizing the window rearranges the fans and keeps each tier circular. Other links remain visible at lower intensity. Select a hub to read its spoke count. |
+| 2 | [FAN](docs/images/network-fan.png) | Bright spokes connect each satellite to one directly linked hub. Other links remain visible at lower intensity. Select a hub to read its spoke count. |
 | 3 | [BUNDLE](docs/images/network-bundle.png) | Each group occupies an arc in source order. Local links stay near the rim. Press **X** to isolate links between different named groups. |
 | 4 | [HOPS](docs/images/network-hops.png) | Each ring adds one link from the centre. Pick a destination to trace one shortest route. **H** makes the selected station the new centre. |
 

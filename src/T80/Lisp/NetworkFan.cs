@@ -8,7 +8,6 @@ internal static class NetworkFan
 {
     private sealed record Star(int Hub, int[] Leaves, int Order);
     private sealed record Flower(Star[] Stars, int Size);
-    private const int MaxSectors = 24;
 
     internal static int[] Arrange(NetworkScene scene, Vector2[] positions, float aspect)
     {
@@ -52,79 +51,26 @@ internal static class NetworkFan
             .GroupBy(s => scene.Nodes[s.Hub].Group)
             .Select(g => new Flower(g.ToArray(), g.Sum(s => 1 + s.Leaves.Length)))
             .OrderByDescending(g => g.Size).ToArray();
-        var size = new Vector2(Math.Clamp(aspect, .1f, 10), 1);
-        // Bound pairwise work on resize. Larger maps retain the initial
-        // partition, with a circular fan inscribed in each cell.
-        if (flowers.Length is > 1 and <= 64 && flowers.All(f => f.Stars.Length <= MaxSectors))
-        {
-            var centers = new Vector2[flowers.Length];
-            Pack(flowers, n, Vector2.Zero, size, positions, centers);
-            if (FitDisks(flowers, centers, size, positions)) return parent;
-        }
-        Pack(flowers, n, Vector2.Zero, size, positions);
+        Pack(flowers, n, Vector2.Zero, new Vector2(Math.Clamp(aspect, .1f, 10), 1), positions);
         return parent;
     }
 
-    // Let neighbouring disks share the unused corners of their cells.
-    // Area follows population. Larger disks move less during separation.
-    private static bool FitDisks(Flower[] groups, Vector2[] centers, Vector2 size, Vector2[] positions)
-    {
-        int n = groups.Length;
-        var radii = groups.Select(g => MathF.Sqrt(g.Size)).ToArray();
-        float scale = .5f * MathF.Sqrt(size.X * size.Y / groups.Sum(g => g.Size));
-        scale = Math.Min(scale, Math.Min(size.X, size.Y) / (2 * radii[0]));
-        for (int pass = 0; pass < 48; pass++)
-        {
-            for (int i = 0; i < n; i++)
-            for (int j = 0; j < i; j++)
-            {
-                var delta = centers[i] - centers[j];
-                float distance = delta.Length();
-                float sum = radii[i] + radii[j];
-                float gap = scale * sum - distance;
-                if (gap <= 0) continue;
-                var push = (distance > 0 ? delta / distance : Vector2.UnitX) * (gap / sum);
-                centers[i] += radii[j] * push;
-                centers[j] -= radii[i] * push;
-            }
-            for (int i = 0; i < n; i++)
-            {
-                var pad = new Vector2(scale * radii[i]);
-                centers[i] = Vector2.Clamp(centers[i], pad, size - pad);
-            }
-        }
-        // Split each gap in proportion to the two requested radii. Even
-        // if relaxation stops short, the circles cannot intersect.
-        for (int i = 0; i < n; i++)
-        {
-            var edge = Vector2.Min(centers[i], size - centers[i]);
-            float r = Math.Min(edge.X, edge.Y);
-            for (int j = 0; j < n; j++)
-                if (i != j) r = Math.Min(r, Vector2.Distance(centers[i], centers[j]) * radii[i] / (radii[i] + radii[j]));
-            // If edge constraints crowd a disk out, use the partition.
-            if (r < .5f * scale * radii[i]) return false;
-            Spread(groups[i].Stars, centers[i], .94f * r, positions);
-        }
-        return true;
-    }
-
-    // Split the longer axis near half the population. Return the seed
-    // centres when fitting disks, otherwise draw inside each cell.
+    // Split the longer axis near half the population. Both the group and
+    // its fan sectors stay inside their allotted proportion of the field.
     private static void Pack(ReadOnlySpan<Flower> groups, int population, Vector2 corner,
-        Vector2 size, Vector2[] positions, Span<Vector2> centers = default)
+        Vector2 size, Vector2[] positions)
     {
         if (groups.Length == 1)
         {
-            if (!centers.IsEmpty) { centers[0] = corner + size / 2; return; }
             var stars = groups[0].Stars;
-            if (stars.Length > MaxSectors)
+            if (stars.Length > 24)
             {
                 // Too many hubs for a legible central ring. Give each its
                 // own cell, keeping the whole group in its original bounds.
                 var cells = stars.Select(s => new Flower([s], s.Leaves.Length + 1)).ToArray();
                 Pack(cells, population, corner, size, positions);
             }
-            else Spread(stars, corner + size / 2, MathF.Min(size.X, size.Y) * .47f, positions);
+            else Spread(stars, corner + size / 2, size * .47f, positions);
             return;
         }
         int cut = 1, left = groups[0].Size;
@@ -133,11 +79,11 @@ internal static class NetworkFan
         float fraction = (float)left / population;
         Vector2 first = size.X >= size.Y ? new(size.X * fraction, size.Y) : new(size.X, size.Y * fraction);
         var offset = size.X >= size.Y ? new Vector2(first.X, 0) : new Vector2(0, first.Y);
-        Pack(groups[..cut], left, corner, first, positions, centers.IsEmpty ? default : centers[..cut]);
-        Pack(groups[cut..], population - left, corner + offset, size - offset, positions, centers.IsEmpty ? default : centers[cut..]);
+        Pack(groups[..cut], left, corner, first, positions);
+        Pack(groups[cut..], population - left, corner + offset, size - offset, positions);
     }
 
-    private static void Spread(Star[] stars, Vector2 center, float radius, Vector2[] positions)
+    private static void Spread(Star[] stars, Vector2 center, Vector2 radius, Vector2[] positions)
     {
         static Vector2 Direction(float angle) => new(MathF.Cos(angle), MathF.Sin(angle));
         float total = stars.Sum(s => MathF.Sqrt(1 + s.Leaves.Length));
