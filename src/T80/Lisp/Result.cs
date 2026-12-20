@@ -2,7 +2,7 @@ namespace T80.Lisp;
 
 // One presentation per transcript occurrence. Repainting, measuring, copying
 // and scrolling can only use the last snapshot, never call Lisp.
-internal sealed class Result(LispSession image, int generation, Reply first, string source, bool echo = false) : IDisposable
+internal sealed class Result(LispSession image, int generation, Reply first, string source, bool echo = false, bool inline = false) : IDisposable
 {
     private readonly InstrumentView view = new();
     // Identify a buffer's whole-program runs without retaining the buffer
@@ -12,20 +12,62 @@ internal sealed class Result(LispSession image, int generation, Reply first, str
     // the output while keeping Value limited to the actual return value.
     private readonly TextViewport text = new(((echo ? source + "\n" : "") + first.Value)
         .ReplaceLineEndings("\n").Split('\n'));
-    private readonly string? caption = echo ? null : source;
+    private readonly string? caption = echo || inline ? null : source;
     private bool revealAnswer = echo;
     private Panel? frame = first.View;
     private string? fault;
+    private InspectionView? inspector;
+    internal InspectionView? Inspector
+    {
+        get
+        {
+            if (frame?.Inspection == null || fault != null) return null;
+            try { return inspector ??= new InspectionView(image, frame.Inspection); }
+            catch (Exception ex) when (ex is InvalidDataException or ArgumentException or OverflowException or FormatException)
+            {
+                fault = ex.Message;
+                return null;
+            }
+        }
+    }
+
     public bool Active => frame != null;
     internal bool Animating => view.Animating;
     public bool Released { get; private set; }
-    public int? Rows => frame is null ? text.LineCount + (caption == null ? 0 : 1) : view.PreferredRows(frame);
+    public int? Rows => frame is null ? text.LineCount + (caption == null ? 0 : 1) : frame.Inspection != null ? null : view.PreferredRows(frame);
     internal bool Wrap { get => text.Wrap; set => text.Wrap = value; }
     internal void Scroll(int dx, int dy) => text.Scroll(dx, dy);
     private readonly int handle = first.Handle;
     public string Value { get; } = first.Value;
     internal Panel? Frame => frame;
     internal string? Error => fault;
+
+    internal int InlineRows(int columns)
+    {
+        if (frame == null)
+        {
+            text.Wrap = true;
+            text.Measure(columns, 32);
+            return Math.Clamp(text.Count, 1, 32);
+        }
+
+        if (frame.Inspection != null) return Math.Clamp(columns / 3, 10, 28);
+
+        // VGA cells are twice as tall as they are wide. Fit the instrument's
+        // own aspect ratio and leave full rows for the text in its stack.
+        return Math.Clamp(Height(frame, columns), 1, 32);
+
+        static int Height(Panel node, int width) => node switch
+        {
+            { Kind: "stack", Children: { } parts } => parts.Sum(p => Height(p, width)),
+            { Kind: "row", Children: { Length: > 0 } parts } =>
+                parts.Max(p => Height(p, Math.Max(1, width / parts.Length))),
+            { Lines: { } lines } => lines.Length,
+            { Width: > 0, Height: > 0 } =>
+                (int)Math.Clamp(Math.Ceiling(width * 0.5 * node.Height / node.Width), 6, 32),
+            _ => Math.Clamp(width / 3, 8, 28)
+        };
+    }
 
     internal bool NetworkPress(Point p, bool pan, bool twice) => view.NetworkPress(p, pan, twice);
     internal bool NetworkWheel(Point p, double steps) => view.NetworkWheel(p, steps);
@@ -52,6 +94,11 @@ internal sealed class Result(LispSession image, int generation, Reply first, str
             }
             return;
         }
+        if (frame?.Inspection != null)
+        {
+            Inspector?.Key(key, at);
+            return;
+        }
         if (at == null && view.NetworkKey(key)) return;
         var (part, x, y) = at is Point p ? view.Hit(p) : ("", 0, 0);
         Reply reply = await image.Ask(new Request("event", Handle: handle, Key: key, X: x, Y: y, Part: part), generation);
@@ -73,6 +120,12 @@ internal sealed class Result(LispSession image, int generation, Reply first, str
                 revealAnswer = false;
             }
             text.Draw(surface, new Rectangle(area.X, area.Y + cell, area.Width, area.Height - cell));
+            return;
+        }
+        if (frame.Inspection != null)
+        {
+            if (Inspector is { } inspection) inspection.Draw(surface, area);
+            else surface.Print(fault ?? "", area.X, area.Y, area.Width);
             return;
         }
         view.Draw(surface, area, frame);

@@ -9,6 +9,7 @@
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="DotCL.Runtime" Version="0.1.38" />
+    <PackageReference Include="MathNet.Numerics" Version="5.0.0" />
     <Compile Include="../T80/Lisp/Protocol.cs" Link="Protocol.cs" />
     <ProjectReference Include="../T80.Analysis/T80.Analysis.csproj" />
     <Compile Include="../T80/Correlation/*.cs"
@@ -16,17 +17,23 @@
              Link="Correlation/%(Filename)%(Extension)" />
     <Compile Include="../T80/Vi/Rope.cs" Link="Rope.cs" />
     <EmbeddedResource Include="instrument.lisp" LogicalName="instrument.lisp" />
+    <EmbeddedResource Include="inspection.lisp" LogicalName="inspection.lisp" />
     <EmbeddedResource Include="graph.lisp" LogicalName="graph.lisp" />
+    <EmbeddedResource Include="interpolation.lisp" LogicalName="interpolation.lisp" />
+    <EmbeddedResource Include="calculus.lisp" LogicalName="calculus.lisp" />
+    <EmbeddedResource Include="numerics.lisp" LogicalName="numerics.lisp" />
     <EmbeddedResource Include="bi-common.lisp" LogicalName="bi-common.lisp" />
     <EmbeddedResource Include="bi.lisp" LogicalName="bi.lisp" />
     <EmbeddedResource Include="bi-profiles.lisp" LogicalName="bi-profiles.lisp" />
     <EmbeddedResource Include="bi-bands.lisp" LogicalName="bi-bands.lisp" />
     <EmbeddedResource Include="bi-special.lisp" LogicalName="bi-special.lisp" />
     <EmbeddedResource Include="bi-measures.lisp" LogicalName="bi-measures.lisp" />
+    <EmbeddedResource Include="expect.lisp" LogicalName="expect.lisp" />
     <EmbeddedResource Include="observations.lisp" LogicalName="observations.lisp" />
     <EmbeddedResource Include="vi-history.lisp" LogicalName="vi-history.lisp" />
     <EmbeddedResource Include="vi.lisp" LogicalName="vi.lisp" />
     <None Update="vi.lisp" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="MathNet.Numerics.LICENSE.md" CopyToOutputDirectory="PreserveNewest" />
     <None Update="DotCL.LICENSE.txt" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

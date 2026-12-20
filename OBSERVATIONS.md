@@ -173,6 +173,106 @@ The centre follows input order within the selected family. The two margins share
 
 [SC-003](docs/sc-003/README.md) follows two such observations through paired executions. [SC-004](docs/sc-004/README.md) finds a difference that appears only on a second export. The [Lisp reader](docs/sc-003/pairs.lisp) accepts literal tab-separated `family`, `input`, `A` and `B` columns, with a header and up to 512 trials per family. Pass files after `--` in the headless runner. Supply `:project` to `pair-display` in Lisp to compare a selected part of each result. The readout retains the original strings.
 
+### EXPECT
+
+Enter `:runtime expect` in Vi. The [receiver inventory](samples/expect.lisp) contains two scans of 64 racks, each with 64 channels. The second scan runs in reverse. Each receiver is identified by its rack and channel.
+
+Every sixteenth channel is scheduled for a 3 dB trim. The four vertical bands mark those channels. The ring selects rack 39, channel 32. It was record 2,464 on the first scan and 1,633 on the second.
+
+![EXPECT. The selected receiver lies in the second band of scheduled adjustments.](docs/images/expect.png)
+
+Press `v` to read the same comparison by property. Each column follows one property down the inventory. All 256 trims were permitted. The single bright line in REFERENCE marks a switch from EXTERNAL to INTERNAL on one of those receivers.
+
+![EXPECT. The reference change and the permitted trim share row 2464.](docs/images/expect-properties.png)
+
+Press `p` to inspect the two requirements on each scheduled receiver. All 256 trims reached 3 dB. Of the 256 reference inputs, 255 remained external.
+
+Dim marks agree. Grey marks indicate permitted changes (`+`). White marks indicate unexpected changes (`!`). Where several records occupy one position, the brightest mark wins. BEFORE and AFTER show the original positions and values.
+
+| Control | Operation |
+| --- | --- |
+| `v` | Switch between the coordinate field and the property columns |
+| `p` | Switch between inventory and required final values |
+| `,`, `.` | Select the previous or next property on this record |
+| Tab, Shift+Tab | Cycle through records at the same coordinates |
+| `n`, `N` | Visit the next or previous unexpected record |
+| Right, Left | Visit the next or previous change, including permitted ones |
+| Down, Up | Step through every identity |
+| Point, click | Follow a mark or select a list entry |
+| Wheel, drag, `0` | Magnify about the pointer, pan or fit |
+| `[`, `]`, `g` | Lower, raise or reset gain |
+| **Enter**, `:corr` | Open both records at the first differing line in Vi and return to the reading |
+
+#### Supply a rule
+
+Evaluate this buffer with **F5** in Vi. Receiver 32 may change its trim. Its reference must remain the same.
+
+```lisp
+(defparameter *check*
+  (expect '((32 :reference :external :trim 0))
+          '((32 :reference :internal :trim 3))
+          :identity #'first
+          :properties #'rest
+          :permit-property (lambda (id property)
+                             (and (= id 32) (eq property :trim)))))
+
+(vi-expect *check*)
+```
+
+`expect` takes two lists or vectors. The `:identity` function returns one key per record and defaults to `identity`. Keys match by `equal`. The report follows the first inventory, then appends additions in second-inventory order. Duplicate identities on either side stop the comparison.
+
+- `:properties` extracts a flat property list from each record. Property names match by `equal` and must be unique within the record. A missing property differs from a property whose value is `nil`.
+- `:otherwise` compares the two values of a shared property and defaults to `equal`. Without a projection it compares whole records.
+- `:permit-property` receives the identity and name of each changed, added or removed property on a matched record. A single unexpected property marks the record unexpected. The individual permissions remain visible.
+- `:permit` receives the identity of an added or removed record. Without a projection it also handles changes to matched records. By default every change is unexpected.
+- `:x` and `:y` each take the original record, or the new record for an addition. Supply both to lay out the field. Real numbers sort numerically. Other axes follow first occurrence. Positions are evenly spaced. With properties alone the instrument opens on the property columns. With neither, it places records in inventory order across successive rows.
+
+`(expectation-summary *check*)` returns the record counts and, for a projection, separate `:property-counts`. `(unexpected-changes *check*)` returns the unexpected rows. Each entry in `(getf *check* :rows)` carries `:id`, `:status`, `:change`, `:before`, `:after`, `:before-index` and `:after-index`, plus `:properties`, `:x` and `:y` when supplied. Positions start at 1. A missing position distinguishes absence from a stored `nil`. The Lisp report retains references to the original values. Keep those values intact for later inspection.
+
+`vi-expect` freezes the readings. Supply `:display` with a function from one record to a string to format the records opened with **Enter**. Display formatting and gain have no part in the comparison. Outside Vi, or when there are neither records nor requirements, `vi-expect` returns the counts.
+
+#### Check the final state
+
+A permitted edit can leave the wrong value behind. A no-op can leave every record unchanged. Use `:require` to check the second inventory independently of the change permissions.
+
+```lisp
+(defparameter *commission*
+  (expect '((32 :trim 0) (33 :trim 0))
+          '((32 :trim 0))
+          :identity #'first :properties #'rest
+          :permit-property (lambda (id key) (and (= id 32) (eq key :trim)))
+          :permit-remove (lambda (id) (= id 33))
+          :require '((:value 32 :trim 3)
+                     (:absent 33))))
+
+(vi-expect *commission*)
+```
+
+Receiver 33 was removed as requested. Receiver 32 still reads zero. There are no unexpected changes and one failed requirement. **Enter** opens the required and observed values side by side. Press `:corr` then **Enter** to return. Press `p` to switch between the inventory and the requirements. Each view retains its selection.
+
+| Rule | Passes when |
+| --- | --- |
+| `(:value id key value)` | The property exists and its final value compares `equal` to the required value |
+| `(:present id)`, `(:absent id)` | The record exists or is absent, respectively |
+| `(:present id key)`, `(:absent id key)` | The record exists and the property is present or absent, respectively |
+
+Property checks use the projection supplied to `:properties`. A present `nil` satisfies `(:value id key nil)`. A missing property does not. The `:otherwise` comparison applies only to changes. The `:permit-add` and `:permit-remove` predicates override `:permit` for their respective directions. Each receives the record identity.
+
+`(expectation-summary *commission*)` includes `:required` and `:failed`. `(failed-postconditions *commission*)` returns the failures in declaration order. `(getf *commission* :postconditions)` includes all checks, with each rule, status, presence, observed value and position in the second inventory. Headless `--observe` emits the same checks under `postconditions`. A successful evaluation can report failed requirements.
+
+#### Keep the inventory in memory
+
+Run these commands from the repository root in PowerShell. The second call asks the [same Lisp image](LISP.md#keep-a-headless-image-warm) for the exceptional receiver.
+
+```powershell
+$machine = '.\out\lisp\t80-lisp.exe'
+& $machine --session array --run .\samples\expect.lisp
+& $machine --session array --eval '(unexpected-changes *receivers*)'
+& $machine --session array --close
+```
+
+Use `--observe` in place of `--run` for a JSON record per comparison. Each row gives the printed Lisp identity, status, change, positions and printed before and after values. JSON `null` denotes a missing side. The status is `same`, `permitted` or `unexpected`. The change is `same`, `added`, `removed` or `changed`. When present, `projection` carries the axis positions and property readings. Each axis position has a one-based `index` and a printed `label`. Vi and observation output accept up to 65,536 identities, 262,144 property readings and 4,194,304 characters of evidence per comparison.
+
 ### Structural asymmetry
 
 `(asymmetry file method other-method :against other-file :steps rules)` compares two methods. Omit `:against` for one file. Select by name, by a qualified suffix such as `Store.Write`, or by the method name's physical line as in `Store.Write:82`. Ambiguous selectors and files with syntax errors stop the comparison.

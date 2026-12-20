@@ -89,8 +89,7 @@ public sealed class ShellIntegrationTests
         string commands, int delay = 0)
     {
         // Extend the real bootstrap. Never submit input to the user's command history.
-        string script = Encoding.Unicode.GetString(Convert.FromBase64String(shell.Arguments[^1]));
-        shell.Arguments[^1] = Convert.ToBase64String(Encoding.Unicode.GetBytes(script + commands));
+        shell.Arguments[^1] += commands;
         using var session = PtySession.Start(shell.Executable, shell.Arguments, directory, 100, 30);
         async Task Drain()
         {

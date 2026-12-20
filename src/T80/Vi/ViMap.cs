@@ -16,6 +16,7 @@ internal sealed class ViMap
 
     internal string? Key(string sequence) => keys.GetValueOrDefault(sequence);
     internal bool Prefix(string sequence) => prefixes.Contains(sequence);
+    internal IReadOnlyDictionary<string, string> Commands => commands;
     internal string? Command(string name) => commands.GetValueOrDefault(name);
     internal string RuntimeCommands => string.Join(", ", commands
         .Where(pair => pair.Value.StartsWith("lisp:interactive:", StringComparison.Ordinal))

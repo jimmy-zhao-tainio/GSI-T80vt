@@ -25,7 +25,10 @@ internal sealed partial class ViPane
     {
         var doc = Document;
         page = doc.Text.Length > MarkdownPage.MaxLength ? null :
-            MarkdownPage.TryCreate(doc.Text.ToString(), columns);
+            MarkdownPage.TryCreate(doc.Text.ToString(), columns,
+                doc.HasCells ? fence => doc.Cell(fence)?.InlineRows(CellColumns) ?? 0 : null);
+        if (cellRevision != doc.CellRevision) scrolledPage = default;
+        cellRevision = doc.CellRevision;
         pageWidth = columns;
         pageRevision = doc.Revision;
         if (page == null) return false;
@@ -37,6 +40,7 @@ internal sealed partial class ViPane
     {
         if (page == null) return;
         page = null;
+        ReleaseSurface();
         if (reveal) Reveal();
         else if (manualTop != null)
         {
@@ -81,13 +85,14 @@ internal sealed partial class ViPane
     }
 
     private bool EnsurePage() => page != null &&
-        (pageWidth == columns && pageRevision == Document.Revision || BuildPage());
+        (pageWidth == columns && pageRevision == Document.Revision && cellRevision == Document.CellRevision || BuildPage());
 
     private bool DrawPage(VgaSurface font, bool cursor, int lo, int hi, MdVisual? reading)
     {
         if (!EnsurePage()) return false;
         PositionPage();
-        page!.Draw(font, Bounds, pageTop, lo, hi, cursor ? caret : -1, reading);
+        page!.Draw(font, Bounds, pageTop, lo, hi, cursor && !InCell ? caret : -1, reading);
+        DrawCells(font);
         return true;
     }
 

@@ -85,6 +85,10 @@ Press F6. Change the body of `square` to `(* n n n)`. With the caret anywhere in
 
 ## Source and results
 
+In Vi, [live Markdown documents](VI.md#live-documents) use this same image. In a fenced Lisp block, **F5** places the result in the preview and **F6** gives the instrument keyboard focus.
+
+The following keys apply to the dedicated Lisp editor.
+
 | Keys | In the editor |
 | --- | --- |
 | Ctrl+Enter | Evaluate the selection or the form at the caret |
@@ -171,11 +175,43 @@ The native vocabulary lives in [instrument.lisp](src/T80.Lisp/instrument.lisp) i
 
 The inspector itself is [written in Lisp](src/T80.Lisp/instrument.lisp). Try `(browse '((alpha 3) (beta 7)))`. Move up and down, right into a value, left back out. The current item is available as `*point*`. Ctrl+I inspects the last result without re-evaluating the source. It can also browse vectors and hash-table entries. A Lisp printer may itself have behavior.
 
+### Inspecting data
+
+Pipe objects to the [data inspector](TERMINAL.md#data-inspector) and press **L**. The resulting Vi buffer contains a call to `inspect-data` with a `capture` identifier for this T80 window. A capture remains addressable while its result is retained. The window also keeps the four most recent tables. Press **M** in the inspector to embed a literal table in Markdown for use in another session.
+
+A table can also originate in Common Lisp. At `CL>`, evaluate these forms.
+
+```lisp
+(defparameter *orders*
+  (data-table '("Region" "Item" "Sales")
+              '(("North" "A" 150)
+                ("South" "B" 210)
+                ("North" "C" 90))))
+
+(inspect-data *orders* :group "Region" :sum "Sales" :view :treemap)
+```
+
+North occupies 240 of 450 units. Press **Enter** on North to see the two rows contributing to it. Press **q** to return to the prompt and evaluate `(graph (data-column *orders* "Sales"))`.
+
+`data-fields`, `data-rows` and `data-column` return lists in capture order. The same functions accept the `(capture "...")` form from Vi. To transform a table, construct another one from the returned lists.
+
+```lisp
+(inspect-data
+  (data-table (data-fields *orders*)
+    (remove-if (lambda (row) (< (third row) 100))
+               (data-rows *orders*)))
+  :sort "Sales" :descending t)
+```
+
+`inspect-data` accepts `:group`, `:sum`, `:column`, `:sort`, `:descending`, `:filter` and `:view` (`:table` or `:treemap`). `:row` selects a one-based original record. `:inside` identifies a group by one of its original records. `:detail t` opens the selected record. Numeric cells enter Lisp as integers or exact ratios. Missing cells are `nil`, booleans are `:true` and `:false`. A generated portable table can use `(:number "12.375")` for decimal input and `(:utf8 "...")` for Base64-encoded text containing control characters.
+
 ## Graphs
 
 Use `(bi :bar '((:label "A" :value 14) (:label "B" :value 21)))` for categorical data. See [BI charts](BI.md) for all 36 chart types, linked dashboards and the gallery.
 
 `(graph '(2 5 3 8 4))` plots a sequence in the current Lisp image. Pass a list of sequences to compare traces. Press **P** to pin a sample and read signed differences as the cursor moves. See [Graphs](GRAPH.md) for waterfall, overlay, scatter and path displays, including the [diffraction](samples/slits.lisp) and [rotor](samples/rotor.lisp) programs.
+
+The [numerical library](MATH.md) supplies matrices, least squares, interpolation, FFTs, integration and Runge–Kutta solvers. Open [Spectrum.md](samples/Spectrum.md) in Vi to measure a tone 60 dB below its carrier.
 
 ## Live networks
 
@@ -309,7 +345,7 @@ $machine = '.\out\lisp\t80-lisp.exe'
 & $machine --run .\out\samples\orbit.lisp space left end
 ```
 
-An event is a key name or `click,part,x,y`. Words following `--` populate the Lisp list `*arguments*`. The runner emits the initial state and one state per event in order. Each panel line gives the event, child-index path, kind and text or graphics metadata separated by tabs. Paths describe that frame only. A program's own printed output may also appear. Exit 2 indicates a runner or evaluation error. Each invocation gets a fresh image.
+An event is a key name or `click,part,x,y`. Words following `--` populate the Lisp list `*arguments*`. The runner emits the initial state and one state per event in order. Each panel line gives the event, child-index path, kind and text or graphics metadata separated by tabs. Paths describe that frame only. A program's own printed output may also appear. Exit 2 indicates a runner or evaluation error. By default each invocation gets a fresh image.
 
 Use `--observe` for one machine-readable record per source observation or requested search result. The [instrument manual](OBSERVATIONS.md) covers the report fields, C# comparison rules, Git history and exhaustive searches. For example, these commands group repeated decisions and compare two trees without opening the editor.
 
@@ -318,6 +354,32 @@ Use `--observe` for one machine-readable record per source observation or reques
 & $machine --observe .\out\samples\vi-observe.lisp -- coupling . src/T80/Vi/ViDesk.cs src/T80/Vi
 & $machine --observe .\out\samples\disagreement.lisp -- .\src .\tests
 ```
+
+### Keep a headless image warm
+
+Add `--session NAME` to keep definitions, datasets, instrument controls and correlator references between shell commands. The first call loads the image. Later calls use the same local process, even from a second shell.
+
+```powershell
+$machine = '.\out\lisp\t80-lisp.exe'
+& $machine --session bench --eval '(defparameter *readings* #(12 17 13 29 26))'
+& $machine --session bench --eval '(defparameter *trace* (graph *readings*))'
+& $machine --session bench --eval '*trace*' home p right
+& $machine --session bench --eval '*trace*' right
+& $machine --session bench --close
+```
+
+The first trace command pins 12 and advances to 17. The next command starts at 17 with the same pin and advances to 13. Only the logical display crosses the pipe. A Lisp variable can hold the full result of a calculation or a search reference for later use.
+
+| Operation following `--session NAME` | Action |
+| --- | --- |
+| `--eval FORM` | Evaluate source supplied as one argument. Use `--eval -` to read UTF-8 source to the end of standard input. |
+| `--run FILE` | Evaluate a file, print its result and operate the returned instrument. Both `--run` and `--eval` accept events followed by optional `-- ARG ...`. |
+| `--observe FILE` | Evaluate the file with the same definitions and searches. Emit only observation records. |
+| `--close`, `--reset` | End the process and discard the image. The next request starts fresh. |
+
+Each request takes the caller's working directory and replaces `*arguments*` with the words after `--` or `nil`. For files, `*source-directory*` points to the directory containing the file. An error returns exit code 2. Changes made before an error or interrupt can remain in the image.
+
+Names accept 1 to 64 ASCII letters, digits, hyphens and underscores. The local pipe is restricted to the same user account and scoped to this installation. Use a distinct name per investigation. Commands run one at a time and the host exits after 15 minutes without a request. Close the session when finished to release its files and memory. The session runs trusted Lisp with the account's permissions.
 
 ## Lifetime and limits
 

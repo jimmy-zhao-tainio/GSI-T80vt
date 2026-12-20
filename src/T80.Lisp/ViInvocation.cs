@@ -42,6 +42,14 @@ internal sealed class ViInvocation(ViContext context, string source, Func<Search
     private static string StringArg(object? value) =>
         value as string ?? throw new ArgumentException("Expected a string.");
 
+    internal void ShowTrials(FieldReport trials)
+    {
+        field = trials;
+        series = null;
+        correlation = null;
+        searchVisit = null;
+    }
+
     internal object? Call(object?[] args)
     {
         switch (args)
@@ -66,10 +74,7 @@ internal sealed class ViInvocation(ViContext context, string source, Func<Search
                 series[row].Add(new(symbol, lane, lines, weights));
                 return null;
             case ["pair", string directory, string path]:
-                field = PairedTrials.Read(Path.GetFullPath(path, directory));
-                series = null;
-                correlation = null;
-                searchVisit = null;
+                ShowTrials(PairedTrials.Read(Path.GetFullPath(path, directory)));
                 return null;
             case ["field"]:
                 series = null;

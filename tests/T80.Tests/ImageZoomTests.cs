@@ -22,6 +22,24 @@ public sealed class ImageZoomTests
         return bitmap;
     }
 
+    [Theory]
+    [InlineData(72, 72)]
+    [InlineData(144, 144)]
+    [InlineData(300, 150)]
+    public void SourcePixelsIgnorePrintResolutionAtActualSize(int dpiX, int dpiY)
+    {
+        using var bitmap = Pattern(127, 53);
+        bitmap.SetResolution(dpiX, dpiY);
+        using var view = new ImageView(bitmap);
+        using var frame = new Bitmap(173, 91);
+        using var g = Graphics.FromImage(frame);
+        view.ToggleActualSize();
+        view.Draw(g, new Rectangle(8, 3, 157, 85));
+        for (int y = 0; y < bitmap.Height; y++)
+            for (int x = 0; x < bitmap.Width; x++)
+                Assert.Equal(bitmap.GetPixel(x, y), frame.GetPixel(23 + x, 19 + y));
+    }
+
     [Fact]
     public void FitEnlargesAndShrinksWithThePaneUntilManualZoom()
     {

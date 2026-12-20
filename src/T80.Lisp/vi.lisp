@@ -154,6 +154,7 @@
 (vi-command "md" "markdown")
 (vi-command "markdown" "markdown")
 (vi-command "mdsplit" "markdown-split")
+(vi-command "cell" "markdown-cell")
 (vi-command "ai" "ai")
 (vi-command "aistop" "ai-stop")
 (vi-command "aicode" "ai-code")

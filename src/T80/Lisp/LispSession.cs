@@ -6,7 +6,7 @@ namespace T80.Lisp;
 
 // A reset invalidates all old handles. Never replay a form on reconnect.
 // This process boundary contains crashes, not the authority of Lisp code.
-internal sealed class LispSession : IDisposable
+internal sealed partial class LispSession : IDisposable
 {
     private readonly SemaphoreSlim turns = new(1), writes = new(1);
     private Process? process;
@@ -99,6 +99,8 @@ internal sealed class LispSession : IDisposable
         try
         {
             if (token.IsCancellationRequested) throw new IOException("Search call interrupted.");
+            if (query.Call.Op == "inspect-capture")
+                return new(query.Id, JsonSerializer.Serialize(Capture(query.Call.Ref)));
             if (request.Editor == null || Search == null) throw new IOException("Search unavailable.");
             var call = query.Call;
             // The active pane can change while Lisp samples the comparison.

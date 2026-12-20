@@ -103,6 +103,34 @@ Headings, quotes, lists, task boxes, code, emphasis and pipe tables use the VGA 
 
 In the shell, `view` opens `.md` and `.markdown` files formatted. Focus the result and press `m` to switch views. Both the shell and editor use [Markdig](src/T80/Markdown/Markdig.LICENSE.txt) to parse Markdown.
 
+### Live documents
+
+Open [Beats.md](samples/Beats.md) in Vi. Search for `/(graph` and press **Enter**, then **F5**. The source stays on the left. The preview places the instrument between the two paragraphs. Press **F6** to take control of it.
+
+![Beats.md in Vi with the Lisp source on the left and the 15 Hz trace selected at half a second on the right.](docs/images/live-document.png)
+
+Press **Up** or **Down** to change frequency. **Left** and **Right** move the sample cursor. **Space** overlays all 25 traces. Press **q** to return to the source. Change `:selected 12` to `:selected 24` and press **F5**. At the same instant, the reading rises from zero to one.
+
+| Control | Operation |
+| --- | --- |
+| **F5** or `:cell` | Evaluate the Lisp block under the caret. Reuse an existing preview or open one beside the source. |
+| **F6** | Transfer control between the current block and its result |
+| Click a result, or **Enter** on it in the preview | Operate the result in place. The status line reads `LIVE`. |
+| **q** or **Esc** while live | Return control to Vi |
+| `:cell!` | Remove the result and show the code again |
+
+Use a top-level fenced block marked `lisp`, `common-lisp` or `cl`. Both backticks and tildes work. In a `.md` or `.markdown` file, F5 runs only the block at the caret. In a scratch buffer, use `:cell` for the same operation. For example, paste these three lines into a new buffer.
+
+````markdown
+```lisp
+(graph '(12 17 9 23 14 19))
+```
+````
+
+Blocks share the window's [Common Lisp image](LISP.md#console). A block can define data or functions for later blocks. Relative paths start in the document's directory. Ordinary return values appear as text. Graphs, networks and other instruments retain their controls.
+
+Opening, editing, scrolling and resizing never run a block. Run only trusted code. It has your account's permissions. Editing a block removes its result. Editing surrounding prose moves the result with the block. Saving writes just the Markdown source. Resetting the Lisp image clears the results.
+
 ## AI in the editor
 
 Open [Calibration.md](samples/Calibration.md) and press Space then `m`. In that reading pane, enter
@@ -149,6 +177,14 @@ A search leaves the cursor on the first character in Normal mode. After `/docume
 In `:`, `/` and `?`, edit with Left, Right, Home, End, Backspace and Delete. Ctrl+W erases the preceding word and Ctrl+U erases back to the prompt.
 
 Patterns and replacements are literal. `:s/old/new/` changes the first match on the line. `:2,8s/old/new/g` changes every match on lines 2 through 8. `:%s|a/b|c/d|gi` replaces every occurrence of `a/b` with `c/d` throughout the buffer, ignoring case. With a selection, `:s` works inside it. Escape the delimiter with a backslash or choose a different delimiter.
+
+## Command completion
+
+Type `:runt`, press **Tab**, then type a space and `vi-`. The line above the prompt lists matching runtimes. **Tab** and **Shift+Tab** cycle in either direction. A click fills the command line. **Enter** runs it. **Ctrl+E** restores the text entered before cycling. **Esc** cancels the command.
+
+![Runtime names above the Vi prompt with vi-correlator selected](docs/images/vi-completion.png)
+
+Command names follow the live Lisp bindings. After `:runtime vi-tasks`, try `:next-t` and press **Tab**. Completion also reads `:set` options, buffer names and history selectors. Use **Tab** for paths after `:source`, `:write`, `:wq`, `:x` and `:corr`. The [file explorer](#file-explorer) handles `:e`, `:sp` and `:vs`.
 
 ## Command history
 
@@ -345,7 +381,7 @@ Tree scans use ordinal depth-first order across common code, log, trace and text
 
 ## Lisp at the keyboard
 
-The [Lisp editor](LISP.md) and this editor share one image. Opening a buffer and ordinary editing require no worker. F5 evaluates the buffer in normal mode. Ctrl+Enter evaluates the selected text or current line. `:eval (+ 20 22)` prints `42`. `:source path` evaluates a trusted Lisp file. `:eval (text "alive")` opens an instrument.
+The [Lisp editor](LISP.md) and this editor share one image. Opening a buffer and ordinary editing require no worker. In normal mode F5 evaluates the Lisp buffer or the current [Markdown block](#live-documents). Ctrl+Enter evaluates the selected text or current line. `:eval (+ 20 22)` prints `42`. `:source path` evaluates a trusted Lisp file. `:eval (text "alive")` opens an instrument.
 
 F6 switches between a focused instrument and this editor while preserving the instrument's state. After an F5 run, press F6, edit the source and press F5 again. The new instrument replaces the previous one in the same transcript block.
 

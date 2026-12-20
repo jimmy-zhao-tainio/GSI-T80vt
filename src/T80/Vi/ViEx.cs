@@ -9,6 +9,55 @@ internal sealed partial class ViDesk
     internal Action<Result>? DisplayResult { get; set; }
     private readonly record struct Range(int Lo, int Hi);
 
+    // Execution and completion share the same option spellings.
+    private static readonly Dictionary<string, Action<ViDesk>> Options = new(StringComparer.Ordinal)
+    {
+        ["ic"] = v => v.ignoreCase = true, ["ignorecase"] = v => v.ignoreCase = true,
+        ["noic"] = v => v.ignoreCase = false, ["noignorecase"] = v => v.ignoreCase = false,
+        ["clipboard=unnamedplus"] = v => v.copyYanks = true, ["cb=unnamedplus"] = v => v.copyYanks = true,
+        ["clipboard="] = v => v.copyYanks = false, ["cb="] = v => v.copyYanks = false,
+        ["clipboard?"] = ClipboardStatus, ["cb?"] = ClipboardStatus,
+        ["wrap"] = v => v.Pane.SoftWrap = true, ["nowrap"] = v => v.Pane.SoftWrap = false,
+        ["wrap!"] = ToggleWrap, ["invwrap"] = ToggleWrap,
+        ["statusline"] = v => v.statusLine = true, ["nostatusline"] = v => v.statusLine = false,
+        ["statusline!"] = v => v.statusLine = !v.statusLine,
+        ["jkl;"] = v => v.shifted = true, ["hjkl"] = v => v.shifted = false
+    };
+
+    private static void ClipboardStatus(ViDesk desk) =>
+        desk.Message = desk.copyYanks ? "clipboard=unnamedplus" : "clipboard=";
+    private static void ToggleWrap(ViDesk desk) => desk.Pane.SoftWrap = !desk.Pane.SoftWrap;
+
+    private static string[] RuntimeFiles() =>
+        Directory.EnumerateFiles(Path.Combine(AppContext.BaseDirectory, "samples"), "*.lisp")
+            .Order(StringComparer.OrdinalIgnoreCase).ToArray();
+
+    private static bool AllowsRange(string action) =>
+        action is "substitute" or "eval" or "lisp" or "ai" || action.StartsWith("lisp:", StringComparison.Ordinal);
+
+    private static bool AllowsBoundary(string action) =>
+        action is "runtime" or "source" or "eval" or "lisp" or "correlate-stop" ||
+        action.StartsWith("lisp:interactive:", StringComparison.Ordinal);
+
+    private static bool AllowsHistory(string action) =>
+        action is "quit" or "force-quit" or "undo" or "redo" or "substitute" or "no-highlight";
+
+    private static bool AllowsMarkdown(string action) =>
+        action is not ("substitute" or "undo" or "redo" or "eval" or "eval-form" or "lisp" or "source" or "runtime")
+        && !action.StartsWith("lisp:", StringComparison.Ordinal);
+
+    private int CommandLength(string line)
+    {
+        int i = 0;
+        while (i < line.Length && !char.IsWhiteSpace(line[i]) && line[i] != '!')
+        {
+            if (i > 0 && !char.IsLetterOrDigit(line[i]) && line[i] != '-' &&
+                map.Command(line[..i]) == "substitute") break;
+            i++;
+        }
+        return i;
+    }
+
     private void Ex(string line)
     {
         line = line.TrimStart();
@@ -16,7 +65,7 @@ internal sealed partial class ViDesk
         if (int.TryParse(line, out int number) && number > 0) { At = First(Math.Min(Last, number - 1)); return; }
         if (line == "$") { At = First(Last); return; }
         Range? range = null;
-        if (line.StartsWith('%')) { range = new Range(0, Text.Length); line = line[1..]; }
+        if (line.StartsWith('%')) { range = new Range(0, Text.Length); line = line[1..].TrimStart(); }
         else if (Regex.Match(line, @"^(\d+)(?:,(\d+|\$))?") is { Success: true } match)
         {
             if (!int.TryParse(match.Groups[1].Value, out int from)) throw new IOException("Invalid range");
@@ -27,24 +76,16 @@ internal sealed partial class ViDesk
             range = new Range(Text.Start(from - 1), Text.End(to - 1));
             line = line[match.Length..].TrimStart();
         }
-        int i = 0;
-        while (i < line.Length && !char.IsWhiteSpace(line[i]) && line[i] != '!')
-        {
-            if (i > 0 && !char.IsLetterOrDigit(line[i]) && line[i] != '-' &&
-                map.Command(line[..i]) == "substitute") break;
-            i++;
-        }
+        int i = CommandLength(line);
         string name = line[..i];
         if (name.StartsWith('b') && name.Length > 1 && int.TryParse(name.AsSpan(1), out _) &&
             map.Command(name) == null) { name = "b"; i = 1; }
         var action = map.Command(name) ?? throw new IOException("Unknown command " + name);
-        if (Boundary != null && action is not ("runtime" or "source" or "eval" or "lisp" or "correlate-stop") &&
-            !action.StartsWith("lisp:interactive:", StringComparison.Ordinal))
+        if (Boundary != null && !AllowsBoundary(action))
             throw new IOException("Leave the boundary display for this command");
         bool bang = i < line.Length && line[i] == '!' && action != "substitute";
         string arg = line[(bang ? i + 1 : i)..].TrimStart();
-        if (range != null && action is not ("substitute" or "eval" or "lisp" or "ai") &&
-            !action.StartsWith("lisp:", StringComparison.Ordinal)) throw new IOException("Unexpected range");
+        if (range != null && !AllowsRange(action)) throw new IOException("Unexpected range");
         Execute(action, arg, bang, range);
     }
 
@@ -53,13 +94,12 @@ internal sealed partial class ViDesk
         if (historyWindow != null)
         {
             if (action is "quit" or "force-quit") { CloseHistory(); return; }
-            if (action is not ("undo" or "redo" or "substitute" or "no-highlight"))
+            if (!AllowsHistory(action))
                 throw new IOException("Command unavailable in history");
         }
         if (operatorToken.HasValue && action is "ai" or "ai-stop" or "ai-code")
             throw new IOException("Recursive AI command");
-        if (Pane.Markdown && (action is "substitute" or "undo" or "redo" or "eval" or "eval-form" or "lisp"
-            or "source" or "runtime" || action.StartsWith("lisp:", StringComparison.Ordinal)))
+        if (Pane.Markdown && !AllowsMarkdown(action))
             throw new IOException("Markdown view is read-only");
         if (Visual && range == null)
         {
@@ -84,6 +124,7 @@ internal sealed partial class ViDesk
             case "ai": AskEditor(arg, range); break;
             case "ai-stop": aiRequest?.Cancel(); break;
             case "ai-code": ShowAiCode(); break;
+            case "markdown-cell": RunCell(force); break;
             case "markdown":
                 if (Pane.Markdown) Pane.ShowSource(reveal: false);
                 else if (!Pane.ShowMarkdown()) Message = "Unable to display Markdown";
@@ -122,23 +163,10 @@ internal sealed partial class ViDesk
             case "only": Panes.Only(); break;
             case "set":
                 foreach (var option in arg.Split(' ', StringSplitOptions.RemoveEmptyEntries))
-                    switch (option)
-                    {
-                        case "ic": case "ignorecase": ignoreCase = true; break;
-                        case "noic": case "noignorecase": ignoreCase = false; break;
-                        case "clipboard=unnamedplus": case "cb=unnamedplus": copyYanks = true; break;
-                        case "clipboard=": case "cb=": copyYanks = false; break;
-                        case "clipboard?": case "cb?": Message = copyYanks ? "clipboard=unnamedplus" : "clipboard="; break;
-                        case "wrap": Pane.SoftWrap = true; break;
-                        case "nowrap": Pane.SoftWrap = false; break;
-                        case "wrap!": case "invwrap": Pane.SoftWrap = !Pane.SoftWrap; break;
-                        case "statusline": statusLine = true; break;
-                        case "nostatusline": statusLine = false; break;
-                        case "statusline!": statusLine = !statusLine; break;
-                        case "jkl;": shifted = true; break;
-                        case "hjkl": shifted = false; break;
-                        default: throw new IOException("Unknown option " + option);
-                    }
+                {
+                    if (!Options.TryGetValue(option, out var apply)) throw new IOException("Unknown option " + option);
+                    apply(this);
+                }
                 break;
             case "undo": case "redo":
                 for (int i = 0; i < Count; i++)
@@ -162,8 +190,7 @@ internal sealed partial class ViDesk
                 LispAction("eval", "", range);
                 break;
             case "runtime":
-                var files = Directory.EnumerateFiles(Path.Combine(AppContext.BaseDirectory, "samples"), "*.lisp")
-                    .Order(StringComparer.OrdinalIgnoreCase).ToArray();
+                var files = RuntimeFiles();
                 if (arg.Length == 0) Message = string.Join("  ", files.Select(Path.GetFileNameWithoutExtension));
                 else
                 {

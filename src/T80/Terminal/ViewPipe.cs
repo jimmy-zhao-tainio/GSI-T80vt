@@ -1,13 +1,16 @@
 using System.Buffers.Binary;
+using System.Globalization;
 using System.IO.Pipes;
 using System.Text;
+using T80.Lisp;
 using T80.Screen;
 
 namespace T80.Terminal;
 
 internal sealed record ListingEntry(string Path, string Label, bool Directory);
 internal sealed record ViewRequest(string[] Paths, bool Inspect, ListingEntry[]? Entries = null,
-    bool Edit = false, bool Scratch = false, bool RunLisp = false, bool LispPrompt = false);
+    bool Edit = false, bool Scratch = false, bool RunLisp = false, bool LispPrompt = false,
+    InspectionData? Data = null);
 
 // File access is never triggered by escape sequences in untrusted terminal
 // output. Only a client of this session's local, current-user pipe can ask.
@@ -160,12 +163,76 @@ internal sealed class ViewPipe : IDisposable
         return path;
     }
 
+    // One bounded binary snapshot. Rows use the column count known at the
+    // moment PowerShell saw them. The final schema follows all the rows.
+    private static InspectionData DecodeSnapshot(byte[] bytes)
+    {
+        using var buffer = new MemoryStream(bytes, writable: false);
+        using var reader = new BinaryReader(buffer, Utf8);
+        string Field()
+        {
+            int length = reader.Read7BitEncodedInt();
+            int start = (int)buffer.Position;
+            if ((uint)length > bytes.Length - start) throw new InvalidDataException();
+            buffer.Position += length;
+            return Utf8.GetString(bytes, start, length);
+        }
+
+        try
+        {
+            int height = reader.ReadInt32(), width = reader.ReadInt32();
+            if (height is < 1 or > 100_000 || width is < 1 or > 128 || height * width > 2_000_000)
+                throw new InvalidDataException();
+            var rows = new string?[height][];
+            int known = 0;
+            for (int i = 0; i < height; i++)
+            {
+                int count = reader.ReadByte();
+                if (count < known || count > width) throw new InvalidDataException();
+                known = count;
+                var row = rows[i] = new string?[width];
+                for (int j = 0; j < count; j++)
+                {
+                    string value = Field();
+                    if (value.Length == 0) continue;
+                    if (value[0] != 's' && value is not ("btrue" or "bfalse") &&
+                        !(value[0] == 'n' && decimal.TryParse(value.AsSpan(1), NumberStyles.Float,
+                            CultureInfo.InvariantCulture, out _)))
+                        throw new InvalidDataException();
+                    row[j] = value;
+                }
+            }
+            if (known != width) throw new InvalidDataException();
+            var names = new string[width];
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            for (int i = 0; i < width; i++)
+            {
+                string name = names[i] = Field();
+                if (string.IsNullOrWhiteSpace(name) || name.Any(char.IsControl) || !seen.Add(name))
+                    throw new InvalidDataException();
+            }
+            if (buffer.Position != bytes.Length) throw new InvalidDataException();
+            return new InspectionData(names, rows);
+        }
+        catch (Exception ex) when (ex is EndOfStreamException or FormatException or DecoderFallbackException)
+        {
+            throw new InvalidDataException("Malformed inspection data.", ex);
+        }
+    }
+
     private static async Task<ViewRequest> ReadBody(Stream source, byte kind, CancellationToken token)
     {
         bool listing = kind == 'L';
         var length = new byte[4];
         await source.ReadExactlyAsync(length, token);
         int count = BinaryPrimitives.ReadInt32LittleEndian(length);
+        if (kind == 'I')
+        {
+            if (count is < 1 or > 32 * 1024 * 1024) throw new InvalidDataException();
+            var payload = new byte[count];
+            await source.ReadExactlyAsync(payload, token);
+            return new ViewRequest([], Inspect: true, Data: DecodeSnapshot(payload));
+        }
         bool edit = kind is 69 or 78; // E = edit file, N = new buffer in directory
         bool runLisp = kind == 'F'; // Explicit Lisp file evaluation
         bool lispPrompt = kind == 'P'; // Interactive prompt in directory

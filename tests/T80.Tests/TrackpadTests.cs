@@ -80,6 +80,56 @@ public sealed class TrackpadTests
     });
 
     [Fact]
+    public Task StandaloneMarkdownFramesSurviveWheelBurstsAndResizes() => InWindow((window, paint) =>
+    {
+        var pane = window.Editor.Panes.Current;
+        var source = string.Join("\n\n", Enumerable.Range(1, 150).Select(i => $"**Row {i}**  reading"));
+        pane.Document.Replace(0, pane.Document.Text.Length, source, 0, 0);
+        Assert.True(pane.ShowMarkdown());
+        paint();
+        using var display = new WindowPresenter(window.Handle);
+        var canvas = window.Display;
+        foreach (var size in new[] { new Size(800, 480), new Size(911, 521), new Size(640, 384) })
+        {
+            window.ClientSize = size;
+            canvas.DrawEditor(true, null, window.Editor);
+            Wheel(window, pane.Bounds, Vertical, 12000);
+            canvas.DrawEditor(true, null, window.Editor);
+            var first = canvas.Font.Pixels.ToArray();
+            Assert.Equal(0, pane.ReadingRow);
+            Assert.True(display.Present(canvas.Font));
+            for (int i = 1; i <= 12; i++)
+            {
+                for (int k = 0; k < 4; k++) Wheel(window, pane.Bounds, Vertical, -30);
+                canvas.DrawEditor(true, null, window.Editor);
+                Assert.Equal(i * 3, pane.ReadingRow);
+                Assert.True(display.Present(canvas.Font));
+            }
+            Assert.False(canvas.Font.Pixels.SequenceEqual(first));
+            Wheel(window, pane.Bounds, Vertical, 1440);
+            canvas.DrawEditor(true, null, window.Editor);
+            Assert.True(display.Present(canvas.Font));
+            Assert.True(canvas.Font.Pixels.SequenceEqual(first));
+
+            var damage = new Rectangle(3, 5, 4, 6);
+            var frame = display.Transcript(size, ref damage);
+            Assert.Equal(window.ClientRectangle, damage);
+            frame.Clear();
+            Assert.True(display.Present(frame, damage));
+            damage = new Rectangle(3, 5, 4, 6);
+            Assert.Same(frame, display.Transcript(size, ref damage));
+            using (var graphics = frame.DrawingContext())
+            {
+                graphics.SetClip(damage);
+                graphics.FillRectangle(Brushes.White, window.ClientRectangle);
+            }
+            Assert.Equal(VgaSurface.White, frame.Pixels[5 * size.Width + 3]);
+            Assert.Equal(VgaSurface.Black, frame.Pixels[5 * size.Width + 2]);
+            Assert.True(display.Present(frame, damage));
+        }
+    });
+
+    [Fact]
     public Task VerticalPacketsAccumulateSignedDistanceAndStayScrolledAfterPaint() => InWindow((window, paint) =>
     {
         var pane = window.Editor.Panes.Current;

@@ -17,12 +17,14 @@ internal static class Program
     public static int Main(string[] args)
     {
         Console.InputEncoding = Console.OutputEncoding = new UTF8Encoding(false);
-        if (args is ["--run", var path, .. var events]) return Batch.Run(path, events);
-        if (args is ["--observe", var script, .. var options]) return Batch.Run(script, options, observe: true);
+        if (args is ["--session-host", var name]) return HeadlessSession.Serve(name);
+        if (args is ["--session", var session, .. var command]) return HeadlessSession.Send(session, command);
+        if (args is ["--run" or "--observe", _, ..]) return Batch.Run(args);
         if (args is not ["--worker"])
         {
             Console.Error.WriteLine("t80-lisp --run FILE [EVENT ...] [-- ARG ...]");
             Console.Error.WriteLine("t80-lisp --observe FILE [-- ARG ...]");
+            Console.Error.WriteLine("t80-lisp --session NAME (--eval FORM | --run FILE | --observe FILE | --reset | --close)");
             return 2;
         }
         var input = Console.In;
@@ -140,12 +142,10 @@ internal sealed class Image
 
     private readonly Func<SearchCall, string>? search;
 
-    private readonly bool observing;
+    private Action<string>? emit;
 
-    public Image(Output writer, string[]? arguments = null, Func<SearchCall, string>? search = null,
-        Action<string>? emit = null)
+    public Image(Output writer, Func<SearchCall, string>? search = null, bool batch = false)
     {
-        observing = emit != null;
         output = writer;
         this.search = search;
         Initialize();
@@ -154,11 +154,12 @@ internal sealed class Image
         SetStandardOutput(output);
         SetErrorOutput(output);
         Instruments.Register();
-        Register("%observe", args => Surveys.Invoke(args, arguments != null, emit, editor, cancellation));
+        Register("%observe", args => Surveys.Invoke(args, batch, emit, editor, cancellation));
+        Register("%expect-report", args => Expectations.Report(args, emit, editor));
         Register("%vi-editor", args =>
         {
             if (editor != null) return editor.Call(args);
-            if (arguments != null && search != null && args is ["search", .. var query])
+            if (batch && search != null && args is ["search", .. var query])
                 return ViSearch.Invoke(query, search);
             throw new InvalidOperationException("This function needs an active Vi invocation.");
         });
@@ -181,20 +182,35 @@ internal sealed class Image
             return reader.ReadToEnd();
         }
         EvalString(Resource("instrument.lisp"));
+        Inspections.Install(search);
+        EvalString(Resource("inspection.lisp"));
         EvalString(Resource("graph.lisp"));
+        Numerics.Install();
+        Interpolation.Install();
+        Calculus.Install(() => cancellation);
+        EvalString(Resource("interpolation.lisp"));
+        EvalString(Resource("calculus.lisp"));
+        EvalString(Resource("numerics.lisp"));
         Register("%bi-source", a => a[0] is string module &&
             module is "bi-common" or "bi-bands" or "bi-profiles" or "bi-special" or "bi-measures"
                 ? Resource(module + ".lisp") : throw new ArgumentException("Unknown chart module."));
         EvalString(Resource("bi.lisp"));
         EvalString(Resource("observations.lisp"));
+        EvalString(Resource("expect.lisp"));
         Register("%vi-history", a => ToLispList(a is ["search"] ? history.Searches : history.Commands));
         EvalString(Resource("vi-history.lisp"));
         vi.Install(Resource("vi.lisp"));
-        if (arguments is { Length: > 0 }) SetSpecial("*arguments*", ToLispList(arguments));
     }
 
-    public Reply Run(Request r, CancellationToken token = default)
+    internal void BeginBatch(string[] arguments)
     {
+        SetSpecial("*arguments*", ToLispList(arguments));
+        SetSpecial("*default-pathname-defaults*", Call("pathname", Environment.CurrentDirectory + Path.DirectorySeparatorChar));
+    }
+
+    public Reply Run(Request r, CancellationToken token = default, Action<string>? observe = null)
+    {
+        emit = observe;
         cancellation = token;
         start = end = 0;
         output.Take();
@@ -223,7 +239,7 @@ internal sealed class Image
             answer = new Reply(Value: output.Take(), Error: reason[..Math.Min(1024, reason.Length)],
                 Offset: start, End: end);
         }
-        finally { editor = null; cancellation = default; }
+        finally { editor = null; cancellation = default; emit = null; }
         return answer with { Bindings = [.. bindings], Vi = vi.TakeChanges() };
     }
 
@@ -253,7 +269,7 @@ internal sealed class Image
     {
         var result = Call(r.Op == "prompt" ? "cl-user::%run-prompt" : "cl-user::%run-source",
             r.Source, r.Directory);
-        if (observing) return new Reply();
+        if (emit != null) return new Reply();
         var values = ToClrArray<object>(result);
         if (values.Length > 0 && Instruments.IsView(values[0])) return Retain(values[0]);
         var shown = new StringBuilder(output.Take());

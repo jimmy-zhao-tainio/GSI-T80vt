@@ -11,6 +11,8 @@ internal sealed partial class TerminalWindow : Form
 {
     private readonly Icon windowIcon = new(typeof(TerminalWindow), "Assets.t80.ico");
     private TerminalCanvas? canvas;
+    private WindowPresenter? presenter;
+    private bool paintingWindow;
     private ViewPipe? pipe;
     private TerminalSession? session;
     private LispDesk? lisp;
@@ -106,6 +108,13 @@ internal sealed partial class TerminalWindow : Form
         DwmSetWindowAttribute(Handle, useImmersiveDarkMode, ref dark, sizeof(int));
     }
 
+    protected override void OnHandleDestroyed(EventArgs e)
+    {
+        presenter?.Dispose();
+        presenter = null;
+        base.OnHandleDestroyed(e);
+    }
+
     protected override void OnShown(EventArgs e)
     {
         // Finish the black first frame before starting the shell or loading a file.
@@ -117,7 +126,8 @@ internal sealed partial class TerminalWindow : Form
     internal void StartSession()
     {
         if (canvas != null) throw new InvalidOperationException("Already started.");
-        DoubleBuffered = true;
+        // The native presenter and the offscreen tab both supply a complete frame.
+        SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.Opaque, true);
         canvas = new TerminalCanvas(ClientSize, scale);
         lisp = new LispDesk(canvas.Transcript, Redraw);
         canvas.Prompt = new LispPrompt(lisp.Image, canvas.Transcript, Redraw);
@@ -200,8 +210,16 @@ internal sealed partial class TerminalWindow : Form
             canvas?.Transcript.AttachLinks(request.Entries);
             return true;
         }
-        if (canvas == null || canvas.Screen.AlternateScreen || request.Paths.Length is < 1 or > 32)
-            return false;
+        if (canvas == null || canvas.Screen.AlternateScreen) return false;
+        if (request.Data is { } data)
+        {
+            if (lisp == null || vi?.Visible == true || lisp.Visible) return false;
+            canvas.Deselect();
+            canvas.Transcript.InsertResult(lisp.Image.Inspect(data));
+            Redraw();
+            return true;
+        }
+        if (request.Paths.Length is < 1 or > 32) return false;
         if (request.LispPrompt)
         {
             if (canvas.Prompt is not { Active: false, Busy: false } prompt ||
@@ -302,29 +320,44 @@ internal sealed partial class TerminalWindow : Form
 
     protected override void OnPaint(PaintEventArgs e)
     {
-        if (canvas == null) e.Graphics.Clear(Color.Black);
-        else if (lisp?.Visible == true)
+        if (canvas == null) { e.Graphics.Clear(Color.Black); return; }
+        // Printing, DrawToBitmap and VS Code supply their own destinations.
+        var window = paintingWindow ? presenter ??= new WindowPresenter(Handle) : null;
+        Rectangle damage = e.ClipRectangle;
+        if (lisp?.Visible == true || vi?.Visible == true)
         {
-            animation.Stop();
-            canvas.Paint(e.Graphics, InputFocused, lisp.Editor);
+            bool editing = lisp?.Visible != true;
+            canvas.DrawEditor(InputFocused, editing ? null : lisp!.Editor, editing ? vi : null);
+            if (window?.Present(canvas.Font) != true) canvas.Font.Present(e.Graphics);
+            animation.Enabled = editing && vi!.PlotAnimating;
+            statusFrames.Enabled = editing && !StatusStripBounds().IsEmpty;
         }
-        else if (vi?.Visible == true)
+        else if (window != null)
         {
-            canvas.Paint(e.Graphics, InputFocused, vi: vi);
-            animation.Enabled = vi.PlotAnimating;
-            statusFrames.Enabled = !StatusStripBounds().IsEmpty;
+            var frame = window.Transcript(canvas.Font.Size, ref damage);
+            using (var buffer = frame.DrawingContext())
+            {
+                buffer.SetClip(damage);
+                PaintTranscript(buffer, damage);
+            }
+            if (!window.Present(frame, damage)) frame.Present(e.Graphics);
         }
-        else if (e.ClipRectangle == canvas.CaretBounds && canvas.Transcript.Focus == null)
-            canvas.RepaintCaret(e.Graphics, InputFocused && caret && !finished);
-        else
-        {
-            if (!canvas.RepaintAnimation(e.Graphics, e.ClipRectangle))
-                canvas.Paint(e.Graphics, InputFocused && (caret || canvas.Prompt?.Active == true) && !finished);
-            animation.Enabled = canvas.Transcript.Placements.Any(p => p.Tile.Animating);
-        }
+        else PaintTranscript(e.Graphics, damage);
         // A keyboard command can replace the map with freshly laid out
         // panes under a stationary mouse. Hit-test without moving the map.
         if (vi?.Visible == true || Cursor == Cursors.Cross) UpdatePointer(hover);
+    }
+
+    private void PaintTranscript(Graphics graphics, Rectangle damage)
+    {
+        if (damage == canvas!.CaretBounds && canvas.Transcript.Focus == null)
+            canvas.RepaintCaret(graphics, InputFocused && caret && !finished);
+        else
+        {
+            if (!canvas.RepaintAnimation(graphics, damage))
+                canvas.Paint(graphics, InputFocused && (caret || canvas.Prompt?.Active == true) && !finished);
+            animation.Enabled = canvas.Transcript.Placements.Any(p => p.Tile.Animating);
+        }
     }
 
     protected override void OnActivated(EventArgs e)
@@ -418,7 +451,7 @@ internal sealed partial class TerminalWindow : Form
         {
             bool viSource = viResult != null && flow.Focus?.Result == viResult;
             if (!lisp.Visible && (keys == (Keys.Control | Keys.Shift | Keys.E) ||
-                (keys == Keys.F6 && viSource)))
+                (keys == Keys.F6 && viSource && vi is not { Visible: true, CellAtCaret: true })))
             {
                 if ((msg.LParam.ToInt64() & (1L << 30)) == 0)
                 {
@@ -464,6 +497,30 @@ internal sealed partial class TerminalWindow : Form
                     canvas.Deselect();
                     return prompt.Key(keys) || base.ProcessCmdKey(ref msg, keys);
                 }
+            }
+        }
+        if (flow.Focus?.Result is { Inspector: { } inspector } inspected)
+        {
+            if (inspector.Filtering)
+            {
+                if (key is not (Keys.Back or Keys.Escape or Keys.Enter)) return base.ProcessCmdKey(ref msg, keys);
+                inspector.Key(key.ToString().ToUpperInvariant());
+                Redraw();
+                return true;
+            }
+            if (key is Keys.L or Keys.M)
+            {
+                if ((msg.LParam.ToInt64() & (1L << 30)) == 0 &&
+                    Editor.OpenRecipe(inspector, key == Keys.M, pipe?.PromptDirectory))
+                    viResult = inspected;
+                Redraw();
+                return true;
+            }
+            if (key == Keys.Enter)
+            {
+                inspector.Key("ENTER");
+                Redraw();
+                return true;
             }
         }
         if (flow.TryLeaveViewer(key)) { caret = true; Redraw(); return true; }
@@ -548,6 +605,12 @@ internal sealed partial class TerminalWindow : Form
         e.Handled = true;
         if (lisp?.Visible == true) { lisp.Type(e.KeyChar); return; }
         if (vi?.Visible == true) { vi.Type(e.KeyChar); return; }
+        if (canvas?.Transcript.Focus?.Result?.Inspector is { Filtering: true } filter)
+        {
+            filter.Type(e.KeyChar);
+            Redraw();
+            return;
+        }
         if (canvas == null || canvas.Transcript.Focus != null || char.IsControl(e.KeyChar)) return;
         if (char.IsHighSurrogate(e.KeyChar)) { highSurrogate = e.KeyChar; return; }
         string text = char.IsLowSurrogate(e.KeyChar) && highSurrogate is char first
@@ -565,6 +628,14 @@ internal sealed partial class TerminalWindow : Form
 
     protected override void WndProc(ref Message m)
     {
+        const int WM_PAINT = 0x000F;
+        if (m.Msg == WM_PAINT && tab == null && canvas != null && WindowState != FormWindowState.Minimized)
+        {
+            paintingWindow = true;
+            try { base.WndProc(ref m); }
+            finally { paintingWindow = false; }
+            return;
+        }
         const int WM_MOUSEWHEEL = 0x020A, WM_MOUSEHWHEEL = 0x020E, MK_SHIFT = 4, MK_CONTROL = 8;
         if (m.Msg is WM_MOUSEWHEEL or WM_MOUSEHWHEEL && canvas != null)
         {
@@ -601,14 +672,17 @@ internal sealed partial class TerminalWindow : Form
         {
             if (vi.Correlating) { vi.MatrixScroll(point, horizontal, delta); return; }
             if (vi.Exploring) { vi.ScrollExplorer(horizontal ? 0 : wheel.Take(vi, false, delta, 3)); return; }
+            if (!horizontal && vi.CellWheel(point, delta, () => wheel.Take(vi, false, delta, 1))) return;
             bool selecting = PointerCaptured && vi.Selecting;
             var pane = selecting ? vi.Panes.Current : vi.Panes.Hit(point);
             if (pane == null) return;
             int amount = wheel.Take(pane, horizontal, delta, 3);
             if (amount == 0) return;
+            int oldRow = pane.ReadingRow;
             if (horizontal) pane.ScrollHorizontal(amount);
             else pane.Scroll(amount);
             if (selecting) ExtendSelection(point);
+            if (pane.Markdown && !selecting && oldRow == pane.ReadingRow) return;
             if (pane.Markdown) Invalidate();
             else Invalidate(pane.Bounds);
             return;
@@ -688,11 +762,12 @@ internal sealed partial class TerminalWindow : Form
         }
         if (vi?.Visible == true)
         {
-            if (e.Button == MouseButtons.Left)
+            if (e.Button == MouseButtons.Left || e.Button == MouseButtons.Right &&
+                vi.Panes.Hit(e.Location)?.CellHit(e.Location) != null && !vi.Correlating && !vi.Exploring)
             {
                 lastPointer = e.Location;
-                vi.Pick(e.Location, e.Clicks >= 2, InputModifiers.HasFlag(Keys.Shift));
-                if (vi.Correlating || vi.Selecting) PointerCaptured = true;
+                vi.Pick(e.Location, e.Clicks >= 2, InputModifiers.HasFlag(Keys.Shift), e.Button == MouseButtons.Right);
+                if (vi.Correlating || vi.Selecting || vi.DraggingCell) PointerCaptured = true;
             }
             return;
         }
@@ -710,7 +785,9 @@ internal sealed partial class TerminalWindow : Form
             canvas.Deselect();
             bool network = placement.Tile.Result?.NetworkPress(e.Location, e.Button == MouseButtons.Right, e.Clicks >= 2) == true;
             flow.Press(placement.Tile, e.Button, network ? 1 : e.Clicks);
-            if (!network && placement.Tile.Result is { } r && e.Button == MouseButtons.Left && e.Clicks == 1)
+            if (placement.Tile.Result?.Inspector is { } inspector && e.Button == MouseButtons.Left)
+                inspector.Key(e.Clicks > 1 ? "DOUBLE" : "CLICK", e.Location);
+            else if (!network && placement.Tile.Result is { } r && e.Button == MouseButtons.Left && e.Clicks == 1)
                 _ = lisp!.Event(r, "CLICK", e.Location);
             dragging = placement.Tile;
             clickOrigin = lastPointer = e.Location;
@@ -798,6 +875,7 @@ internal sealed partial class TerminalWindow : Form
         if (vi?.Visible == true)
         {
             if (vi.Correlating) vi.MatrixMove(e.Location);
+            else if (PointerCaptured && vi.DraggingCell) vi.DragCell(e.Location);
             else if (PointerCaptured && vi.Selecting) ExtendSelection(e.Location);
             return;
         }
@@ -835,6 +913,7 @@ internal sealed partial class TerminalWindow : Form
             vi.DragSelection(e.Location);
         selectionScroll.Stop();
         vi?.ReleaseSelection();
+        vi?.ReleaseCell();
         vi?.MatrixRelease();
         selectingSource = false;
         if (pressedEntry != null && e.Button == MouseButtons.Left && canvas != null &&
@@ -860,6 +939,7 @@ internal sealed partial class TerminalWindow : Form
         {
             selectionScroll.Stop();
             vi?.ReleaseSelection();
+            vi?.ReleaseCell();
             vi?.MatrixRelease();
             selectingSource = false;
             pressedEntry = null;

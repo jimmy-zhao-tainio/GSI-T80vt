@@ -1,25 +1,31 @@
-# Session-local commands. The client sends resolved paths over the private
-# pipe and waits for the terminal to anchor this batch before the next prompt.
+# Session-local commands. The client sends paths or typed values over the
+# private pipe and waits for placement before resuming the PowerShell prompt.
 function global:Send-T80View {
-    param([string[]]$Files, [bool]$Inspect, [switch]$Listing, [string[]]$Names, [bool[]]$Directories, [byte]$Action)
-    if (!$Files.Count) { return }
+    param([string[]]$Files, [bool]$Inspect, [switch]$Listing, [string[]]$Names, [bool[]]$Directories, [byte]$Action, [IO.MemoryStream]$Data)
+    if (!$Data -and !$Files.Count) { return }
     $pipe = [IO.Pipes.NamedPipeClientStream]::new('.', '__PIPE__', [IO.Pipes.PipeDirection]::InOut)
     try {
         $pipe.Connect(3000)
         $writer = [IO.BinaryWriter]::new($pipe, [Text.Encoding]::UTF8, $true)
-        if ($Action) { $writer.Write($Action) }
-        elseif ($Listing) { $writer.Write([byte]76) }
-        else { $writer.Write($Inspect) }
-        $writer.Write([int]$Files.Count)
-        for ($i=0; $i -lt $Files.Count; $i++) {
-            $bytes = [Text.Encoding]::UTF8.GetBytes($Files[$i])
-            $writer.Write([int]$bytes.Length)
-            $writer.Write($bytes)
-            if ($Listing) {
-                $writer.Write($Directories[$i])
-                $bytes = [Text.Encoding]::UTF8.GetBytes($Names[$i])
+        if ($Data) {
+            $writer.Write([byte]73)
+            $writer.Write([int]$Data.Length)
+            $Data.WriteTo($pipe)
+        } else {
+            if ($Action) { $writer.Write($Action) }
+            elseif ($Listing) { $writer.Write([byte]76) }
+            else { $writer.Write($Inspect) }
+            $writer.Write([int]$Files.Count)
+            for ($i=0; $i -lt $Files.Count; $i++) {
+                $bytes = [Text.Encoding]::UTF8.GetBytes($Files[$i])
                 $writer.Write([int]$bytes.Length)
                 $writer.Write($bytes)
+                if ($Listing) {
+                    $writer.Write($Directories[$i])
+                    $bytes = [Text.Encoding]::UTF8.GetBytes($Names[$i])
+                    $writer.Write([int]$bytes.Length)
+                    $writer.Write($bytes)
+                }
             }
         }
         $writer.Flush()
@@ -32,6 +38,7 @@ function global:Send-T80View {
         [Console]::Write([Text.Encoding]::ASCII.GetString($token))
         try {
             if ($pipe.ReadByte() -ne 1) {
+                if ($Data) { throw 'T80 could not inspect the pipeline.' }
                 if ($Action -eq 70) { throw 'T80 could not run the Lisp file.' }
                 if ($Action -eq 80) { throw 'T80 could not open the Lisp prompt.' }
                 throw 'T80 could not display this batch.'
@@ -95,15 +102,101 @@ function global:view {
 }
 
 function global:inspect {
-    [CmdletBinding()]
-    param([Parameter(Mandatory, Position=0, ValueFromPipeline, ValueFromRemainingArguments)]
-        [object[]]$Path)
-    begin { $batch = [Collections.Generic.List[object]]::new() }
-    process {
-        foreach ($p in $Path) {
-            if ($batch.Count -ge 32) { throw 'Gallery limit exceeded (32 files).' }
-            $batch.Add($p)
+    [CmdletBinding(DefaultParameterSetName='Path')]
+    param(
+        [Parameter(Mandatory, Position=0, ValueFromRemainingArguments, ParameterSetName='Path')]
+        [object[]]$Path,
+        [Parameter(Mandatory, ValueFromPipeline, ParameterSetName='Rows')]
+        [AllowNull()][AllowEmptyString()][object]$InputObject,
+        [Parameter(ParameterSetName='Rows')][ValidateNotNullOrEmpty()][string[]]$Property
+    )
+    begin {
+        if ($PSCmdlet.ParameterSetName -eq 'Path') { return }
+        $names = [Collections.Generic.List[string]]::new()
+        $seen = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+        $numeric = [Globalization.CultureInfo]::InvariantCulture
+        $files = 'DirectoryName','Name','Length','Extension','LastWriteTime','FullName'
+        $processes = 'ProcessName','Id','CPU','WorkingSet64','PrivateMemorySize64','Handles'
+        # I: payload size, shape, variable-width rows, then column names.
+        # Each string uses the BinaryWriter UTF-8 byte count. A new column
+        # can appear late in a stream without rewriting earlier rows.
+        $data = [IO.MemoryStream]::new()
+        $out = [IO.BinaryWriter]::new($data, [Text.UTF8Encoding]::new($false,$true))
+        $out.Write([int]0)
+        $out.Write([int]0)
+        $rows = 0
+        foreach ($name in $Property) {
+            if (!$seen.Add($name)) { throw "Duplicate column: $name" }
+            $names.Add($name)
         }
     }
-    end { if ($batch.Count) { view -Path $batch.ToArray() -FullScreen } }
+    process {
+        if ($PSCmdlet.ParameterSetName -eq 'Path') { view -Path $Path -FullScreen; return }
+        if (++$rows -gt 100000) { throw 'Inspection limit exceeded (100000 rows).' }
+        $item = $InputObject
+        $file = $item -is [IO.FileSystemInfo]
+        if ($rows -eq 1) { $fileLayout = $file -and !$Property }
+        $scalar = $null -eq $item -or $item -is [string] -or $item -is [ValueType]
+        $dict = $item -is [Collections.IDictionary]
+        if (!$Property -and !($rows -gt 1 -and $file -and $fileLayout)) {
+            if ($file) { $fields = $files }
+            elseif ($item -is [Diagnostics.Process]) { $fields = $processes }
+            elseif ($scalar) { $fields = 'Value' }
+            elseif ($dict) { $fields = $item.psbase.Keys }
+            else { $fields = $item.psobject.Properties.Name }
+            foreach ($field in $fields) {
+                if ($seen.Add($field)) { $names.Add($field) }
+            }
+        }
+        if ($names.Count -gt 128 -or $rows * $names.Count -gt 2000000) {
+            throw 'Inspection limit exceeded (128 columns, 2000000 cells). Select fewer properties.'
+        }
+        $out.Write([byte]$names.Count)
+        if ($file -and $fileLayout -and $names.Count -eq 6) {
+            if ($item -is [IO.FileInfo]) { $out.Write('s' + $item.DirectoryName) }
+            else { $out.Write('s' + $item.Parent.FullName) }
+            $out.Write('s' + $item.Name)
+            if ($item -is [IO.FileInfo]) { $out.Write('n' + $item.Length.ToString($numeric)) }
+            else { $out.Write('') }
+            $out.Write('s' + $item.Extension)
+            $out.Write('s' + $item.LastWriteTime.ToString('o', $numeric))
+            $out.Write('s' + $item.FullName)
+        } else {
+            foreach ($name in $names) {
+                $v = $null
+                if ($scalar -and $name -eq 'Value') { $v = $item }
+                elseif ($dict) { $v = $item[$name] }
+                elseif ($null -ne $item) {
+                    try { $v = $item.psobject.Properties[$name].Value } catch {}
+                }
+                if ($null -eq $v) { $out.Write('') }
+                elseif ($v -is [bool]) { if ($v) { $out.Write('btrue') } else { $out.Write('bfalse') } }
+                elseif ($v -is [datetime] -or $v -is [datetimeoffset]) { $out.Write('s' + $v.ToString('o', $numeric)) }
+                elseif ($v -is [double] -or $v -is [single]) {
+                    $literal = $v.ToString('R', $numeric)
+                    $number = [decimal]0
+                    if ([decimal]::TryParse($literal, 'Float', $numeric, [ref]$number) -and ($number -ne 0 -or $v -eq 0)) {
+                        $out.Write('n' + $literal)
+                    } else { $out.Write('s' + $literal) }
+                }
+                elseif ($v -is [ValueType] -and $v -isnot [Enum] -and [int][Type]::GetTypeCode($v.GetType()) -in 5..15) {
+                    $out.Write('n' + $v.ToString($numeric))
+                } else { $out.Write('s' + [string]$v) }
+            }
+        }
+        if ($data.Length -gt 32MB) { throw 'Inspection limit exceeded (32 MiB).' }
+    }
+    end {
+        if ($PSCmdlet.ParameterSetName -eq 'Path' -or !$rows) { return }
+        if (!$names.Count) { throw 'No properties to inspect.' }
+        foreach ($name in $names) {
+            if ([string]::IsNullOrWhiteSpace($name) -or $name -match '\p{Cc}') { throw 'Invalid column name.' }
+            $out.Write($name)
+        }
+        if ($data.Length -gt 32MB) { throw 'Inspection limit exceeded (32 MiB).' }
+        $data.Position = 0
+        $out.Write([int]$rows)
+        $out.Write([int]$names.Count)
+        Send-T80View -Data $data
+    }
 }

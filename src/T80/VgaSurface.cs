@@ -74,7 +74,18 @@ internal sealed class VgaSurface : IDisposable
             pixels.AsSpan(y * Size.Width + clip.Left, clip.Width).Fill(argb);
     }
 
+    internal ReadOnlySpan<int> Pixels => pixels;
+    internal Graphics DrawingContext() => Graphics.FromImage(image);
     internal void Present(Graphics graphics) => graphics.DrawImageUnscaled(image, 0, 0);
+
+    internal void Blit(Rectangle destination, VgaSurface source, Rectangle bounds)
+    {
+        var clip = Rectangle.Intersect(Rectangle.Intersect(destination, bounds), new Rectangle(Point.Empty, Size));
+        if (clip.Width <= 0) return;
+        for (int y = clip.Top; y < clip.Bottom; y++)
+            source.pixels.AsSpan((y - destination.Top) * source.Size.Width + clip.Left - destination.Left, clip.Width)
+                .CopyTo(pixels.AsSpan(y * Size.Width + clip.Left));
+    }
 
     internal void Blit(Rectangle destination, int[] source)
     {

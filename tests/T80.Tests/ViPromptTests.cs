@@ -253,4 +253,100 @@ public sealed class ViPromptTests : IDisposable
         Type("@a");
         Assert.True(Pane.SoftWrap);
     }
+
+    [Fact]
+    public void TabChangesTheCommandLineOnlyAndKeepsTheOriginalPrefixForCycling()
+    {
+        Type(":mds");
+        KeysIn(Keys.Tab);
+        Assert.Equal(":mdsplit", vi.PromptText);
+        Assert.Single(vi.Panes.All);
+        KeysIn(Keys.Enter);
+        Assert.Equal(2, vi.Panes.All.Count);
+        Type(":");
+        KeysIn(Keys.Up);
+        Assert.Equal(":mdsplit", vi.PromptText);
+        KeysIn(Keys.Escape);
+        Type(":ai");
+        KeysIn(Keys.Shift | Keys.Tab);
+        Assert.Equal(":aistop", vi.PromptText);
+        KeysIn(Keys.Tab);
+        Assert.Equal(":ai", vi.PromptText);
+        KeysIn(Keys.Tab);
+        Assert.Equal(":aicode", vi.PromptText);
+        KeysIn(Keys.Control | Keys.E);
+        Assert.Equal(":ai", vi.PromptText);
+        KeysIn(Keys.Escape);
+        Assert.Null(vi.PromptText);
+    }
+
+    [Fact]
+    public void CompletionPreservesSurroundingOptionsRangesBangAndSearchText()
+    {
+        Type(":se wr ic");
+        KeysIn(Keys.Left, Keys.Left, Keys.Left, Keys.Tab);
+        Assert.Equal(":se wrap ic", vi.PromptText);
+        Assert.False(Pane.SoftWrap);
+        KeysIn(Keys.Enter);
+        Assert.True(Pane.SoftWrap);
+        Type(":set ic nowr");
+        KeysIn(Keys.Tab, Keys.Enter);
+        Assert.False(Pane.SoftWrap);
+        Type(":1,$sub/old/new/g");
+        KeysIn(Keys.Home, Keys.Right, Keys.Right, Keys.Right, Keys.Right, Keys.Right, Keys.Right, Keys.Tab);
+        Assert.Equal(":1,$substitute/old/new/g", vi.PromptText);
+        KeysIn(Keys.Escape);
+        Type(":wri! target");
+        KeysIn(Keys.Home, Keys.Right, Keys.Right, Keys.Right, Keys.Tab);
+        Assert.Equal(":write! target", vi.PromptText);
+        KeysIn(Keys.Escape);
+        Type("/mds");
+        KeysIn(Keys.Tab);
+        Assert.Equal("/mds", vi.PromptText);
+    }
+
+    [Fact]
+    public async Task RuntimeAndLispCommandsJoinTheSameCompletionList()
+    {
+        Type(":runt");
+        KeysIn(Keys.Tab);
+        Type(" vi-ta");
+        KeysIn(Keys.Tab);
+        Assert.Equal(":runtime vi-tasks", vi.PromptText);
+        KeysIn(Keys.Enter);
+        await vi.Pending.WaitAsync(TimeSpan.FromSeconds(45));
+        Type(":next-t");
+        KeysIn(Keys.Tab);
+        Assert.Equal(":next-task", vi.PromptText);
+        KeysIn(Keys.Escape);
+        Type(":eval (vi-command \"next-task\" nil)");
+        KeysIn(Keys.Enter);
+        await vi.Pending.WaitAsync(TimeSpan.FromSeconds(45));
+        Type(":next-t");
+        KeysIn(Keys.Tab);
+        Assert.Equal(":next-t", vi.PromptText);
+    }
+
+    [Fact]
+    public void MenuDoesNotReflowThePaneAndClickFillsWithoutExecuting()
+    {
+        using var font = new VgaSurface(new Size(400, 160), 1);
+        var area = new Rectangle(Point.Empty, font.Size);
+        vi.Draw(font, area, true);
+        var rows = Pane.Rows;
+        Type(":mds");
+        vi.Draw(font, area, true);
+        Assert.Equal(rows, Pane.Rows);
+        vi.Pick(new Point(4, 136));
+        Assert.Equal(":mdsplit", vi.PromptText);
+        Assert.Single(vi.Panes.All);
+        KeysIn(Keys.Escape);
+        Type(":");
+        for (int i = 0; i < 80; i++)
+        {
+            KeysIn(Keys.Tab);
+            vi.Draw(font, new(0, 0, 72, 64), true);
+            Assert.NotNull(vi.PromptText);
+        }
+    }
 }

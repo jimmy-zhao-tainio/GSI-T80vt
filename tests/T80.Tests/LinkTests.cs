@@ -91,7 +91,7 @@ public sealed class LinkTests
                 requests.Writer.TryWrite(req);
             });
             var shell = Shell.PowerShell(pipe.Name, noProfile: true);
-            string boot = Encoding.Unicode.GetString(Convert.FromBase64String(shell.Arguments[^1]));
+            string boot = shell.Arguments[^1];
             // Inspect the actual line editor without accepting the line. The
             // probe lives outside the listed tree and publishes atomically.
             boot += """
@@ -107,7 +107,7 @@ public sealed class LinkTests
                     [IO.File]::Move("$global:Probe.tmp", $global:Probe)
                 }
                 """;
-            shell.Arguments[^1] = Convert.ToBase64String(Encoding.Unicode.GetBytes(boot));
+            shell.Arguments[^1] = boot;
             using var session = PtySession.Start(shell.Executable, shell.Arguments, root.FullName, screen.Columns, screen.Rows);
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
             var drain = Task.Run(() =>

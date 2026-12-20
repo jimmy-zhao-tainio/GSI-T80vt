@@ -52,13 +52,11 @@ internal sealed class Gallery(long beforeLine, string[] paths) : IDisposable
         root.HorizontalScrollbar.Mode = root.VerticalScrollbar.Mode = ScrollbarMode.Hidden;
         foreach (var item in Tiles)
         {
-            int rows = item.ImageHeight is int pixels ? (pixels + row - 1) / row :
-                item.TextRows ?? (item.Loaded ? limit : minimum);
-            rows = Math.Clamp(rows, 1, limit);
+            int rows = Math.Clamp(item.TextRows ?? (item.Loaded ? limit : minimum), 1, limit);
             var tile = new BoxVertical { ExpandCross = true };
-            var body = new Viewport(rows, row, Tiles.Length > 1 && item.IsModel);
+            var body = new Viewport(item, rows, row, Tiles.Length > 1 && item.IsModel);
             body.UserMinSize.Width = tileWidth;
-            body.UserMinSize.Height = Math.Min(rows, minimum);
+            body.UserMinSize.Height = Math.Min(body.RowsAt(tileWidth), minimum);
             tile.Pack(body);
             if (gap != 0)
             {
@@ -76,24 +74,26 @@ internal sealed class Gallery(long beforeLine, string[] paths) : IDisposable
         {
             var parent = root.Children[i];
             var body = parent.Children[0];
+            int w = Math.Max(1, body.LayoutSize.Width - row);
             int h = body.LayoutSize.Height * row;
-            // Keep the native image height exact. Only the next terminal
-            // line needs to be rounded up to the character grid.
-            if (Tiles[i].ImageHeight is int pixels) h = Math.Min(h, Math.Max(row, pixels));
+            // Only the following terminal line rounds up to the grid.
+            if (Tiles[i].ImageHeight(w) is int pixels) h = Math.Min(h, pixels);
             Children[i] = new(Tiles[i], new Rectangle(
                 parent.LayoutPosition.X + body.LayoutPosition.X + 8 * unit,
                 (leading + parent.LayoutPosition.Y + body.LayoutPosition.Y) * row,
-                Math.Max(1, body.LayoutSize.Width - 16 * unit), h));
+                w, h));
         }
     }
 
     private sealed class Viewport : BoxHorizontal
     {
+        private readonly Tile item;
         private readonly int requestedRows, cellHeight;
         private readonly bool square;
 
-        internal Viewport(int requestedRows, int cellHeight, bool square)
+        internal Viewport(Tile item, int requestedRows, int cellHeight, bool square)
         {
+            this.item = item;
             this.requestedRows = requestedRows;
             this.cellHeight = cellHeight;
             this.square = square;
@@ -101,10 +101,18 @@ internal sealed class Gallery(long beforeLine, string[] paths) : IDisposable
             HorizontalScrollbar.Mode = VerticalScrollbar.Mode = ScrollbarMode.Hidden;
         }
 
+        internal int RowsAt(int width)
+        {
+            // Two cell-wide margins together occupy one cell height.
+            if (item.ImageHeight(Math.Max(1, width - cellHeight)) is int pixels)
+                return Math.Min(requestedRows, (pixels + cellHeight - 1) / cellHeight);
+            return requestedRows;
+        }
+
         protected override UI.Structures.Size MeasureContent(int width, int height)
         {
             // A model's scale is limited by the shorter axis of its pane.
-            int preferred = square ? Math.Min(requestedRows, Math.Max(1, width / cellHeight - 1)) : requestedRows;
+            int preferred = square ? Math.Min(requestedRows, Math.Max(1, width / cellHeight - 1)) : RowsAt(width);
             return new(UserMinSize.Width, preferred);
         }
     }

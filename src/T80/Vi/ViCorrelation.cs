@@ -58,9 +58,10 @@ internal sealed partial class ViDesk
     internal bool Correlating { get; private set; }
     internal Task ScanPending { get; private set; } = Task.CompletedTask;
     internal CorrelationView? Matrix => Correlating && !showingField ? correlation : null;
-    internal ObservationField? Field => Correlating && showingField ? field : null;
+    internal ObservationField? Field => Correlating && showingField ? field?.ActiveView : null;
     internal BoundaryView? Boundary => Correlating && showingField ? boundary : null;
-    internal bool PlotAnimating => Field?.Animating == true || Matrix?.Animating == true || Boundary?.Animating == true;
+    internal bool PlotAnimating => Field?.Animating == true || Matrix?.Animating == true || Boundary?.Animating == true ||
+        !Correlating && Panes.All.Any(p => p.Markdown && !p.Bounds.IsEmpty && p.CellAnimating);
 
     private void ShowField(Analysis.FieldReport report, bool reveal = true)
     {
@@ -185,6 +186,7 @@ internal sealed partial class ViDesk
         if (token == "<CR>")
         {
             if (Boundary is { } history) VisitHistory(history, history.Primary, history.Secondary);
+            else if (Field?.Expectation is { } reading) VisitExpectation(reading);
             else if (Field is { } chart)
             {
                 var (first, second) = chart.Targets();
@@ -196,6 +198,7 @@ internal sealed partial class ViDesk
         }
         if (shifted)
             token = token switch { "j" => "h", "k" => "j", "l" => "k", ";" => "l", _ => token };
+        if (token == "p" && showingField && field?.ToggleRequirements() == true) return;
         Matrix?.Key(token);
         Field?.Key(token);
         Boundary?.Key(token);
@@ -269,43 +272,77 @@ internal sealed partial class ViDesk
             if (loaded.ContainsValue(x)) Add(x, DirectoryFor(column.Path));
             Normal();
             if (split) Panes.Split(true, x);
-            Place(x, column.Line, first?.Use.Column);
+            PlaceSource(x, column.Line, first?.Use.Column);
             Pane.Center(Pane.Rows / 2);
             MatrixRelease();
             Correlating = false;
             return;
         }
         var y = Source(row, second);
+        PlacePair(x, y, column.Line, row.Line, () =>
+        {
+            foreach (var (path, document) in loaded)
+                if (document == x || document == y) Add(document, DirectoryFor(path));
+        }, first?.Use.Column, second?.Use.Column);
+    }
+
+    private void VisitExpectation(Analysis.Observation record)
+    {
+        Document Side(int i)
+        {
+            var cell = record.Cells[i];
+            string name = ObservationField.ExpectTitle(i, cell) + "  " + record.Label;
+            string text = ObservationField.ExpectValue(cell).ReplaceLineEndings("\n");
+            return buffers.FirstOrDefault(b => b.Path == null && !b.Dirty && b.HistoricalRevision == "EXPECT" &&
+                b.HistoricalName == name && b.Text.ToString() == text) ?? Document.Snapshot(name, "EXPECT", text);
+        }
+        var x = Side(0);
+        var y = Side(1);
+        int line = 1;
+        string left = x.Text.ToString(), right = y.Text.ToString();
+        int i = 0;
+        for (; i < Math.Min(left.Length, right.Length) && left[i] == right[i]; i++)
+            if (left[i] == '\n') line++;
+        if (left == right) line = 1;
+        PlacePair(x, y, line, line, () =>
+        {
+            if (!buffers.Contains(x)) Add(x, Folder);
+            if (!buffers.Contains(y)) Add(y, Folder);
+        });
+    }
+
+    private void PlacePair(Document x, Document y, int lineX, int lineY, Action register,
+        int? colX = null, int? colY = null)
+    {
         bool reuse = pair is { } old && Panes.All.Contains(old.Left) && Panes.All.Contains(old.Right)
             && (!old.Left.Document.Dirty || old.Left.Document == x)
             && (!old.Right.Document.Dirty || old.Right.Document == y);
         bool protect = !reuse && Doc.Dirty && Doc != x;
         if (Panes.All.Count + (reuse ? 0 : protect ? 2 : 1) > 64) throw new IOException("Too many panes");
-        foreach (var (path, document) in loaded)
-            if (document == x || document == y) Add(document, DirectoryFor(path));
+        register();
         Normal();
         if (reuse) Panes.Activate(pair!.Value.Left);
         else if (protect) Panes.Split(true, x);
-        Place(x, column.Line, first?.Use.Column);
+        PlaceSource(x, lineX, colX);
         var left = Pane;
         if (reuse) Panes.Activate(pair!.Value.Right);
         else Panes.Split(true, y);
-        Place(y, row.Line, second?.Use.Column);
+        PlaceSource(y, lineY, colY);
         pair = (left, Pane);
         // Keep corresponding source positions on the same display row,
         // even when one is near the beginning of its file.
-        int above = Math.Min(Math.Min(column.Line, row.Line) - 1, Math.Min(left.Rows, Pane.Rows) / 2);
+        int above = Math.Min(Math.Min(lineX, lineY) - 1, Math.Min(left.Rows, Pane.Rows) / 2);
         left.Center(above);
         Pane.Center(above);
         MatrixRelease();
         Correlating = false;
+    }
 
-        void Place(Document document, int line, int? offset)
-        {
-            Show(document);
-            Pane.ShowSource(reveal: true);
-            At = offset == null ? First(line - 1) : Math.Min(Text.End(line - 1), Text.Start(line - 1) + offset.Value - 1);
-            Clamp();
-        }
+    private void PlaceSource(Document document, int line, int? offset)
+    {
+        Show(document);
+        Pane.ShowSource(reveal: true);
+        At = offset == null ? First(line - 1) : Math.Min(Text.End(line - 1), Text.Start(line - 1) + offset.Value - 1);
+        Clamp();
     }
 }

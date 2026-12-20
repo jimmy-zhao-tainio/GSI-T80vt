@@ -48,6 +48,7 @@ internal sealed partial class ObservationField
 
     internal string Describe()
     {
+        if (expectGrid != null) return ExpectStatus();
         if (Instrument == "pair") return TrialStatus();
         var row = report.Rows[Index];
         string partial = clipped || uncaptured[Index] != 0 || row.Cells.Any(c => c.Partial) ? "   PARTIAL" : "";
@@ -71,6 +72,7 @@ internal sealed partial class ObservationField
         Render(plot);
         fade.Blit(font, plot, selectedPixels);
         if (Chart) FlowLabels(font, plot);
+        if (expectGrid != null) ExpectLabels(font, plot);
 
         int x = plot.Right + w, y = area.Y, width = area.Right - x;
         int lineCount = area.Height / h;
@@ -121,13 +123,14 @@ internal sealed partial class ObservationField
 
         int lines = lineCount - listRows;
         var currentRow = report.Rows[Index];
-        if (lines > 1 && !methods && Instrument is not ("duplicates" or "pair"))
+        if (lines > 1 && !methods && Instrument is not ("duplicates" or "pair" or "expect"))
         {
             font.Print(Detail(currentRow), x, y, width, Dim);
             y += h;
             lines--;
         }
-        if (Instrument == "change-propagation")
+        if (expectGrid != null) DrawExpectation(font, new(x, y, width, lines * h));
+        else if (Instrument == "change-propagation")
         {
             foreach (var e in currentRow.Cells[2].Sites)
             {
@@ -170,6 +173,7 @@ internal sealed partial class ObservationField
     private string Measure(Observation item)
     {
         var cells = item.Cells;
+        if (expectGrid != null) return ExpectMeasure(item);
         if (Instrument == "pair") return Different(item) ? "DIFF" : "=";
         if (Instrument == "duplicates") return "x" + cells[0].Count;
         if (Instrument == "change-propagation") return $"{cells[2].Count}/{cells[2].Denominator}";
@@ -199,6 +203,7 @@ internal sealed partial class ObservationField
     // because several pieces of evidence pass through the same pixel.
     private void Render(Rectangle plot)
     {
+        if (expectGrid != null) { PaintExpectations(plot.Width); return; }
         if (Chart) { PaintFlow(plot); return; }
         if (traces.Length != 0) { PaintTraces(plot); return; }
         int side = plot.Width;

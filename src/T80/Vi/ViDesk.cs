@@ -58,7 +58,9 @@ internal sealed partial class ViDesk : IDisposable
     private void ResetImage()
     {
         aiRequest?.Cancel();
+        ClearCells();
         map.Reset();
+        completion = null;
         foreach (var buffer in buffers) buffer.Status = null;
         epoch++;
         if (Visible) Message = "Lisp image ended";
@@ -67,6 +69,7 @@ internal sealed partial class ViDesk : IDisposable
     internal void Open(string? path = null, string? directory = null)
     {
         epoch++;
+        LeaveCell();
         CloseHistory();
         Correlating = false;
         Visible = true;
@@ -115,6 +118,7 @@ internal sealed partial class ViDesk : IDisposable
     internal void Toggle()
     {
         epoch++;
+        LeaveCell();
         Visible = !Visible;
         redraw();
     }
@@ -136,6 +140,7 @@ internal sealed partial class ViDesk : IDisposable
         {
             history.Draw(font, area, Message ?? (Pending.IsCompleted ? null : "LISP ..."));
             if (prompt != null) ViPanes.DrawPrompt(font, area, cursor, prompt, promptCaret);
+            completion?.Draw(font, area);
             return;
         }
         var (lo, hi) = Visual ? Selection() : (highlight, highlightEnd);
@@ -144,6 +149,7 @@ internal sealed partial class ViDesk : IDisposable
         MdVisual? reading = Visual && Pane.Markdown ? new(anchor, At, lineVisual) : null;
         Panes.Draw(font, area, cursor, insert, prompt, Message, lo, hi, status, promptCaret, reading);
         explorer?.Draw(font, area);
+        completion?.Draw(font, area);
     }
 
     private sealed record DragOrigin(ViPane Pane, long Epoch, int First, int Last, bool Words);
@@ -153,9 +159,15 @@ internal sealed partial class ViDesk : IDisposable
 
     internal void ReleaseSelection() => drag = null;
 
-    internal void Pick(Point point, bool twice = false, bool extend = false)
+    internal void Pick(Point point, bool twice = false, bool extend = false, bool pan = false)
     {
         ReleaseSelection();
+        if (completion?.Hit(point) is int index)
+        {
+            CompleteAt(index);
+            redraw();
+            return;
+        }
         if (Boundary is { } history)
         {
             if (!history.Press(point)) return;
@@ -184,6 +196,9 @@ internal sealed partial class ViDesk : IDisposable
             else redraw();
             return;
         }
+        if (historyWindow == null && !extend && PickCell(point, twice, pan)) return;
+        LeaveCell();
+        if (pan) return;
         var target = Panes.Hit(point);
         if (historyWindow != null && target != Pane) { CloseHistory(); redraw(); return; }
         bool selectable = target != null && !Exploring && (!target.Markdown || !twice);
@@ -281,7 +296,7 @@ internal sealed partial class ViDesk : IDisposable
         if ((keys & Keys.Alt) != 0) return false; // including AltGr
         string? token = keys switch
         {
-            Keys.Shift | Keys.Tab when Exploring => "<S-Tab>",
+            Keys.Shift | Keys.Tab when prompt?.StartsWith(':') == true || Field?.Expectation != null => "<S-Tab>",
             Keys.Control | Keys.OemOpenBrackets or Keys.Control | Keys.C => "<Esc>",
             Keys.Control | Keys.Enter => "<C-Enter>",
             _ => code switch
@@ -328,6 +343,7 @@ internal sealed partial class ViDesk : IDisposable
     {
         if (Boundary != null && prompt != null) { PromptKey(prompt, token); return; }
         if (Correlating) { MatrixKey(token); return; }
+        if (CellKey(token)) return;
         highlight = highlightEnd = -1;
         playbackBudget = 100_000;
         bool inPrompt = prompt != null;
@@ -347,6 +363,7 @@ internal sealed partial class ViDesk : IDisposable
         if (insert && At > Start) At = Back(At);
         insert = false;
         prompt = null;
+        completion = null;
         explorer = null;
         browsing = null;
         anchor = preferred = -1;
@@ -374,6 +391,7 @@ internal sealed partial class ViDesk : IDisposable
     public void Dispose()
     {
         disposed = true;
+        ClearCells();
         image.Search = null;
         historyWrites.GetAwaiter().GetResult();
         searches.Dispose();

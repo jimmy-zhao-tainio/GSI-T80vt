@@ -6,9 +6,12 @@ using System.Text;
 
 namespace T80;
 
+internal sealed record MdFence(int Start, int End, string Code);
+internal sealed record MdInsert(MdFence Fence, int Height) : MdRow(Fence.Start, [], "");
+
 // Markdown is parsed as text only. No HTML renderer, reader macros, link
 // navigation, file reads or remote image requests run during layout.
-internal sealed class MdBlocks(string source)
+internal sealed class MdBlocks(string source, Func<MdFence, int>? liveRows = null)
 {
     private static readonly MarkdownPipeline Pipeline = new MarkdownPipelineBuilder()
         .UsePreciseSourceLocation().UsePipeTables().UseTaskLists().UseEmphasisExtras().DisableHtml().Build();
@@ -19,6 +22,27 @@ internal sealed class MdBlocks(string source)
 
     internal IEnumerable<MdRow> Layout(int width) =>
         Group(Markdown.Parse(source, Pipeline), width, spaced: true);
+
+    // Both evaluation and layout use the same parsed, closed, top-level
+    // block. Markdig removes the opening indent and excludes the markers.
+    private static MdFence? ReadFence(FencedCodeBlock block)
+    {
+        if (block.Parent is not MarkdownDocument || block.ClosingFencedCharCount == 0 ||
+            block.Info is not { } info) return null;
+        if (!info.Equals("lisp", StringComparison.OrdinalIgnoreCase) &&
+            !info.Equals("common-lisp", StringComparison.OrdinalIgnoreCase) &&
+            !info.Equals("cl", StringComparison.OrdinalIgnoreCase)) return null;
+        string code = block.Lines.ToString().Replace("\r\n", "\n").Replace('\r', '\n');
+        return new(block.Span.Start, block.Span.End + 1, code);
+    }
+
+    internal static MdFence? FenceAt(string source, int offset)
+    {
+        foreach (var block in Markdown.Parse(source, Pipeline))
+            if (block is FencedCodeBlock fence && offset >= fence.Span.Start && offset <= fence.Span.End)
+                return ReadFence(fence);
+        return null;
+    }
 
     private IEnumerable<MdRow> Group(ContainerBlock group, int width, bool spaced)
     {
@@ -50,6 +74,9 @@ internal sealed class MdBlocks(string source)
                 return ListRows(list, width);
             case FencedCodeBlock { Info: "t80-bars" } bars:
                 return MdBars.Layout(bars, width) ?? Code(bars, width);
+            case FencedCodeBlock fenced when liveRows != null && ReadFence(fenced) is { } fence:
+                int height = liveRows(fence);
+                return height > 0 ? [new MdInsert(fence, height)] : Code(fenced, width);
             case CodeBlock code:
                 return Code(code, width);
             case HeadingBlock heading:

@@ -36,6 +36,36 @@ public sealed class ViExplorerTests : IDisposable
     }
 
     [Fact]
+    public void PathAndBufferCompletionRemainLiteralAndWaitForEnter()
+    {
+        string path = Write(@"Data [1]\$ report.lisp", "original");
+        Type(@":source Data [1]\$ r");
+        Press(Keys.Tab);
+        Assert.Equal(@":source Data [1]\$ report.lisp", vi.PromptText);
+        Assert.False(vi.Exploring);
+        Press(Keys.Escape);
+        Type(":w Data");
+        Press(Keys.Tab, Keys.Tab);
+        Assert.Equal(@":w Data [1]\$ report.lisp", vi.PromptText);
+        Press(Keys.Escape);
+        Assert.Equal("original", File.ReadAllText(path));
+        Type(":corr . | dat");
+        Press(Keys.Tab);
+        Assert.Equal(@":corr . | Data [1]\", vi.PromptText);
+        Press(Keys.Escape);
+        Type(@":e Data [1]\$ report.lisp");
+        Press(Keys.Enter);
+        Type(":enew");
+        Press(Keys.Enter);
+        Type(":b $ R");
+        Press(Keys.Tab);
+        Assert.Equal(":b $ report.lisp", vi.PromptText);
+        Assert.Null(Pane.Document.Path);
+        Press(Keys.Enter);
+        Assert.Equal(path, Pane.Document.Path);
+    }
+
+    [Fact]
     public void LiteralFilterAndDirectoryNavigationSubmitARealFilenameToHistory()
     {
         string file = Write(@"Data [1]\$ report [Q] !.md", "first");

@@ -23,7 +23,7 @@ internal sealed partial class ObservationField
     private readonly bool clipped;
     private const int Units = 65536;
     private readonly MatrixCamera graphCamera = new(Units, Units);
-    internal MatrixCamera Camera => Chart ? flowCamera : graphCamera;
+    internal MatrixCamera Camera => Chart ? flowCamera : PropertyView ? propertyCamera : graphCamera;
     internal int Index { get; private set; }
     internal int Count => rows.Length;
     internal int PointCount => sites.Length;
@@ -80,6 +80,18 @@ internal sealed partial class ObservationField
         sites = [.. vertices];
         series = snapshot.Series;
         showChart = series != null;
+        if (Instrument == "expect")
+        {
+            links = [];
+            graphCamera = new(ExpectGrid.Scale, ExpectGrid.Scale);
+            LoadExpectations();
+            if (snapshot.Requirements is { } checks)
+            {
+                requirements = new ObservationField(new FieldReport(checks, []));
+                showRequirements = unexpected == 0 && requirements.unexpected > 0;
+            }
+            return;
+        }
         if (Instrument == "pair")
         {
             links = [];
@@ -142,6 +154,11 @@ internal sealed partial class ObservationField
         focus = input;
         Index = Math.Clamp(index, firstRow, firstRow + VisibleRows - 1);
         member = Math.Max(0, site);
+        if (expectGrid != null)
+        {
+            LocateExpectation();
+            return;
+        }
         if (traces.Length != 0) AimAtPair();
         else if (Chart) AimFlow();
         else if (Primary >= 0) Camera.Locate(sites[Primary].X, sites[Primary].Y);
@@ -163,6 +180,7 @@ internal sealed partial class ObservationField
 
     internal void Key(string key)
     {
+        if (expectGrid != null && ExpectKey(key)) return;
         if (Instrument == "pair" && TrialKey(key)) return;
         switch (key)
         {
@@ -186,6 +204,7 @@ internal sealed partial class ObservationField
 
     private void Pick(Point pt)
     {
+        if (expectGrid != null) { PickExpectation(pt); return; }
         if (Chart) { PickFlow(pt); return; }
         if (traces.Length != 0) { PickCurve(pt); return; }
         int nearest = -1;
@@ -226,9 +245,9 @@ internal sealed partial class ObservationField
             return true;
         }
         if (!Camera.Bounds.Contains(pt)) return false;
-        int current = Primary, other = Secondary, old = Index, was = focus;
+        int current = Primary, other = Secondary, old = Index, was = focus, previousMember = member;
         Pick(pt);
-        return Primary != current || Secondary != other || old != Index || was != focus;
+        return Primary != current || Secondary != other || old != Index || was != focus || previousMember != member;
     }
 
     internal void Release() => drag = null;

@@ -88,18 +88,24 @@ internal sealed class TerminalCanvas : IDisposable
         return result.ToString();
     }
 
+    internal void DrawEditor(bool cursor, Lisp.EditorView? editor, Vi.ViDesk? vi)
+    {
+        Font.Clear();
+        if (editor != null) editor.Draw(Font, Area, cursor);
+        else vi!.Draw(Font, Area, cursor);
+    }
+
     internal void Paint(Graphics g, bool cursor, Lisp.EditorView? editor = null, Vi.ViDesk? vi = null)
     {
         var before = g.Save();
-        Font.Clear();
         if (editor != null || vi != null)
         {
-            if (editor != null) editor.Draw(Font, Area, cursor);
-            else vi!.Draw(Font, Area, cursor);
+            DrawEditor(cursor, editor, vi);
             Font.Present(g);
             g.Restore(before);
             return;
         }
+        Font.Clear();
         var (a, b) = Range();
         bool selected = Selected;
         CaretBounds = Rectangle.Empty;

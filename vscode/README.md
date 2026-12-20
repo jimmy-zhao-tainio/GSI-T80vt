@@ -13,7 +13,7 @@ Choose **Open in T80** from the Explorer or the terminal icon in the editor tool
 | T80: Open Markdown Split | Open source and live preview side by side |
 | T80: New Terminal | Start PowerShell in the workspace or a selected Explorer folder |
 
-Use `:md` to toggle reading mode and `:mdsplit` to add a preview. **Ctrl+Shift+E** switches between Vi and PowerShell. **F5** evaluates the current Vi buffer as Lisp. **F6** switches between the instrument and its source.
+Use `:md` to toggle reading mode and `:mdsplit` to add a preview. **Ctrl+Shift+E** switches between Vi and PowerShell. **F5** evaluates a Lisp buffer. In Markdown, place the caret in a fenced `lisp` block and press **F5** to run that block in the preview. **F6** switches between the instrument and its source. Opening a file never runs a block. Only evaluate code you trust.
 
 ## Files and sessions
 

@@ -2,9 +2,17 @@ namespace T80.Lisp;
 
 // Only values cross the process boundary. A handle denotes a retained result
 // in one Lisp image. A panel contains nothing the terminal can execute.
+// Pipeline values stay literal. Null is distinct from the empty string.
+// The first character of each present value identifies text, number or boolean.
+internal sealed record InspectionData(string[] Columns, string?[][] Rows);
+internal sealed record InspectionPlan(string Capture, InspectionData? Data = null,
+    string? Group = null, string? Sum = null, string? Column = null, string? Sort = null,
+    bool Descending = true, string Filter = "", bool Map = false, int Row = 1, int Inside = 0, bool Detail = false);
+
 internal sealed record Panel(string Kind, string[]? Lines = null, Panel[]? Children = null,
     int Width = 0, int Height = 0, byte[]? Pixels = null, string Name = "", ScopeLayer[]? Layers = null,
-    ScopeLabel[]? Labels = null, ScopeFill[]? Fills = null, NetworkScene? Network = null);
+    ScopeLabel[]? Labels = null, ScopeFill[]? Fills = null, NetworkScene? Network = null,
+    InspectionPlan? Inspection = null);
 
 // Stable ids survive additions and reordering. Links use indices in this snapshot.
 internal sealed record NetworkScene(NetworkNode[] Nodes, NetworkLink[] Links, string Layout = "force", bool? Curved = null);

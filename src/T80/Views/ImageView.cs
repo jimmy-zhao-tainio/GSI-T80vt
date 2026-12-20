@@ -28,6 +28,11 @@ internal sealed class ImageView : IDisposable
     internal int NaturalHeight => height;
     internal bool Animating => scale != target;
 
+    // Round up to contain every pixel of the width-limited fit. Only
+    // inspection mode enlarges the initial view past the native size.
+    internal int InlineHeight(int availableWidth) =>
+        (int)(((long)height * Math.Min(width, availableWidth) + width - 1) / width);
+
     internal ImageView(Image image, TimeProvider? clock = null)
     {
         this.clock = clock ?? TimeProvider.System;
@@ -37,7 +42,9 @@ internal sealed class ImageView : IDisposable
             throw new InvalidDataException("Image exceeds 32 megapixels.");
         using var copy = Surface(image.Size, out source);
         using var g = Graphics.FromImage(copy);
-        g.DrawImageUnscaled(image, 0, 0);
+        // DrawImageUnscaled honours the file's print DPI. Map pixel to pixel
+        // so the camera and the decoded buffer agree on the image extent.
+        g.DrawImage(image, new Rectangle(0, 0, width, height), 0, 0, width, height, GraphicsUnit.Pixel);
         Reset();
     }
 

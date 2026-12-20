@@ -1,5 +1,6 @@
 using System.Text;
 using T80.ConPty;
+using T80.Lisp;
 using T80.Screen;
 using T80.Terminal;
 using Xunit;
@@ -161,6 +162,101 @@ public sealed class LispShellTests : IDisposable
             run => Check(run, path, runLisp: true));
     }
 
+    [Fact]
+    public async Task InspectKeepsTypedPipelineRowsSeparateFromFileGalleries()
+    {
+        for (int i = 1; i <= 40; i++)
+            File.WriteAllBytes(Path.Combine(root.FullName, $"{i:D2}.bin"), new byte[i]);
+        var requests = await Run("""
+            Get-ChildItem . -File -Recurse | Sort-Object Name | inspect
+            Get-Item 01.bin | inspect -Property Name,Length
+            Get-Item 01.bin | view -FullScreen
+            Get-Process -Id $PID | inspect
+            """);
+
+        Assert.Equal(4, requests.Count);
+        Assert.True(requests[0].Inspect);
+        Assert.Empty(requests[0].Paths);
+        var files = Assert.IsType<InspectionData>(requests[0].Data);
+        Assert.Equal(["DirectoryName", "Name", "Length", "Extension", "LastWriteTime", "FullName"], files.Columns);
+        Assert.Equal(40, files.Rows.Length);
+        for (int i = 1; i <= files.Rows.Length; i++)
+        {
+            string name = $"{i:D2}.bin";
+            var row = files.Rows[i - 1];
+            Assert.Equal<string?[]>(["s" + root.FullName, "s" + name, "n" + i, "s.bin"], row[..4]);
+            Assert.StartsWith("s", row[4]);
+            Assert.Equal("s" + Path.Combine(root.FullName, name), row[5]);
+        }
+        var projection = Assert.IsType<InspectionData>(requests[1].Data);
+        Assert.Equal(["Name", "Length"], projection.Columns);
+        Assert.Equal<string?[]>(["s01.bin", "n1"], Assert.Single(projection.Rows));
+        Check(requests[2], Path.Combine(root.FullName, "01.bin"), runLisp: false, inspect: true);
+        Assert.Null(requests[2].Data);
+        var processes = Assert.IsType<InspectionData>(requests[3].Data);
+        Assert.Equal(["ProcessName", "Id", "CPU", "WorkingSet64", "PrivateMemorySize64", "Handles"], processes.Columns);
+        var process = Assert.Single(processes.Rows);
+        Assert.StartsWith("s", process[0]);
+        Assert.StartsWith("n", process[1]);
+        Assert.StartsWith("n", process[3]);
+    }
+
+    [Fact]
+    public async Task InspectKeepsMissingEmptyAndLiteralTextDistinctAndUnionsColumnsByName()
+    {
+        var requests = await Run("""
+            @() | inspect
+            [Threading.Thread]::CurrentThread.CurrentCulture = [Globalization.CultureInfo]::GetCultureInfo('sv-SE')
+            $a = [pscustomobject]@{A=''; B=12.25; Tag=$false}
+            $b = [pscustomobject]@{b=$null; C='#.(error "stop")'; Tag=$true}
+            $a, $b, @{C='blå'; A='12.25'} | inspect
+            12,'12',$false,$null,'',[uint64]::MaxValue | inspect
+            $wide = @{}
+            foreach ($i in 0..128) { $wide["Column$i"] = $i }
+            try { $wide | inspect; exit 31 } catch {}
+            try { 1 | inspect -Property Name,NAME; exit 32 } catch {}
+            'ok' | inspect
+            """);
+
+        Assert.Equal(3, requests.Count);
+        var data = Assert.IsType<InspectionData>(requests[0].Data);
+        Assert.Equal(["A", "B", "Tag", "C"], data.Columns);
+        Assert.Equal<string?[]>(["s", "n12.25", "bfalse", null], data.Rows[0]);
+        Assert.Equal<string?[]>([null, null, "btrue", "s#.(error \"stop\")"], data.Rows[1]);
+        Assert.Equal<string?[]>(["s12.25", null, null, "sblå"], data.Rows[2]);
+        var values = Assert.IsType<InspectionData>(requests[1].Data);
+        Assert.Equal(["Value"], values.Columns);
+        Assert.Equal(["n12", "s12", "bfalse", null, "s", "n18446744073709551615"], values.Rows.Select(row => row[0]));
+        Assert.Equal("sok", requests[2].Data!.Rows[0][0]);
+    }
+
+    [Fact]
+    public async Task InspectionPipeRejectsMalformedOrOversizeSnapshots()
+    {
+        async Task Reject(int height, int width, byte[] payload, int? length = null)
+        {
+            using var wire = new MemoryStream();
+            using var writer = new BinaryWriter(wire);
+            writer.Write((byte)'I');
+            writer.Write(length ?? payload.Length + 8);
+            writer.Write(height);
+            writer.Write(width);
+            writer.Write(payload);
+            wire.Position = 0;
+            await Assert.ThrowsAsync<InvalidDataException>(() => ViewPipe.ReadRequest(wire, CancellationToken.None));
+        }
+        await Reject(1, 1, [], 32 * 1024 * 1024 + 1);
+        await Reject(100_001, 1, []);
+        await Reject(1, 129, []);
+        await Reject(100_000, 21, []);
+        await Reject(1, 1, [2, 0, 0, 1, 65]); // More fields than declared.
+        await Reject(1, 1, [1, 2, 110, 97, 1, 65]); // Invalid number.
+        await Reject(1, 1, [1, 2, 115, 255, 1, 65]); // Invalid UTF-8.
+        await Reject(1, 1, [1, 0, 1, 65, 1]); // Trailing bytes.
+        await Reject(1, 2, [2, 0, 0, 1, 65, 1, 97]); // Duplicate headers.
+        await Reject(1, 1, [1, 255, 255, 255, 255, 127]); // Invalid string length.
+    }
+
     private static void Check(ViewRequest request, string path, bool runLisp, bool inspect = false, bool prompt = false)
     {
         Assert.Equal(path, Assert.Single(request.Paths));
@@ -182,7 +278,7 @@ public sealed class LispShellTests : IDisposable
             return display?.Invoke() ?? Task.FromResult(true);
         });
         var shell = Shell.PowerShell(pipe.Name, noProfile: true);
-        string bootstrap = Encoding.Unicode.GetString(Convert.FromBase64String(shell.Arguments[^1]));
+        string bootstrap = shell.Arguments[^1];
         // Exercise the real session bootstrap without touching a profile,
         // command history or an installed Lisp executable on the host PATH.
         string script = $$"""
@@ -194,7 +290,7 @@ public sealed class LispShellTests : IDisposable
             {{commands}}
             {{(input == null ? "exit 17" : "")}}
             """;
-        shell.Arguments[^1] = Convert.ToBase64String(Encoding.Unicode.GetBytes(script));
+        shell.Arguments[^1] = script;
         using var session = PtySession.Start(shell.Executable, shell.Arguments, root.FullName, 100, 30);
         var output = new StringBuilder();
         async Task Drain()

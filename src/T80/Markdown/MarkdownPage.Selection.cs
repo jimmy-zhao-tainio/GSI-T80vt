@@ -10,7 +10,13 @@ internal readonly record struct MdPoint(int Row, int X);
 internal sealed partial class MarkdownPage
 {
     private static bool Content(MdCell cell) => (cell.Style & MdStyle.Decoration) == 0;
-    internal int Source(MdPoint p) => p.Row < 0 ? 0 : rows[p.Row].Cells[p.X].Source;
+    internal int Source(MdPoint p) => p.Row < 0 ? 0 :
+        p.X < 0 ? rows[p.Row].Source : rows[p.Row].Cells[p.X].Source;
+
+    // A live block has one navigable position, on its first row. X = -1
+    // distinguishes it from a selectable glyph. All its rows share a record.
+    private bool SlotStart(int row) => rows[row] is MdInsert &&
+        (row == 0 || !ReferenceEquals(rows[row - 1], rows[row]));
 
     // Borders, heading rules and code gutters have source anchors for
     // scrolling, but never take the cursor. Prefer the approached row.
@@ -22,6 +28,7 @@ internal sealed partial class MarkdownPage
         {
             for (int r = pass == 0 ? row : row + direction; (uint)r < Count; r += direction)
             {
+                if (SlotStart(r)) return new(r, -1);
                 var cells = rows[r].Cells;
                 int at = Math.Clamp(x, 0, Math.Max(0, cells.Length - 1));
                 for (int i = 0; i < cells.Length; i++)
@@ -65,11 +72,15 @@ internal sealed partial class MarkdownPage
     {
         var (a, b) = Range(selection);
         if (a.Row < 0) return (0, "");
+        while (a.X < 0 && a.Row < b.Row) a = Adjacent(a, 1);
+        while (b.X < 0 && b.Row > a.Row) b = Adjacent(b, -1);
+        if (a.X < 0) return (Source(a), "");
         var text = new StringBuilder();
         for (int r = a.Row; r <= b.Row; r++)
         {
             var row = rows[r];
-            if (r > a.Row && row.Cells.Length == 0) text.Append('\n');
+            if (row is MdInsert) continue;
+            if (r > a.Row && row.Cells.Length == 0 && rows[r - 1] is not MdInsert) text.Append('\n');
             bool wrote = false, gap = false;
             int end = r == b.Row ? b.X : row.Cells.Length - 1;
             for (int i = r == a.Row ? a.X : 0; i <= end; i++)
@@ -94,6 +105,7 @@ internal sealed partial class MarkdownPage
     {
         for (int r = p.Row; (uint)r < Count; r += direction)
         {
+            if (r != p.Row && SlotStart(r)) return new(r, -1);
             var cells = rows[r].Cells;
             int first = r == p.Row ? p.X + direction : direction > 0 ? 0 : cells.Length - 1;
             for (int i = first; (uint)i < cells.Length; i += direction)
@@ -104,13 +116,14 @@ internal sealed partial class MarkdownPage
 
     private int Kind(MdPoint at, bool large)
     {
+        if (at.X < 0) return -1;
         var glyph = rows[at.Row].Cells[at.X].Glyph;
         return Rune.IsWhiteSpace(glyph) ? 0 : large || Rune.IsLetterOrDigit(glyph) || glyph.Value == '_' ? 1 : 2;
     }
 
-    private bool Together(MdPoint a, MdPoint b) => a.Row == b.Row
+    private bool Together(MdPoint a, MdPoint b) => a.X >= 0 && b.X >= 0 && (a.Row == b.Row
         ? Math.Abs(a.X - b.X) == 1
-        : rows[Math.Max(a.Row, b.Row)].Before.Length == 0;
+        : rows[Math.Max(a.Row, b.Row)].Before.Length == 0);
 
     private MdPoint Edge(MdPoint p, int direction, bool large, int kind)
     {
@@ -125,7 +138,7 @@ internal sealed partial class MarkdownPage
     internal (int Start, int End)? Word(int source, bool large, bool around, int count)
     {
         var p = Locate(source);
-        if (p.Row < 0) return null;
+        if (p.X < 0) return null;
         int kind = Kind(p, large);
         var a = Edge(p, -1, large, kind);
         var b = Edge(p, 1, large, kind);

@@ -19,7 +19,7 @@ internal readonly record struct MdCell(Rune Glyph, int Source, MdStyle Style = M
 
 // The separator belongs to the rendered text. A wrapped word has none,
 // whereas a line broken at a space still needs that space when copied.
-internal sealed record MdRow(int Source, MdCell[] Cells, string Before = "\n");
+internal record MdRow(int Source, MdCell[] Cells, string Before = "\n");
 
 internal static class MdFlow
 {

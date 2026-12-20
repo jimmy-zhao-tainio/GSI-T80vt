@@ -108,6 +108,7 @@ internal sealed partial class Document
         current = state;
         Status = null;
         Revision++;
+        TrackCells(start, removed, inserted);
         Changed?.Invoke(start, removed, inserted);
     }
 

@@ -15,7 +15,7 @@ internal sealed record Shell(string Executable, string[] Arguments)
         {
             using var source = typeof(Shell).Assembly.GetManifestResourceStream(name)!;
             using var reader = new StreamReader(source);
-            // The encoded bootstrap shares the Windows command line with
+            // The bootstrap shares the Windows command line with
             // the startup path. Keep indentation in the sources only.
             var code = new StringBuilder();
             while (reader.ReadLine() is { } line) code.Append(line.TrimStart()).Append('\n');
@@ -33,10 +33,9 @@ internal sealed record Shell(string Executable, string[] Arguments)
                 $"([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('{Convert.ToBase64String(Encoding.UTF8.GetBytes(value))}')))";
             script += $"\r\ninspect -Path (Get-Item -LiteralPath {Literal(open)})\r\n";
         }
-        var command = Convert.ToBase64String(Encoding.Unicode.GetBytes(script));
         string[] flags = noProfile ? ["-NoProfile"] : [];
         return new Shell(File.Exists(core) ? core : windows,
-            ["-NoLogo", .. flags, "-NoExit", "-EncodedCommand", command]);
+            ["-NoLogo", .. flags, "-NoExit", "-Command", script]);
     }
 }
 

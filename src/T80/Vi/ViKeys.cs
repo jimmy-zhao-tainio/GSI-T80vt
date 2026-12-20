@@ -96,6 +96,7 @@ internal sealed partial class ViDesk
         if (action == null && map.Prefix(sequence)) { prefix = sequence; return; }
         prefix = "";
         if (action == null) { EndCommand(); return; }
+        if (token == "<F5>" && action == "source" && MarkdownSource) action = "markdown-cell";
         if (Pane.Markdown && ReadKey(action)) { EndCommand(); return; }
 
         if ((op != null || Visual) && action is "insert" or "append")
@@ -152,7 +153,7 @@ internal sealed partial class ViDesk
         else if (action == "yank" && Visual) YankReading();
         else if (Visual && action is "insert" or "append") return false;
         else if (action is "register" or "select-match" or "select-match-back" or
-            "markdown" or "ex" or "top" or "bottom" or "next" or "prev" or "search" or
+            "markdown" or "markdown-cell" or "ex" or "top" or "bottom" or "next" or "prev" or "search" or
             "search-back" or "focus-left" or "focus-right" or "focus-up" or "focus-down" or
             "cycle" or "reverse-cycle" or "only" or "quit" or "split" or "vsplit" or "center") return false;
         return true;

@@ -18,7 +18,7 @@ internal sealed class Tile(string path) : IDisposable
     internal bool IsModel => model != null;
     internal Lisp.Result? Result { get; init; }
     internal bool Loaded => image != null || model != null || text != null || Result != null;
-    internal int? ImageHeight => image?.NaturalHeight;
+    internal int? ImageHeight(int width) => image?.InlineHeight(width);
     internal int? TextRows => markdown?.PreferredRows ?? text?.LineCount ?? Result?.Rows;
     public bool IsText => text != null;
     internal bool CanRenderMarkdown => markdown != null;

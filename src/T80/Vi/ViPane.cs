@@ -48,6 +48,7 @@ internal sealed partial class ViPane : BoxHorizontal, IDisposable
     {
         if (document == Document) return;
         page = null;
+        ReleaseSurface();
         Document.Changed -= Changed;
         Document = document;
         syntax = ViSyntax.For(document);
@@ -164,5 +165,9 @@ internal sealed partial class ViPane : BoxHorizontal, IDisposable
         }
     }
 
-    public void Dispose() => Document.Changed -= Changed;
+    public void Dispose()
+    {
+        ReleaseSurface();
+        Document.Changed -= Changed;
+    }
 }

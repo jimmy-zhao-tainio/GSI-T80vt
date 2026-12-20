@@ -110,6 +110,53 @@ public sealed class BlockLayoutTests : IDisposable
         Assert.Equal(16 + 64 + 16, gallery.Height);
     }
 
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public async Task WideImagesReserveOnlyTheirFittedHeightAndKeepThePromptOnGrid(int scale)
+    {
+        using var c = new TerminalCanvas(new(656 * scale, 624 * scale), scale);
+        c.Screen.Feed("PS> view wide.png\r\n");
+        var tile = Assert.Single(c.Transcript.Insert(new([Picture(2048, 640)], false)).Tiles);
+        c.Screen.Feed("PS> ");
+        c.Reflow();
+        await tile.Load();
+        c.Reflow();
+
+        // 624 pixels inside the margins at 1x. The fitted height is 195 pixels.
+        int row = 16 * scale;
+        var body = Assert.Single(c.Transcript.Placements).Body;
+        Assert.Equal(new Rectangle(16 * scale, 40 * scale, 624 * scale, 195 * scale), body);
+        Assert.Equal(body.Top + 14 * row, c.Transcript.Lines.Single(l => l.Index == 1).Y);
+        Assert.Null(c.Transcript.Hit(new Point(body.Left, body.Bottom)));
+        c.Transcript.Select(tile, inspect: true);
+        c.Reflow();
+        Assert.Equal(c.Area, Assert.Single(c.Transcript.Placements).Body);
+        c.Transcript.ReturnToCaret();
+        c.Resize(new(544 * scale, 624 * scale), scale);
+        c.Reflow();
+        Assert.Equal(160 * scale, Assert.Single(c.Transcript.Placements).Body.Height);
+    }
+
+    [Fact]
+    public async Task EachWrappedImageUsesItsAssignedWidthAndTinyImagesKeepTheirPixels()
+    {
+        string wide = Picture(1024, 256);
+        using var gallery = new Gallery(0, [wide, wide, wide]);
+        await Task.WhenAll(gallery.Tiles.Select(t => t.Load()));
+        gallery.Arrange(720, 608, 1);
+        Assert.Equal(new Rectangle(8, 16, 344, 86), gallery.Children[0].Body);
+        Assert.Equal(new Rectangle(368, 16, 344, 86), gallery.Children[1].Body);
+        Assert.Equal(new Rectangle(8, 128, 704, 176), gallery.Children[2].Body);
+        Assert.Equal(320, gallery.Height);
+
+        using var tiny = new Gallery(0, [Picture(12, 8)]);
+        await tiny.Tiles[0].Load();
+        tiny.Arrange(720, 608, 1);
+        Assert.Equal(8, Assert.Single(tiny.Children).Body.Height);
+        Assert.Equal(48, tiny.Height);
+    }
+
     [Fact]
     public async Task TextUsesItsOwnLinesAndModelsUseRemainingViewport()
     {

@@ -11,6 +11,7 @@ internal sealed partial class ViDesk
 
     private void Forget(Document document)
     {
+        document.ClearCells();
         buffers.Remove(document);
         folders.Remove(document);
         positions.Remove(document);
@@ -97,6 +98,7 @@ internal sealed partial class ViDesk
             throw new IOException("Unsaved changes");
         ResetAi();
         StopScan();
+        ClearCells();
         Panes.Dispose();
         buffers.Clear();
         folders.Clear();

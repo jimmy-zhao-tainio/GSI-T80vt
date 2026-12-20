@@ -22,7 +22,7 @@ public sealed class ViShellTests
             var requests = new ConcurrentQueue<ViewRequest>();
             using var pipe = new ViewPipe(requests.Enqueue);
             var shell = Shell.PowerShell(pipe.Name, noProfile: true);
-            string bootstrap = Encoding.Unicode.GetString(Convert.FromBase64String(shell.Arguments[^1]));
+            string bootstrap = shell.Arguments[^1];
 
             // Restrict only this child's executable search path so an installed
             // vi cannot shadow the alias. No interactive input enters history.
@@ -38,7 +38,7 @@ public sealed class ViShellTests
                 vi
                 exit 17
                 """;
-            shell.Arguments[^1] = Convert.ToBase64String(Encoding.Unicode.GetBytes(script));
+            shell.Arguments[^1] = script;
             using var session = PtySession.Start(shell.Executable, shell.Arguments, root.FullName, 100, 30);
             async Task Drain()
             {

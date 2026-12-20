@@ -10,6 +10,8 @@ internal sealed partial class ViDesk
 
     private void BeginPrompt(string leader)
     {
+        completion = null;
+        runtimeNames = null;
         prompt = leader;
         promptCaret = 1;
         browsing = null;
@@ -41,6 +43,7 @@ internal sealed partial class ViDesk
     private void SubmitPrompt(string text)
     {
         prompt = null;
+        completion = null;
         string value = text[1..];
         if (historyWindow == null) RememberHistory(text[0], value);
 
@@ -86,11 +89,19 @@ internal sealed partial class ViDesk
             Explore(token);
             return;
         }
-        if (historyWindow == null && token == "<Tab>" && text[0] == ':')
+        if (text[0] == ':' && token is "<Tab>" or "<S-Tab>")
         {
-            BeginExplorer(text);
+            CompletePrompt(text, token == "<S-Tab>");
             return;
         }
+        if (token == "<C-e>" && completion is { Current: >= 0 } active)
+        {
+            prompt = active.Original;
+            promptCaret = active.Caret;
+            completion = null;
+            return;
+        }
+        completion = null;
         if (token is "<Up>" or "<Down>")
         {
             Recall(text, token == "<Up>" ? -1 : 1);
@@ -125,5 +136,6 @@ internal sealed partial class ViDesk
         prompt = string.Concat(text.AsSpan(0, start), value, text.AsSpan(end));
         promptCaret = start + value.Length;
         if (char.IsSurrogatePair(prompt, promptCaret - 1)) promptCaret++;
+        if (prompt[0] == ':' && playbackDepth == 0) completion = Suggestions(prompt, false);
     }
 }
