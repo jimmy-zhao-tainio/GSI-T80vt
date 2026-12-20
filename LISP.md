@@ -138,7 +138,7 @@ Run `:runtime network` in Vi, or `lisp .\samples\network.lisp` at a T80 prompt i
 
 Click a station to illuminate its direct connections. Press **C** to fold its exchange into a single point. Drag the point, release it and press **C** again. The stations open around their new centre. Parallel connections between folded endpoints appear as one link with their combined weight.
 
-The number keys change the view of the same network. Each view retains its own camera. Selection, folded groups, gain and additions travel with the data.
+The number keys switch between [four views of the same network](docs/images/network-views.webm). Each view retains its own camera. Selection, folded groups, gain and additions travel with the data.
 
 | Key | View | Reading |
 | --- | --- | --- |

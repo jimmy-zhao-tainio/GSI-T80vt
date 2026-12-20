@@ -205,10 +205,7 @@ Press `q` to leave PAIR and **Ctrl+Shift+E** to return to PowerShell. Connect 1,
 lisp .\samples\network.lisp
 ```
 
-<picture>
-  <source media="(prefers-reduced-motion: no-preference)" type="image/avif" srcset="docs/images/network-views.avif">
-  <img src="docs/images/network.png" alt="The same 5,121 circuits in four views. Clusters of stations separate into fans, bundles between exchanges and rings of equal distance from one station.">
-</picture>
+https://github.com/user-attachments/assets/613b6a68-1cb3-4a71-922d-47e4e8d21582
 
 In [FAN](docs/images/network-fan.png) (**2**), click a hub to count its spokes. Press **R** to clear the selection.
 
@@ -216,7 +213,7 @@ Switch to [BUNDLE](docs/images/network-bundle.png) (**3**) and press **X**. Of t
 
 Press **G** and **X** again to restore the full network. In [HOPS](docs/images/network-hops.png) (**4**), click a station to trace a shortest route to it. Press **H** to measure from that station instead.
 
-Press **1** to return to FORCE. **A** adds an exchange. **D** withdraws it.
+Press **1** to return to [FORCE](docs/images/network.png). **A** adds an exchange. **D** withdraws it.
 
 ### LENS · binary microlensing
 
