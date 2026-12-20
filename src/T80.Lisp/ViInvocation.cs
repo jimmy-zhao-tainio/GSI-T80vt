@@ -65,6 +65,12 @@ internal sealed class ViInvocation(ViContext context, string source, Func<Search
                     throw new ArgumentException("Invalid flow weights or columns.");
                 series[row].Add(new(symbol, lane, lines, weights));
                 return null;
+            case ["pair", string directory, string path]:
+                field = PairedTrials.Read(Path.GetFullPath(path, directory));
+                series = null;
+                correlation = null;
+                searchVisit = null;
+                return null;
             case ["field"]:
                 series = null;
                 field = History != null ? new(new("boundary", [], [], History.Reading.Diagnostics, History.Reading.Rows.Length), [], History)

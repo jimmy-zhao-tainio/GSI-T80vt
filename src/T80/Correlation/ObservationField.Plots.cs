@@ -12,7 +12,7 @@ internal sealed partial class ObservationField
         public readonly int Row = row, Member = occurrence, A = a, B = b;
         public Vector2[] Samples = [];
     }
-    private readonly Trace[] traces = [];
+    private Trace[] traces = [];
     private string Style => Chart ? Kind + (Instrument == "fork" ? "  SANKEY" : "  RIBBON") :
         traces.Length == 0 ? Kind : "SPAN";
     private Trace? Current => traces.FirstOrDefault(t => t.Row == Index && (rows[Index].Length == 2 || t.Member == member));
@@ -114,7 +114,11 @@ internal sealed partial class ObservationField
             Array.Clear(light); Array.Clear(hitMap);
             float gain = (float)Math.Pow(10, GainDb / 20);
             float ink = gain * .86f;
-            for (int i = 0; i < traces.Length; i++) PaintTrace(i, ink, false);
+            for (int i = 0; i < traces.Length; i++)
+            {
+                float level = Instrument != "pair" ? ink : gain * (Different(report.Rows[traces[i].Row]) ? 1.18f : .29f);
+                PaintTrace(i, level, false);
+            }
             for (int i = 0; i < pixels.Length; i++)
             {
                 float value = light[i];
@@ -128,7 +132,7 @@ internal sealed partial class ObservationField
             shown = (Index, member);
             pixels.CopyTo(selectedPixels, 0);
             Array.Clear(light);
-            if (Current is { } pair) PaintTrace(Array.IndexOf(traces, pair), 1.85f, true);
+            if (Current is { } pair) PaintTrace(Array.IndexOf(traces, pair), Instrument == "pair" ? 2.5f : 1.85f, true);
         }
     }
 
@@ -161,6 +165,13 @@ internal sealed partial class ObservationField
                     float amount = Math.Clamp(radius + .45f - MathF.Sqrt(j * j + k * k), 0, 1);
                     Hit(x + j, y + k, amount * (highlight ? 2f : 1.75f));
                 }
+        }
+        if (Instrument == "pair")
+        {
+            var mid = Projected(line[64]);
+            int radius = highlight ? 6 : Different(report.Rows[traces[index].Row]) ? 3 : 0;
+            for (int i = -radius; i <= radius; i++)
+                Hit((int)MathF.Round(mid.X) + i, (int)MathF.Round(mid.Y), radius == 0 ? .8f : 5);
         }
         var prev = Projected(line[0]);
         End(prev);

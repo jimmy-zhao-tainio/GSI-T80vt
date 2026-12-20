@@ -177,23 +177,25 @@ Do the two paths agree?
 
 ### PAIR · observed results
 
-At the T80 PowerShell prompt, run the [comparison reader](docs/sc-003/pairs.lisp). It opens the recorded trials directly from this repository.
+Press `q` to leave FORK. In the same Vi session, open the [recorded joins](OBSERVATIONS.md#paired-results).
 
-```powershell
-lisp .\docs\sc-003\pairs.lisp
+```text
+:pair docs/sc-003/Weave.tsv
 ```
 
-![PAIR showing 49 inner joins. The selected comparison of integer 0 and string '1' returns an empty result on the left and ValueKindMismatch on the right.](docs/sc-003/pairs.png)
+The left margin records `ON a.Id = b.Id`. The right records `ON a.Id = b.Id AND 1 = 1`. Each trace passes through one of 49 trials down the centre. Equal results meet the margins at the same height. Sixteen traces change height.
 
-The centre lists 49 trials in order. Equal results occupy the same height on both margins. Sixteen traces change height when `ON a.Id = b.Id` becomes `ON a.Id = b.Id AND 1 = 1`.
+Press **Space** four times to compare integer `1` with string `'1'`.
 
-Press **Space** four times to reach [line 19](docs/sc-003/Weave.tsv#L19). The keys are now integer `1` and string `'1'`. The first query succeeds with zero rows. The second reports `ValueKindMismatch`.
+![PAIR in Vi. The highlighted trace connects an empty result in A with ValueKindMismatch in B. Both readings come from line 19 of Weave.tsv.](docs/images/pair.png)
+
+A returns zero rows. B reports `ValueKindMismatch`. Press **Enter** to inspect [line 19](docs/sc-003/Weave.tsv#L19). Use `:corr` to return to the same trace.
 
 [SC-003](docs/sc-003/README.md) repeats the comparison with the hash join disabled. [SC-004](docs/sc-004/README.md) examines two SQL exports that agree until a view in another model is renamed.
 
 ## Common Lisp
 
-At the same T80 prompt, run the [binary lens](samples/lens.lisp).
+Press `q` to leave PAIR and **Ctrl+Shift+E** to return to PowerShell. Run the [binary lens](samples/lens.lisp).
 
 ```powershell
 lisp .\samples\lens.lisp

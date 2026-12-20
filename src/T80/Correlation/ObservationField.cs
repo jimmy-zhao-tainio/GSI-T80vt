@@ -80,6 +80,12 @@ internal sealed partial class ObservationField
         sites = [.. vertices];
         series = snapshot.Series;
         showChart = series != null;
+        if (Instrument == "pair")
+        {
+            links = [];
+            LoadTrials(0);
+            return;
+        }
         // Source order along X. Y is the stable fingerprint of the line
         // spelling. Identical spellings land on the same ordinate.
         int rank = 0;
@@ -134,11 +140,16 @@ internal sealed partial class ObservationField
     {
         partner = paired;
         focus = input;
-        Index = Math.Clamp(index, 0, Count - 1);
+        Index = Math.Clamp(index, firstRow, firstRow + VisibleRows - 1);
         member = Math.Max(0, site);
         if (traces.Length != 0) AimAtPair();
         else if (Chart) AimFlow();
         else if (Primary >= 0) Camera.Locate(sites[Primary].X, sites[Primary].Y);
+        if (Instrument == "pair")
+        {
+            upper.At = lower.At = Index - firstRow;
+            return;
+        }
         upper = Preview(Primary);
         lower = Preview(Secondary);
     }
@@ -152,11 +163,12 @@ internal sealed partial class ObservationField
 
     internal void Key(string key)
     {
+        if (Instrument == "pair" && TrialKey(key)) return;
         switch (key)
         {
             case "v" when series != null: ChangeView(); break;
-            case "n" or "j" or "<Down>": Select((Index + 1) % Count); break;
-            case "N" or "k" or "<Up>": Select((Index + Count - 1) % Count); break;
+            case "n" or "j" or "<Down>": Select(firstRow + (Index - firstRow + 1) % VisibleRows); break;
+            case "N" or "k" or "<Up>": Select(firstRow + (Index - firstRow + VisibleRows - 1) % VisibleRows); break;
             case "<PageDown>": Select(Index + Math.Max(1, listRows - 1)); break;
             case "<PageUp>": Select(Index - Math.Max(1, listRows - 1)); break;
             case "h" or "l" or "<Left>" or "<Right>":

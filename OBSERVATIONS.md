@@ -156,6 +156,21 @@ The query uses Roslyn's `DataFlowsIn` and local symbol identity with a core libr
 
 The optional `chart` argument takes a one-based finding number. It renders that finding through the [BI library](BI.md). Vi uses the same Lisp series for the left pane. In Lisp, `(sc-flow-series item instrument)` returns the chart kind, rows and columns. The inputs remain on the observation under `:inputs`.
 
+### Paired results
+
+Load `:runtime vi-flow` in Vi. From a file in the repository root, enter `:pair docs/sc-003/Weave.tsv`. The path is relative to the active buffer. PAIR reads a literal tab-separated header of `family`, `input`, `A` and `B`, followed by one trial per line. Vi accepts up to 2 MiB, 8,192 trials and 512 trials per family.
+
+The centre follows input order within the selected family. The two margins share one scale of result strings in order of first appearance. Case, spaces and empty fields count. A bright tick marks a difference. The list and the A and B panes use physical file lines. The status bar counts trials within the family.
+
+| Control | Operation |
+| --- | --- |
+| Up, Down | Select a trial. Point at a curve or click a list entry to select it directly. |
+| **Space**, `n`, `N` | Visit the next difference, or the previous one with `N`. |
+| Left, Right | Change family and select its first difference, or its first trial if all agree. |
+| Wheel, drag, `0` | Magnify about the pointer, pan or fit the plot. |
+| `[`, `]`, `g` | Lower, raise or reset gain. |
+| **Enter**, `:corr` | Visit the original TSV line and return to the selected trace. |
+
 [SC-003](docs/sc-003/README.md) follows two such observations through paired executions. [SC-004](docs/sc-004/README.md) finds a difference that appears only on a second export. The [Lisp reader](docs/sc-003/pairs.lisp) accepts literal tab-separated `family`, `input`, `A` and `B` columns, with a header and up to 512 trials per family. Pass files after `--` in the headless runner. Supply `:project` to `pair-display` in Lisp to compare a selected part of each result. The readout retains the original strings.
 
 ### Structural asymmetry

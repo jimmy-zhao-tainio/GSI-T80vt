@@ -48,6 +48,7 @@ internal sealed partial class ObservationField
 
     internal string Describe()
     {
+        if (Instrument == "pair") return TrialStatus();
         var row = report.Rows[Index];
         string partial = clipped || uncaptured[Index] != 0 || row.Cells.Any(c => c.Partial) ? "   PARTIAL" : "";
         string total = Count == report.Total ? $"{Count}" : $"{Count} OF {report.Total}";
@@ -73,10 +74,11 @@ internal sealed partial class ObservationField
 
         int x = plot.Right + w, y = area.Y, width = area.Right - x;
         int lineCount = area.Height / h;
-        listRows = Math.Min(Count, Math.Max(1, lineCount / 3));
-        listFirst = Math.Clamp(Index - listRows / 2, 0, Count - listRows);
+        listRows = Math.Min(VisibleRows, Math.Max(1, lineCount / 3));
+        listFirst = Math.Clamp(Index - listRows / 2, firstRow, firstRow + VisibleRows - listRows);
         list = new Rectangle(x, y, width, listRows * h);
-        int digits = Count.ToString().Length;
+        int Number(int i) => Instrument == "pair" ? sites[rows[i][0]].Evidence.Line : i + 1;
+        int digits = Number(firstRow + VisibleRows - 1).ToString().Length;
         bool methods = Instrument is "procedures" or "failures" or "contracts" or "boundaries"
             && width / w >= Math.Max(30, 16 + report.Columns.Length * 6);
         int columnWidth = methods ? Math.Min(18, (width / w - 15) / report.Columns.Length) : 0;
@@ -104,7 +106,7 @@ internal sealed partial class ObservationField
                 Mark(c).Length >= columnWidth ? ">".PadRight(columnWidth) : Mark(c).PadRight(columnWidth))) : Measure(item);
             int prefix = (digits + 1) * w, tail = (measure.Length + 1) * w;
             if (width - prefix - tail < w * 5) tail = 0;
-            font.Print((i + 1).ToString().PadLeft(digits), x, y, width, current ? Black : Dim, paper);
+            font.Print(Number(i).ToString().PadLeft(digits), x, y, width, current ? Black : Dim, paper);
             int space = Math.Max(0, width - prefix - tail);
             if (Instrument == "duplicates" && item.Cells[0].Sites is [var first, var other, ..] &&
                 (item.Label.StartsWith("predicate ", StringComparison.Ordinal) || item.Label.StartsWith("decision ", StringComparison.Ordinal)))
@@ -119,7 +121,7 @@ internal sealed partial class ObservationField
 
         int lines = lineCount - listRows;
         var currentRow = report.Rows[Index];
-        if (lines > 1 && !methods && Instrument != "duplicates")
+        if (lines > 1 && !methods && Instrument is not ("duplicates" or "pair"))
         {
             font.Print(Detail(currentRow), x, y, width, Dim);
             y += h;
@@ -139,10 +141,10 @@ internal sealed partial class ObservationField
         else if (upper.Lines.Length > 0)
         {
             int top = lower.Lines.Length == 0 || lines < 4 ? lines : lines / 2;
-            CorrelationView.Excerpt(font, new(x, y, width, top * h), 'X', upper.Lines[upper.At].Path, upper.Lines, upper.At, fade);
+            CorrelationView.Excerpt(font, new(x, y, width, top * h), Instrument == "pair" ? 'A' : 'X', upper.Lines[upper.At].Path, upper.Lines, upper.At, fade);
             if (lines > top)
                 CorrelationView.Excerpt(font, new(x, y + top * h, width, (lines - top) * h),
-                    'Y', lower.Lines[lower.At].Path, lower.Lines, lower.At, fade);
+                    Instrument == "pair" ? 'B' : 'Y', lower.Lines[lower.At].Path, lower.Lines, lower.At, fade);
         }
         else
         {
@@ -168,6 +170,7 @@ internal sealed partial class ObservationField
     private string Measure(Observation item)
     {
         var cells = item.Cells;
+        if (Instrument == "pair") return Different(item) ? "DIFF" : "=";
         if (Instrument == "duplicates") return "x" + cells[0].Count;
         if (Instrument == "change-propagation") return $"{cells[2].Count}/{cells[2].Denominator}";
         return string.Join(" ", cells.Select(Mark));

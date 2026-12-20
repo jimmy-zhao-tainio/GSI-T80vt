@@ -72,6 +72,8 @@
 
 (sc-flow-command "fork")
 (sc-flow-command "carry")
+(vi-command "pair"
+  (vi-interactive (lambda () (%vi-editor "pair" *source-directory* (vi-argument)))))
 (when *arguments*
   (if (equal (first *arguments*) "chart")
       (progn

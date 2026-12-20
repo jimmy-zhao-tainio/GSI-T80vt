@@ -90,6 +90,62 @@ public sealed class ObservationFieldTests
         finally { dir.Delete(true); }
     }
 
+    [Fact]
+    public async Task PairTracksLiteralTrialsAndReturnsToTheSameReading()
+    {
+        var dir = Directory.CreateTempSubdirectory("pair ");
+        try
+        {
+            string file = Path.Combine(dir.FullName, "two paths.tsv");
+            File.WriteAllText(file, "family\tinput\tA\tB\n" +
+                "one\tfirst\tsame\tsame\nTwo\tother\t\t\n" +
+                "one\tcase\ta\tA\none\tempty\t\t \n");
+            using var image = new LispSession();
+            using var vi = new ViDesk(image, () => { });
+            vi.Open(file);
+            async Task Ex(string command)
+            {
+                foreach (char c in ":" + command) vi.Type(c);
+                vi.Key(Keys.Enter);
+                await vi.Pending.WaitAsync(TimeSpan.FromSeconds(60));
+            }
+            await Ex("runtime vi-flow");
+            await Ex("pair two paths.tsv");
+            var view = Assert.IsType<ObservationField>(vi.Field);
+            Assert.Contains("PAIR   one   2/3   2 DIFFER", view.Describe());
+            Assert.Equal("case", view.Selected);
+            using var font = new VgaSurface(new Size(900, 496), 1);
+            var area = new Rectangle(0, 0, 900, 496);
+            view.Draw(font, area, null);
+            using var bitmap = new Bitmap(900, 496);
+            using (var g = Graphics.FromImage(bitmap)) font.Present(g);
+            Assert.Equal(VgaSurface.White, bitmap.GetPixel(0, 481).ToArgb());
+            Assert.True(view.Move(new Point(240, 88)));
+            Assert.Equal("first", view.Selected);
+            vi.Key(Keys.Right);
+            Assert.Contains("Two   1/1   0 DIFFER", view.Describe());
+            view.Draw(font, area, null);
+            vi.Type(' ');
+            Assert.Equal("other", view.Selected);
+            vi.Key(Keys.Left);
+            vi.Type(' ');
+            Assert.Equal("empty", view.Selected);
+            Assert.Equal("one\tempty\t\t ", view.Targets().First?.Text);
+            vi.Type('N');
+            Assert.Equal("case", view.Selected);
+            vi.Type(']');
+            vi.Type('+');
+            vi.Key(Keys.Enter);
+            Assert.Equal(4, vi.Panes.Current.Document.Text.LineAt(vi.Panes.Current.Caret) + 1);
+            await Ex("corr");
+            Assert.Same(view, vi.Field);
+            Assert.Equal("case", view.Selected);
+            Assert.Equal(3, view.GainDb);
+            Assert.Equal(2, view.Camera.Zoom);
+        }
+        finally { dir.Delete(true); }
+    }
+
     private static ObservationField Synthetic()
     {
         const string file = "unloaded.cs";
