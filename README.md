@@ -239,34 +239,22 @@ At the T80 prompt, connect 1,949 stations across [17 exchanges](samples/network.
 lisp .\samples\network.lisp
 ```
 
-https://github.com/user-attachments/assets/613b6a68-1cb3-4a71-922d-47e4e8d21582
+<a href="https://raw.githubusercontent.com/jimmy-zhao-tainio/GSI-T80vt/main/docs/images/network-views.webm" title="Download the 60 fps WebM">
+  <picture>
+    <source media="(prefers-reduced-motion: no-preference)" type="image/avif" srcset="docs/images/network-views.avif">
+    <img src="docs/images/network.png" alt="The same 5,121 circuits drawn as curved links between stations, radial fans, bundles between exchanges and rings of equal distance from one station.">
+  </picture>
+</a>
+
+The [recording](https://raw.githubusercontent.com/jimmy-zhao-tainio/GSI-T80vt/main/docs/images/network-views.webm) starts in [FORCE](docs/images/network.png) at +6 dB. Press `]` twice to match it. **B** switches between curved and straight links. Press **R** to restore 0 dB.
 
 In [FAN](docs/images/network-fan.png) (**2**), click a hub to count its spokes. Press **R** to clear the selection.
 
 Switch to [BUNDLE](docs/images/network-bundle.png) (**3**) and press **X**. Of the 5,121 circuits, 281 run between exchanges. Press **G**. The 1,949 stations collapse to 17 points. The counter still reads 281.
 
-Press **G** and **X** again to restore the full network. In [HOPS](docs/images/network-hops.png) (**4**), click a station to trace a shortest route to it. Press **H** to measure from that station instead.
+Press **G** and **X** again to restore the full network. In [HOPS](docs/images/network-hops.png) (**4**), each ring adds one hop from the centre. The route from `01.000` to `04.035` takes three hops. Click a station to trace its route. Press **H** to make it the new centre.
 
-Press **1** to return to [FORCE](docs/images/network.png). **A** adds an exchange. **D** withdraws it.
-
-### LENS · binary microlensing
-
-Press **Esc** to return to the prompt. Run the [binary lens](samples/lens.lisp).
-
-```powershell
-lisp .\samples\lens.lisp
-```
-
-<picture>
-  <source media="(prefers-reduced-motion: no-preference)" type="image/avif" srcset="docs/images/lens-orbit.avif">
-  <img src="docs/images/lens.png" alt="Two equal masses orbit in front of a synthetic star field. Five circles mark images of one reference star at a total magnification of 186.86 times.">
-</picture>
-
-The crosses mark the two masses. The five circles mark **one star**. Press **Right** once. Three images merge into one. The count falls from five to three and the magnification drops from 186.86 to 73.98. **Left** reverses the step.
-
-Click to move the pair across the sky. Press **Space** to remove the lens. Press it again to restore the field.
-
-Lisp draws the sky once and calculates the image positions and critical curve. The [`:deflect` layer](LISP.md#binary-lens) samples the sky at each display pixel as the masses orbit. Press **Esc** to return to the prompt. The orbit continues in the transcript.
+Press **1** to return to FORCE. **A** adds an exchange. **D** withdraws it. **Esc** returns to the prompt with the network still running in the transcript.
 
 ## Programming instruments
 
@@ -287,22 +275,22 @@ For a working extension, enter `:runtime vi-tasks` in Vi. In a Markdown checklis
 
 ### Run without a window
 
-From the repository root, repeat the **Right** and **Left** steps from LENS in a fresh Lisp image.
+From the repository root, replay the [empty batch experiment](docs/sc-005/README.md#replay) against both sets of recorded results.
 
 ```powershell
-.\out\lisp\t80-lisp.exe --run .\samples\lens.lisp right left
+.\out\lisp\t80-lisp.exe --run .\docs\sc-005\pulse.lisp
 ```
 
-The [runner](LISP.md#operate-without-a-window) prints the initial panel tree and one reading per event. Follow the `IMAGES` column through the three readings. It starts at five, drops to three and returns to five.
+The [Lisp runner](LISP.md#operate-without-a-window) prints two readings of 21 schedules each. Under `:DEPARTURES`, the original records three exceptions and the repair records zero.
 
 Add [`--session NAME`](LISP.md#keep-a-headless-image-warm) to retain definitions, datasets, controls and search references across shell commands.
 
 ## Terminal and transcript
 
-At the T80 prompt, open a still frame from the same orbit.
+At the T80 prompt, open a still frame from the network recording.
 
 ```powershell
-view .\docs\images\lens.png
+view .\docs\images\network.png
 ```
 
 Double-click the image to switch between fit and 1:1. The wheel magnifies about the source pixel under the pointer. Press **Enter** to fill the window, then **Q** or **Esc** to bring the shell caret back into view.
