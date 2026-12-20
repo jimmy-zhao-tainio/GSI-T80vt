@@ -239,20 +239,20 @@ At the T80 prompt, connect 1,949 stations across [17 exchanges](samples/network.
 lisp .\samples\network.lisp
 ```
 
-<a href="https://raw.githubusercontent.com/jimmy-zhao-tainio/GSI-T80vt/ea628965fd9cd7a2964b5a1b96e28068c8ea0e57/docs/images/network-views.webm" title="Download the 60 fps WebM">
+<a href="https://raw.githubusercontent.com/jimmy-zhao-tainio/GSI-T80vt/07a5c4c0b631fa29ffbad371d67b3a38b4aef204/docs/images/network-views.webm" title="Download the 60 fps WebM">
   <picture>
     <source media="(prefers-reduced-motion: no-preference)" type="image/avif" srcset="docs/images/network-views.avif">
-    <img src="docs/images/network.png" alt="The same 5,121 circuits drawn as curved links between stations, radial fans, bundles between exchanges and rings of equal distance from one station.">
+    <img src="docs/images/network.png" alt="Selecting station 01.000 reveals its links across the network. HOPS traces a three-hop route from that station to 04.035.">
   </picture>
 </a>
 
-The [recording](https://raw.githubusercontent.com/jimmy-zhao-tainio/GSI-T80vt/ea628965fd9cd7a2964b5a1b96e28068c8ea0e57/docs/images/network-views.webm) starts in [FORCE](docs/images/network.png) at +6 dB. Press `]` twice to match it. **B** switches between curved and straight links. Press **R** to restore 0 dB.
+The [recording](https://raw.githubusercontent.com/jimmy-zhao-tainio/GSI-T80vt/07a5c4c0b631fa29ffbad371d67b3a38b4aef204/docs/images/network-views.webm) starts in [FORCE](docs/images/network.png) at +6 dB. Press `]` twice to match it. **B** switches between curved and straight links. Press **R** to restore 0 dB.
 
-In [FAN](docs/images/network-fan.png) (**2**), click a hub to count its spokes. Press **R** to clear the selection.
+In [FAN](docs/images/network-fan.png) (**2**), press **Right** once to select [station `01.000`](docs/images/network-links.png). The status line reads `38 LINKS` and `25 SPOKES`. Follow the long diagonal from the lower left to `15.000` in the upper right. Those stations are one hop apart. Press **R** to clear the selection.
 
 Switch to [BUNDLE](docs/images/network-bundle.png) (**3**) and press **X**. Of the 5,121 circuits, 281 run between exchanges. Press **G**. The 1,949 stations collapse to 17 points. The counter still reads 281.
 
-Press **G** and **X** again to restore the full network. In [HOPS](docs/images/network-hops.png) (**4**), each ring adds one hop from the centre. The route from `01.000` to `04.035` takes three hops. Click a station to trace its route. Press **H** to make it the new centre.
+Press **G** and **X** again to restore the full network. In [HOPS](docs/images/network-hops.png) (**4**), `01.000` is now at the centre. Each ring adds one hop. Click a station to trace its route. The recording follows [three hops to `04.035`](docs/images/network-route.png). Press **H** to make the selected station the new centre.
 
 Press **1** to return to FORCE. **A** adds an exchange. **D** withdraws it. **Esc** returns to the prompt with the network still running in the transcript.
 
