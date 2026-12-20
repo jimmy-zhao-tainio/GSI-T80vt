@@ -43,6 +43,10 @@
   "Collect repeated C# decisions after renaming local variables."
   (apply #'%observe "duplicates" *source-directory* limit path minimum (%observation-rules concepts)))
 
+(defun flow-cuts (path &key (at :fork) (minimum 1) (depth 0) (limit 100))
+  "Local inputs shared across an early result or carried into a caller-supplied enumeration."
+  (%observe (ecase at (:fork "fork") (:carry "carry")) *source-directory* limit path minimum depth))
+
 (defun contract-mentions (sources terms &key (limit 64))
   "Count mentions of supplied names or literals in each C# file or directory."
   (apply #'%observe "contracts" *source-directory* limit (length sources) (append sources terms)))

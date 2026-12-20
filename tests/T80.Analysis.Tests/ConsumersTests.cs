@@ -200,5 +200,79 @@ public sealed class ConsumersTests : IDisposable
         Assert.Throws<NotSupportedException>(() => Consumers.Boundaries([a, b], [new("bad", @"(\w+)\1")], 1));
     }
 
+    [Fact]
+    public void ForkTracksOutResultAndSharedInputsButDoesNotFollowCapturesOrDeadTails()
+    {
+        var file = Write("flow.cs", """
+            class C {
+                bool Get(int a, int b, out int x) { x = 0; return false; }
+                int Pick(int a, int b) {
+                    if (Get(a,b,out var found)) return found;
+                    foreach (var i in new[]{b})
+                        foreach (var j in new[]{b})
+                            if (i == j) return a;
+                    return 0;
+                }
+                int Other(int k) {
+                    if (Get(k,1,out var x)) return 0;
+                    return k;
+                }
+                int Captured(int a) {
+                    if (Get(a,1,out var found)) return found;
+                    int Next() => a;
+                    return Next();
+                }
+                int Replaced(int a) {
+                    if (Get(a,1,out var found)) return found;
+                    a = 0;
+                    return a;
+                }
+            }
+            """);
+        var report = Consumers.Flow(file, "fork", 1, 0, 10);
+        var row = Assert.Single(report.Rows);
+        Assert.Equal("Pick", row.Label);
+        Assert.Equal(2, row.Cells[0].Count);
+        Assert.Equal(2, row.Cells[1].Count);
+        Assert.Equal(4, row.Cells[0].Sites[0].Line);
+        Assert.Equal(7, row.Cells[1].Sites[0].Line);
+        Assert.Contains("return a;", row.Cells[1].Sites[0].Original);
+        Assert.Empty(Consumers.Flow(file, "fork", 3, 0, 10).Rows);
+        Assert.Empty(Consumers.Flow(file, "fork", 1, 3, 10).Rows);
+        Assert.Single(Consumers.Flow(file, "fork", 2, 2, 10).Rows);
+    }
+
+    [Fact]
+    public void CarryFollowsLocalsAcrossParameterEnumerationAndReportsTruncation()
+    {
+        var file = Write("consume.cs", """
+            class C {
+                void Add(int[] items) {
+                    int n = 0, unused = 0;
+                    foreach (var x in items)
+                        n += x;
+                    foreach (var x in new[]{1}) n += x;
+                    foreach (var x in items) n += x;
+                }
+            }
+            """);
+        var report = Consumers.Flow(file, "carry", 1, 0, 1);
+        Assert.Equal(2, report.Total);
+        var row = Assert.Single(report.Rows);
+        Assert.Equal("Add", row.Label);
+        Assert.Equal(1, row.Cells[0].Count);
+        Assert.Equal(0, row.Cells[1].Count);
+        Assert.Equal([4, 3], row.Cells[0].Sites.Select(s => s.Line));
+        Assert.Equal(5, row.Cells[1].Sites[0].Line);
+        Assert.Equal(3, Sources.Capture(report).Lines.Length);
+        Assert.Throws<OperationCanceledException>(() => Consumers.Flow(file, "fork", 1, 0, 5, new(true)));
+        Assert.Throws<ArgumentException>(() => Consumers.Flow(file, "typo", 1, 0, 5));
+        Assert.Throws<ArgumentException>(() => Consumers.Flow(file, "carry", 0, 0, 5));
+        Write("invalid.cs", "class {");
+        var partial = Consumers.Flow(tree.FullName, "carry", 1, 0, 1);
+        Assert.Contains("1 input issues", partial.Notes[0]);
+        Assert.All(Assert.Single(partial.Rows).Cells, c => Assert.True(c.Partial));
+    }
+
     public void Dispose() => tree.Delete(true);
 }

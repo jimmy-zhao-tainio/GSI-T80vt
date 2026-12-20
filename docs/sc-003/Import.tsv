@@ -1,0 +1,29 @@
+family	input	A	B
+sequential	n=1 / after 0 / none	ok dbo.v1 local Identifier:2 -> dbo.v1	ok dbo.v1 local Identifier:2 -> dbo.v1
+deferred	n=1 / after 0 / none	ok dbo.v1 local Identifier:2 -> dbo.v1	ok dbo.v1 local Identifier:2 -> dbo.v1
+sequential	n=1 / after 0 / distinct	ok dbo.v1 local Identifier:2 -> dbo.v1	ok dbo.v1 local Identifier:2 -> dbo.v1
+deferred	n=1 / after 0 / distinct	ok dbo.v1 local Identifier:2 -> dbo.v1	ok dbo.d1 foreign Identifier:2 -> dbo.renamed_d1
+sequential	n=1 / after 0 / same	ok dbo.v1 local Identifier:2 -> dbo.v1	ok dbo.v1 local Identifier:2 -> dbo.v1
+deferred	n=1 / after 0 / same	ok dbo.v1 local Identifier:2 -> dbo.v1	ok dbo.v1 foreign Identifier:2 -> dbo.renamed_v1
+sequential	n=1 / after 0 / isolated	ok dbo.v1 local Identifier:2 -> dbo.v1	ok dbo.v1 local Identifier:2 -> dbo.v1
+deferred	n=1 / after 0 / isolated	ok dbo.v1 local Identifier:2 -> dbo.v1	ok dbo.v1 local Identifier:2 -> dbo.v1
+sequential	n=2 / after 1 / none	ok dbo.v1,dbo.v2 local,local Identifier:2,Identifier:5 -> dbo.v1,dbo.v2	ok dbo.v1,dbo.v2 local,local Identifier:2,Identifier:5 -> dbo.v1,dbo.v2
+deferred	n=2 / after 1 / none	ok dbo.v1,dbo.v2 local,local Identifier:2,Identifier:5 -> dbo.v1,dbo.v2	ok dbo.v1,dbo.v2 local,local Identifier:2,Identifier:5 -> dbo.v1,dbo.v2
+sequential	n=2 / after 1 / short	ok dbo.v1,dbo.v2 local,local Identifier:2,Identifier:5 -> dbo.v1,dbo.v2	ok dbo.v1,dbo.v2 local,local Identifier:2,Identifier:5 -> dbo.v1,dbo.v2
+deferred	n=2 / after 1 / short	ok dbo.v1,dbo.v2 local,local Identifier:2,Identifier:5 -> dbo.v1,dbo.v2	InvalidOperationException Could not resolve 'Identifier' row 'Identifier:6'. dbo.v1 local Identifier:2 -> dbo.v1
+sequential	n=2 / after 1 / distinct	ok dbo.v1,dbo.v2 local,local Identifier:2,Identifier:5 -> dbo.v1,dbo.v2	ok dbo.v1,dbo.v2 local,local Identifier:2,Identifier:5 -> dbo.v1,dbo.v2
+deferred	n=2 / after 1 / distinct	ok dbo.v1,dbo.v2 local,local Identifier:2,Identifier:5 -> dbo.v1,dbo.v2	ok dbo.d2,dbo.v1 local,foreign Identifier:2,Identifier:5 -> dbo.renamed_d2,dbo.v1
+sequential	n=2 / after 1 / same	ok dbo.v1,dbo.v2 local,local Identifier:2,Identifier:5 -> dbo.v1,dbo.v2	ok dbo.v1,dbo.v2 local,local Identifier:2,Identifier:5 -> dbo.v1,dbo.v2
+deferred	n=2 / after 1 / same	ok dbo.v1,dbo.v2 local,local Identifier:2,Identifier:5 -> dbo.v1,dbo.v2	ok dbo.v1,dbo.v2 local,foreign Identifier:2,Identifier:5 -> dbo.renamed_v2,dbo.v1
+sequential	n=2 / after 1 / isolated	ok dbo.v1,dbo.v2 local,local Identifier:2,Identifier:5 -> dbo.v1,dbo.v2	ok dbo.v1,dbo.v2 local,local Identifier:2,Identifier:5 -> dbo.v1,dbo.v2
+deferred	n=2 / after 1 / isolated	ok dbo.v1,dbo.v2 local,local Identifier:2,Identifier:5 -> dbo.v1,dbo.v2	ok dbo.v1,dbo.v2 local,local Identifier:2,Identifier:5 -> dbo.v1,dbo.v2
+sequential	n=2 / after 2 / none	ok dbo.v1,dbo.v2 local,local Identifier:2,Identifier:5 -> dbo.v1,dbo.v2	ok dbo.v1,dbo.v2 local,local Identifier:2,Identifier:5 -> dbo.v1,dbo.v2
+deferred	n=2 / after 2 / none	ok dbo.v1,dbo.v2 local,local Identifier:2,Identifier:5 -> dbo.v1,dbo.v2	ok dbo.v1,dbo.v2 local,local Identifier:2,Identifier:5 -> dbo.v1,dbo.v2
+sequential	n=2 / after 2 / distinct	ok dbo.v1,dbo.v2 local,local Identifier:2,Identifier:5 -> dbo.v1,dbo.v2	ok dbo.v1,dbo.v2 local,local Identifier:2,Identifier:5 -> dbo.v1,dbo.v2
+deferred	n=2 / after 2 / distinct	ok dbo.v1,dbo.v2 local,local Identifier:2,Identifier:5 -> dbo.v1,dbo.v2	ok dbo.v1,dbo.v2 local,local Identifier:2,Identifier:5 -> dbo.v1,dbo.v2
+sequential	n=2 / after 2 / same	ok dbo.v1,dbo.v2 local,local Identifier:2,Identifier:5 -> dbo.v1,dbo.v2	ok dbo.v1,dbo.v2 local,local Identifier:2,Identifier:5 -> dbo.v1,dbo.v2
+deferred	n=2 / after 2 / same	ok dbo.v1,dbo.v2 local,local Identifier:2,Identifier:5 -> dbo.v1,dbo.v2	ok dbo.v1,dbo.v2 local,local Identifier:2,Identifier:5 -> dbo.v1,dbo.v2
+sequential	n=2 / after 2 / isolated	ok dbo.v1,dbo.v2 local,local Identifier:2,Identifier:5 -> dbo.v1,dbo.v2	ok dbo.v1,dbo.v2 local,local Identifier:2,Identifier:5 -> dbo.v1,dbo.v2
+deferred	n=2 / after 2 / isolated	ok dbo.v1,dbo.v2 local,local Identifier:2,Identifier:5 -> dbo.v1,dbo.v2	ok dbo.v1,dbo.v2 local,local Identifier:2,Identifier:5 -> dbo.v1,dbo.v2
+recovery	after rejection	dbo.v1	dbo.v1
+recovery	after retry	dbo.v1,dbo.v2	dbo.v1,dbo.v2

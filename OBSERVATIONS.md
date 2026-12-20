@@ -97,7 +97,7 @@ $report.rows | ForEach-Object {
 
 ## Lisp interface
 
-These functions are built in. The sample only supplies Vi commands, vocabulary and batch argument handling. Each function accepts `:limit` from 1 through 200, default 64. Use `(observation-table report)` to return a live instrument.
+These functions are built in. The sample only supplies Vi commands, vocabulary and batch argument handling. Each function accepts `:limit` from 1 through 200. The default is 64 unless specified. Use `(observation-table report)` to return a live instrument.
 
 A report is a property list. The corresponding wire field uses the lowercase keyword name without its colon.
 
@@ -121,6 +121,29 @@ A report is a property list. The corresponding wire field uses the lowercase key
                    (getf row :cells))
           collect row))
 ```
+
+### Local flow
+
+Load [vi-flow.lisp](samples/vi-flow.lisp) with `:runtime vi-flow`. From a file in the project root try `:fork src` or `:carry src`. Each accepts `path | minimum inputs | minimum depth`. The defaults are `. | 1 | 0`.
+
+```lisp
+(flow-cuts "." :at :fork :minimum 2 :depth 1 :limit 64)
+(flow-cuts "." :at :carry)
+```
+
+**FORK** selects a direct `if (Read(key, out var item)) return item;` with no `else`. The returned local or parameter must be the same symbol as an `out` argument. The continuation covers subsequent statements in the block through the first direct return or throw. X shows the guard. Y shows a use of an input shared by the call and continuation.
+
+**CARRY** selects a `foreach` whose source is a parameter named directly. X shows the enumeration. Y shows a use in its body of a local initialized earlier in the same block. Inspect what can happen while obtaining the next element.
+
+`IN` counts distinct inputs. `DEPTH` gives the maximum number of nested loop bodies around a use inside the continuation or body. Headers add no depth for their own loop. The deepest examples come first, ties in source order. The first cell also records the early return or local declarations. Left and Right cycle through sites. Enter opens the selected pair. `:corr` recalls the graph.
+
+The query uses Roslyn's `DataFlowsIn` and local symbol identity with a core library reference. It skips nested functions when locating uses. A use can refer to a later value of the same symbol. The results locate experiments and do not establish equivalent behavior or reachability. The report notes include input issues and failed regions. Evidence is sampled for at most 12 inputs per row. `flow-cuts` defaults to 100 rows, and the sample requests 200.
+
+```powershell
+& $machine --observe .\samples\vi-flow.lisp -- fork .\src 1 0
+```
+
+[SC-003](docs/sc-003/README.md) follows two such observations through paired executions. [SC-004](docs/sc-004/README.md) finds a difference that appears only on a second export. The [Lisp reader](docs/sc-003/pairs.lisp) accepts literal tab-separated `family`, `input`, `A` and `B` columns, with a header and up to 512 trials per family. Pass files after `--` in the headless runner. Supply `:project` to `pair-display` in Lisp to compare a selected part of each result. The readout retains the original strings.
 
 ### Structural asymmetry
 

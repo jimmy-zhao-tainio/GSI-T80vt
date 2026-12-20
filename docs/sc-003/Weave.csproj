@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="Weave.cs" />
+    <ProjectReference Condition="'$(TraceJoins)' != 'true'" Include="../../../meta/MetaWeave/Script/Execution/MetaWeaveScript.Execution.csproj" />
+    <ProjectReference Include="../../../meta/MetaWeave/Script/Sql/MetaWeaveScript.Sql.csproj" />
+  </ItemGroup>
+  <!-- Counterfactual build only. The stock run references the unmodified execution project. -->
+  <PropertyGroup Condition="'$(TraceJoins)' == 'true'">
+    <DefineConstants>$(DefineConstants);TRACE_JOINS</DefineConstants>
+    <ExecRoot>../../../meta/MetaWeave/Script/Execution</ExecRoot>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(TraceJoins)' == 'true'">
+    <ProjectReference Include="../../../meta/Meta/Operations/Meta.Operations.csproj" />
+    <ProjectReference Include="../../../meta/MetaWeave/MetaWeave.Model.csproj" />
+    <Compile Include="$(ExecRoot)/*.cs" Exclude="$(ExecRoot)/MetaWeaveScriptExecutionSession.Tables.cs" />
+    <Compile Include="../../out/sc003/Instrumented.Tables.cs" />
+  </ItemGroup>
+</Project>

@@ -8,6 +8,56 @@ namespace T80.Tests;
 
 public sealed class ObservationFieldTests
 {
+    [Fact]
+    public async Task FlowFromLispOpensGuardAndContinuationAndRestoresSelection()
+    {
+        var dir = Directory.CreateTempSubdirectory("flow ");
+        try
+        {
+            string file = Path.Combine(dir.FullName, "Pair.cs");
+            File.WriteAllText(file, """
+                class Pair {
+                    bool Read(int a, out int x) { x = 0; return false; }
+                    int Visit(int key) {
+                        if (Read(key, out var item)) return item;
+                        return key + 1;
+                    }
+                    void Batch(int[] values) {
+                        int n = 0;
+                        foreach(var value in values)
+                            n += value;
+                    }
+                }
+                """);
+            using var image = new LispSession();
+            using var vi = new ViDesk(image, () => { });
+            vi.Open(file);
+            async Task Ex(string command)
+            {
+                foreach (char c in ":" + command) vi.Type(c);
+                vi.Key(Keys.Enter);
+                await vi.Pending.WaitAsync(TimeSpan.FromSeconds(60));
+            }
+            await Ex("runtime vi-flow");
+            await Ex("fork .");
+            var view = Assert.IsType<ObservationField>(vi.Field);
+            Assert.Equal("Visit", view.Selected);
+            vi.Key(Keys.Enter);
+            Assert.Equal([4, 5], vi.Panes.All.Select(p => p.Document.Text.LineAt(p.Caret) + 1));
+            await Ex("corr");
+            Assert.Same(view, vi.Field);
+            vi.Type('q');
+            await Ex("carry . | 1 | 0");
+            Assert.Equal("Batch", vi.Field?.Selected);
+            vi.Key(Keys.Enter);
+            Assert.Equal([9, 10], vi.Panes.All.Select(p => p.Document.Text.LineAt(p.Caret) + 1));
+            await Ex("fork . | 2");
+            Assert.False(vi.Correlating);
+            Assert.Contains("1 file", vi.Message);
+        }
+        finally { dir.Delete(true); }
+    }
+
     private static ObservationField Synthetic()
     {
         const string file = "unloaded.cs";

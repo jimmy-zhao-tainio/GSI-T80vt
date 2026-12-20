@@ -1,0 +1,46 @@
+scope	kind	method	file	x	y	shared	depth	facts
+../meta/MetaWeave/Script/Execution	fork	ColumnKind	MetaWeaveScriptExecutionSession.Exists.cs	81	97	1	1	IN 1  DEPTH 1  key
+../meta/MetaWeave/Script/Execution	fork	ExecuteJoin	MetaWeaveScriptExecutionSession.Tables.cs	409	428	5	2	IN 5  DEPTH 2  predicate, second, qualified, first, sources
+../meta/MetaWeave/Script/Execution	fork	Resolve	RuntimeSourceTableContext.cs	29	35	2	0	IN 2  DEPTH 0  entityName, rowsetsByEntity
+../meta/MetaWeave/Script/Execution	carry	ValidateRequirements	MetaWeaveScriptExecutionService.cs	523	539	1	0	IN 1  DEPTH 0  names
+../meta/MetaWeave/Script/Execution	carry	ValidateRelations	MetaWeaveScriptExecutionService.cs	578	595	1	0	IN 1  DEPTH 0  names
+../meta/MetaWeave/Script/Execution	carry	NormalizeSourceWorkspaces	MetaWeaveScriptExecutionService.cs	692	710	1	0	IN 1  DEPTH 0  normalized
+../meta/MetaWeave/Script/Execution	carry	ValidateTransformations	MetaWeaveScriptExecutionService.cs	799	815	2	0	IN 2  DEPTH 0  transformationNames, targetNames
+../meta/MetaWeave/Script/Execution	carry	BuildIndex	MetaWeaveScriptExecutionSession.Exists.cs	205	219	1	0	IN 1  DEPTH 0  result
+../meta/MetaWeave/Script/Execution	carry	ValidateGroupedProjectionStructure	MetaWeaveScriptExecutionSession.Grouping.cs	18	22	2	0	IN 2  DEPTH 0  groupingSignatures, directlyGroupedColumns
+../meta/MetaWeave/Script/Execution	carry	ExecuteGroupedProjection	MetaWeaveScriptExecutionSession.Query.cs	173	179	1	0	IN 1  DEPTH 0  groupsByKey
+../meta/MetaWeave/Script/Execution	carry	CreateNullLocalRow	MetaWeaveScriptExecutionSession.Tables.cs	704	706	1	0	IN 1  DEPTH 0  row
+../meta/MetaWeave/Script/Sql	carry	RenderCaseExpression	MetaWeaveScriptSqlEmitter.Expressions.Core.cs	147	149	1	0	IN 1  DEPTH 0  builder
+../meta/Meta/Surfaces.CSharp	carry	ReadOwnedSourcesAsync	CSharpWorkspace.cs	494	507	1	0	IN 1  DEPTH 0  sources
+../meta/Meta/Surfaces.CSharp	carry	EnsureTargetPathsAvailable	CSharpWorkspace.cs	717	720	1	0	IN 1  DEPTH 0  oldSet
+../meta/Meta/Surfaces.Xml	fork	ParseRequired	ModelXmlCodec.cs	200	205	1	0	IN 1  DEPTH 0  isRequiredValue
+../meta/Meta/Surfaces.Xml	carry	LoadFromPaths	InstanceXmlCodec.cs	51	54	1	0	IN 1  DEPTH 0  instance
+../meta/Meta/Surfaces.Xml	carry	Read	MetaXml.cs	25	29	2	0	IN 2  DEPTH 0  instance, model
+../meta/Meta/Surfaces.Xml	carry	Build	XmlWorkspaceMergeLayout.cs	38	40	1	0	IN 1  DEPTH 0  configuration
+../meta/Meta/Surfaces.Xml	carry	MergeShardAssignments	XmlWorkspaceMergeLayout.cs	185	196	1	2	IN 1  DEPTH 2  result
+../meta/Meta/Surfaces.Xml	carry	ReadShards	XmlWorkspaceReader.cs	198	208	2	1	IN 2  DEPTH 1  layout, instance
+../meta/Meta/Operations	fork	GetRecordIndex	Language/InMemoryOperationTarget.cs	272	277	1	0	IN 1  DEPTH 0  entityName
+../meta/Meta/Operations	carry	FindRecordDifference	Domain/InMemoryWorkspaceComparer.cs	208	210	1	0	IN 1  DEPTH 0  rightById
+../meta/Meta/Operations	carry	MergeAsync	Language/WorkspaceComposition.cs	81	84	1	0	IN 1  DEPTH 0  sourceData
+../meta-bi/MetaTransform/Script/Sql	carry	RenderCaseExpression	MetaTransformScriptSqlEmitter.Expressions.Core.cs	242	244	1	0	IN 1  DEPTH 0  builder
+../meta-bi/MetaTransform/Script/Sql	carry	FindById	MetaTransformScriptSqlEmitter.Helpers.cs	58	60	1	0	IN 1  DEPTH 0  built
+../meta-bi/MetaTransform/Script/Sql	carry	GetOrCreateRelatedIndex	MetaTransformScriptSqlEmitter.Helpers.cs	122	124	1	0	IN 1  DEPTH 0  built
+../meta-bi/MetaTransform/Script/Sql	carry	ImportSqlCodeBatch	MetaTransformScriptSqlService.cs	77	82	2	0	IN 2  DEPTH 0  builder, parser
+../meta-bi/MetaTransform/Script/Sql	carry	AddSqlSourcesToWorkspaceAsync	MetaTransformScriptSqlService.cs	397	425	4	1	IN 4  DEPTH 1  parser, builder, statementShape, parsedStatementCount
+../meta-bi/MetaTransform/Script/Sql	carry	ParseSqlSourcesIntoBuilder	MetaTransformScriptSqlService.cs	607	637	2	1	IN 2  DEPTH 1  statementShape, parsedStatementCount
+../meta-bi/MetaTransform/Script/Sql	carry	SanitizeFileName	MetaTransformScriptSqlService.cs	1274	1276	2	0	IN 2  DEPTH 0  builder, invalidChars
+../meta-bi/MetaTransform/Binding	fork	Main	Cli/Program.cs	17	36	1	0	IN 1  DEPTH 0  args
+../meta-bi/MetaTransform/Binding	carry	ReadColumnList	Cli/CommandHandlers/MetaTransformBindingCommandHandlers.cs	174	184	1	1	IN 1  DEPTH 1  columns
+../meta-bi/MetaTransform/Binding	carry	WriteIssues	TransformBindingPartialReportService.cs	75	77	1	0	IN 1  DEPTH 0  writer
+../meta-bi/MetaTransform/Binding	carry	BindTransform	TransformBindingService.cs	21	21	1	0	IN 1  DEPTH 0  validator
+../meta-bi/MetaTransform/Binding	carry	CommonResultDataType	TransformBindingSession.SqlResultTypes.cs	299	301	2	0	IN 2  DEPTH 0  first, result
+../meta-bi/MetaTransform/Binding	carry	BindTransformScripts	TransformBindingWorkspaceService.cs	411	413	2	0	IN 2  DEPTH 0  context, packages
+../meta-bi/MetaTransform/Binding	carry	BindTransformScripts	TransformBindingWorkspaceService.cs	440	442	2	0	IN 2  DEPTH 0  context, packages
+../meta-bi/MetaTransform/Binding	carry	BindTransformScripts	TransformBindingWorkspaceService.cs	472	476	3	0	IN 3  DEPTH 0  context, packages, completed
+../meta-bi/MetaTransform/Binding	carry	LoadSourceSchemaWorkspaces	TransformBindingWorkspaceService.cs	595	603	2	0	IN 2  DEPTH 0  seenPaths, loaded
+../meta-bi/MetaTransform/Binding	carry	ReadSources	TransformBindingWorkspaceService.cs	666	678	3	1	IN 3  DEPTH 1  usages, context, completed
+../meta-bi/MetaDataQuality/Core	carry	AddMembers	Application/ApplicationSettingsBinding.cs	115	117	2	0	IN 2  DEPTH 0  id, predecessor
+../meta-bi/MetaDataQuality/Core	carry	Ordered	Application/ApplicationSettingsBinding.cs	149	152	1	0	IN 1  DEPTH 0  successors
+../meta-bi/MetaDataQuality/Core	carry	AddJoinPatternOccurrenceBaseTables	MetaDataQualityCandidateDiscoveryService.Materialization.cs	252	262	1	0	IN 1  DEPTH 0  dedupe
+../meta-bi/MetaDataQuality/Core	carry	TryResolvePhysicalComparison	MetaDataQualityCandidateDiscoveryService.PhysicalComparison.cs	90	92	3	0	IN 3  DEPTH 0  first, second, resolved
+../meta-bi/MetaDataQuality/Core	carry	BuildCteDefinitionsByName	MetaDataQualityCandidateDiscoveryService.TransformScriptExtraction.cs	65	70	1	0	IN 1  DEPTH 0  map

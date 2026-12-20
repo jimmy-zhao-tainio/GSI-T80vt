@@ -47,6 +47,9 @@ internal static class Surveys
             case [string path, var minimum, .. var concepts] when op == "duplicates":
                 report = Consumers.Duplicates(Resolve(path), Positive(minimum), limit, Rules(concepts));
                 break;
+            case [string path, var minimum, var depth] when op is "fork" or "carry":
+                report = Consumers.Flow(Resolve(path), op, Positive(minimum), Nonnegative(depth), limit, token);
+                break;
             case [var length, .. var values] when op is "contracts" or "boundaries":
                 int n = Positive(length);
                 if (n > values.Length) throw Invalid();

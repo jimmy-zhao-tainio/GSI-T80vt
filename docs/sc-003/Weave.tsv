@@ -1,0 +1,307 @@
+family	input	A	B
+inner	NULL / NULL	ok L,R []	ok L,R []
+inner	NULL / 0	ok L,R []	ok L,R []
+inner	NULL / 1	ok L,R []	ok L,R []
+inner	NULL / '1'	ok L,R []	ok L,R []
+inner	NULL / 'a'	ok L,R []	ok L,R []
+inner	NULL / 'A'	ok L,R []	ok L,R []
+inner	NULL / ''	ok L,R []	ok L,R []
+inner	0 / NULL	ok L,R []	ok L,R []
+inner	0 / 0	ok L,R [I0,I0]	ok L,R [I0,I0]
+inner	0 / 1	ok L,R []	ok L,R []
+inner	0 / '1'	ok L,R []	issue ValueKindMismatch
+inner	0 / 'a'	ok L,R []	issue ValueKindMismatch
+inner	0 / 'A'	ok L,R []	issue ValueKindMismatch
+inner	0 / ''	ok L,R []	issue ValueKindMismatch
+inner	1 / NULL	ok L,R []	ok L,R []
+inner	1 / 0	ok L,R []	ok L,R []
+inner	1 / 1	ok L,R [I1,I1]	ok L,R [I1,I1]
+inner	1 / '1'	ok L,R []	issue ValueKindMismatch
+inner	1 / 'a'	ok L,R []	issue ValueKindMismatch
+inner	1 / 'A'	ok L,R []	issue ValueKindMismatch
+inner	1 / ''	ok L,R []	issue ValueKindMismatch
+inner	'1' / NULL	ok L,R []	ok L,R []
+inner	'1' / 0	ok L,R []	issue ValueKindMismatch
+inner	'1' / 1	ok L,R []	issue ValueKindMismatch
+inner	'1' / '1'	ok L,R [S'1',S'1']	ok L,R [S'1',S'1']
+inner	'1' / 'a'	ok L,R []	ok L,R []
+inner	'1' / 'A'	ok L,R []	ok L,R []
+inner	'1' / ''	ok L,R []	ok L,R []
+inner	'a' / NULL	ok L,R []	ok L,R []
+inner	'a' / 0	ok L,R []	issue ValueKindMismatch
+inner	'a' / 1	ok L,R []	issue ValueKindMismatch
+inner	'a' / '1'	ok L,R []	ok L,R []
+inner	'a' / 'a'	ok L,R [S'a',S'a']	ok L,R [S'a',S'a']
+inner	'a' / 'A'	ok L,R [S'a',S'A']	ok L,R [S'a',S'A']
+inner	'a' / ''	ok L,R []	ok L,R []
+inner	'A' / NULL	ok L,R []	ok L,R []
+inner	'A' / 0	ok L,R []	issue ValueKindMismatch
+inner	'A' / 1	ok L,R []	issue ValueKindMismatch
+inner	'A' / '1'	ok L,R []	ok L,R []
+inner	'A' / 'a'	ok L,R [S'A',S'a']	ok L,R [S'A',S'a']
+inner	'A' / 'A'	ok L,R [S'A',S'A']	ok L,R [S'A',S'A']
+inner	'A' / ''	ok L,R []	ok L,R []
+inner	'' / NULL	ok L,R []	ok L,R []
+inner	'' / 0	ok L,R []	issue ValueKindMismatch
+inner	'' / 1	ok L,R []	issue ValueKindMismatch
+inner	'' / '1'	ok L,R []	ok L,R []
+inner	'' / 'a'	ok L,R []	ok L,R []
+inner	'' / 'A'	ok L,R []	ok L,R []
+inner	'' / ''	ok L,R [S'',S'']	ok L,R [S'',S'']
+left	NULL / NULL	ok L,R [N,N]	ok L,R [N,N]
+left	NULL / 0	ok L,R [N,N]	ok L,R [N,N]
+left	NULL / 1	ok L,R [N,N]	ok L,R [N,N]
+left	NULL / '1'	ok L,R [N,N]	ok L,R [N,N]
+left	NULL / 'a'	ok L,R [N,N]	ok L,R [N,N]
+left	NULL / 'A'	ok L,R [N,N]	ok L,R [N,N]
+left	NULL / ''	ok L,R [N,N]	ok L,R [N,N]
+left	0 / NULL	ok L,R [I0,N]	ok L,R [I0,N]
+left	0 / 0	ok L,R [I0,I0]	ok L,R [I0,I0]
+left	0 / 1	ok L,R [I0,N]	ok L,R [I0,N]
+left	0 / '1'	ok L,R [I0,N]	issue ValueKindMismatch
+left	0 / 'a'	ok L,R [I0,N]	issue ValueKindMismatch
+left	0 / 'A'	ok L,R [I0,N]	issue ValueKindMismatch
+left	0 / ''	ok L,R [I0,N]	issue ValueKindMismatch
+left	1 / NULL	ok L,R [I1,N]	ok L,R [I1,N]
+left	1 / 0	ok L,R [I1,N]	ok L,R [I1,N]
+left	1 / 1	ok L,R [I1,I1]	ok L,R [I1,I1]
+left	1 / '1'	ok L,R [I1,N]	issue ValueKindMismatch
+left	1 / 'a'	ok L,R [I1,N]	issue ValueKindMismatch
+left	1 / 'A'	ok L,R [I1,N]	issue ValueKindMismatch
+left	1 / ''	ok L,R [I1,N]	issue ValueKindMismatch
+left	'1' / NULL	ok L,R [S'1',N]	ok L,R [S'1',N]
+left	'1' / 0	ok L,R [S'1',N]	issue ValueKindMismatch
+left	'1' / 1	ok L,R [S'1',N]	issue ValueKindMismatch
+left	'1' / '1'	ok L,R [S'1',S'1']	ok L,R [S'1',S'1']
+left	'1' / 'a'	ok L,R [S'1',N]	ok L,R [S'1',N]
+left	'1' / 'A'	ok L,R [S'1',N]	ok L,R [S'1',N]
+left	'1' / ''	ok L,R [S'1',N]	ok L,R [S'1',N]
+left	'a' / NULL	ok L,R [S'a',N]	ok L,R [S'a',N]
+left	'a' / 0	ok L,R [S'a',N]	issue ValueKindMismatch
+left	'a' / 1	ok L,R [S'a',N]	issue ValueKindMismatch
+left	'a' / '1'	ok L,R [S'a',N]	ok L,R [S'a',N]
+left	'a' / 'a'	ok L,R [S'a',S'a']	ok L,R [S'a',S'a']
+left	'a' / 'A'	ok L,R [S'a',S'A']	ok L,R [S'a',S'A']
+left	'a' / ''	ok L,R [S'a',N]	ok L,R [S'a',N]
+left	'A' / NULL	ok L,R [S'A',N]	ok L,R [S'A',N]
+left	'A' / 0	ok L,R [S'A',N]	issue ValueKindMismatch
+left	'A' / 1	ok L,R [S'A',N]	issue ValueKindMismatch
+left	'A' / '1'	ok L,R [S'A',N]	ok L,R [S'A',N]
+left	'A' / 'a'	ok L,R [S'A',S'a']	ok L,R [S'A',S'a']
+left	'A' / 'A'	ok L,R [S'A',S'A']	ok L,R [S'A',S'A']
+left	'A' / ''	ok L,R [S'A',N]	ok L,R [S'A',N]
+left	'' / NULL	ok L,R [S'',N]	ok L,R [S'',N]
+left	'' / 0	ok L,R [S'',N]	issue ValueKindMismatch
+left	'' / 1	ok L,R [S'',N]	issue ValueKindMismatch
+left	'' / '1'	ok L,R [S'',N]	ok L,R [S'',N]
+left	'' / 'a'	ok L,R [S'',N]	ok L,R [S'',N]
+left	'' / 'A'	ok L,R [S'',N]	ok L,R [S'',N]
+left	'' / ''	ok L,R [S'',S'']	ok L,R [S'',S'']
+reversed	NULL / NULL	ok L,R []	ok L,R []
+reversed	NULL / 0	ok L,R []	ok L,R []
+reversed	NULL / 1	ok L,R []	ok L,R []
+reversed	NULL / '1'	ok L,R []	ok L,R []
+reversed	NULL / 'a'	ok L,R []	ok L,R []
+reversed	NULL / 'A'	ok L,R []	ok L,R []
+reversed	NULL / ''	ok L,R []	ok L,R []
+reversed	0 / NULL	ok L,R []	ok L,R []
+reversed	0 / 0	ok L,R [I0,I0]	ok L,R [I0,I0]
+reversed	0 / 1	ok L,R []	ok L,R []
+reversed	0 / '1'	ok L,R []	issue ValueKindMismatch
+reversed	0 / 'a'	ok L,R []	issue ValueKindMismatch
+reversed	0 / 'A'	ok L,R []	issue ValueKindMismatch
+reversed	0 / ''	ok L,R []	issue ValueKindMismatch
+reversed	1 / NULL	ok L,R []	ok L,R []
+reversed	1 / 0	ok L,R []	ok L,R []
+reversed	1 / 1	ok L,R [I1,I1]	ok L,R [I1,I1]
+reversed	1 / '1'	ok L,R []	issue ValueKindMismatch
+reversed	1 / 'a'	ok L,R []	issue ValueKindMismatch
+reversed	1 / 'A'	ok L,R []	issue ValueKindMismatch
+reversed	1 / ''	ok L,R []	issue ValueKindMismatch
+reversed	'1' / NULL	ok L,R []	ok L,R []
+reversed	'1' / 0	ok L,R []	issue ValueKindMismatch
+reversed	'1' / 1	ok L,R []	issue ValueKindMismatch
+reversed	'1' / '1'	ok L,R [S'1',S'1']	ok L,R [S'1',S'1']
+reversed	'1' / 'a'	ok L,R []	ok L,R []
+reversed	'1' / 'A'	ok L,R []	ok L,R []
+reversed	'1' / ''	ok L,R []	ok L,R []
+reversed	'a' / NULL	ok L,R []	ok L,R []
+reversed	'a' / 0	ok L,R []	issue ValueKindMismatch
+reversed	'a' / 1	ok L,R []	issue ValueKindMismatch
+reversed	'a' / '1'	ok L,R []	ok L,R []
+reversed	'a' / 'a'	ok L,R [S'a',S'a']	ok L,R [S'a',S'a']
+reversed	'a' / 'A'	ok L,R [S'a',S'A']	ok L,R [S'a',S'A']
+reversed	'a' / ''	ok L,R []	ok L,R []
+reversed	'A' / NULL	ok L,R []	ok L,R []
+reversed	'A' / 0	ok L,R []	issue ValueKindMismatch
+reversed	'A' / 1	ok L,R []	issue ValueKindMismatch
+reversed	'A' / '1'	ok L,R []	ok L,R []
+reversed	'A' / 'a'	ok L,R [S'A',S'a']	ok L,R [S'A',S'a']
+reversed	'A' / 'A'	ok L,R [S'A',S'A']	ok L,R [S'A',S'A']
+reversed	'A' / ''	ok L,R []	ok L,R []
+reversed	'' / NULL	ok L,R []	ok L,R []
+reversed	'' / 0	ok L,R []	issue ValueKindMismatch
+reversed	'' / 1	ok L,R []	issue ValueKindMismatch
+reversed	'' / '1'	ok L,R []	ok L,R []
+reversed	'' / 'a'	ok L,R []	ok L,R []
+reversed	'' / 'A'	ok L,R []	ok L,R []
+reversed	'' / ''	ok L,R [S'',S'']	ok L,R [S'',S'']
+parenthesis	NULL / NULL	ok L,R []	ok L,R []
+parenthesis	NULL / 0	ok L,R []	ok L,R []
+parenthesis	NULL / 1	ok L,R []	ok L,R []
+parenthesis	NULL / '1'	ok L,R []	ok L,R []
+parenthesis	NULL / 'a'	ok L,R []	ok L,R []
+parenthesis	NULL / 'A'	ok L,R []	ok L,R []
+parenthesis	NULL / ''	ok L,R []	ok L,R []
+parenthesis	0 / NULL	ok L,R []	ok L,R []
+parenthesis	0 / 0	ok L,R [I0,I0]	ok L,R [I0,I0]
+parenthesis	0 / 1	ok L,R []	ok L,R []
+parenthesis	0 / '1'	ok L,R []	issue ValueKindMismatch
+parenthesis	0 / 'a'	ok L,R []	issue ValueKindMismatch
+parenthesis	0 / 'A'	ok L,R []	issue ValueKindMismatch
+parenthesis	0 / ''	ok L,R []	issue ValueKindMismatch
+parenthesis	1 / NULL	ok L,R []	ok L,R []
+parenthesis	1 / 0	ok L,R []	ok L,R []
+parenthesis	1 / 1	ok L,R [I1,I1]	ok L,R [I1,I1]
+parenthesis	1 / '1'	ok L,R []	issue ValueKindMismatch
+parenthesis	1 / 'a'	ok L,R []	issue ValueKindMismatch
+parenthesis	1 / 'A'	ok L,R []	issue ValueKindMismatch
+parenthesis	1 / ''	ok L,R []	issue ValueKindMismatch
+parenthesis	'1' / NULL	ok L,R []	ok L,R []
+parenthesis	'1' / 0	ok L,R []	issue ValueKindMismatch
+parenthesis	'1' / 1	ok L,R []	issue ValueKindMismatch
+parenthesis	'1' / '1'	ok L,R [S'1',S'1']	ok L,R [S'1',S'1']
+parenthesis	'1' / 'a'	ok L,R []	ok L,R []
+parenthesis	'1' / 'A'	ok L,R []	ok L,R []
+parenthesis	'1' / ''	ok L,R []	ok L,R []
+parenthesis	'a' / NULL	ok L,R []	ok L,R []
+parenthesis	'a' / 0	ok L,R []	issue ValueKindMismatch
+parenthesis	'a' / 1	ok L,R []	issue ValueKindMismatch
+parenthesis	'a' / '1'	ok L,R []	ok L,R []
+parenthesis	'a' / 'a'	ok L,R [S'a',S'a']	ok L,R [S'a',S'a']
+parenthesis	'a' / 'A'	ok L,R [S'a',S'A']	ok L,R [S'a',S'A']
+parenthesis	'a' / ''	ok L,R []	ok L,R []
+parenthesis	'A' / NULL	ok L,R []	ok L,R []
+parenthesis	'A' / 0	ok L,R []	issue ValueKindMismatch
+parenthesis	'A' / 1	ok L,R []	issue ValueKindMismatch
+parenthesis	'A' / '1'	ok L,R []	ok L,R []
+parenthesis	'A' / 'a'	ok L,R [S'A',S'a']	ok L,R [S'A',S'a']
+parenthesis	'A' / 'A'	ok L,R [S'A',S'A']	ok L,R [S'A',S'A']
+parenthesis	'A' / ''	ok L,R []	ok L,R []
+parenthesis	'' / NULL	ok L,R []	ok L,R []
+parenthesis	'' / 0	ok L,R []	issue ValueKindMismatch
+parenthesis	'' / 1	ok L,R []	issue ValueKindMismatch
+parenthesis	'' / '1'	ok L,R []	ok L,R []
+parenthesis	'' / 'a'	ok L,R []	ok L,R []
+parenthesis	'' / 'A'	ok L,R []	ok L,R []
+parenthesis	'' / ''	ok L,R [S'',S'']	ok L,R [S'',S'']
+exists	NULL / NULL	ok L []	ok L []
+exists	NULL / 0	ok L []	ok L []
+exists	NULL / 1	ok L []	ok L []
+exists	NULL / '1'	ok L []	ok L []
+exists	NULL / 'a'	ok L []	ok L []
+exists	NULL / 'A'	ok L []	ok L []
+exists	NULL / ''	ok L []	ok L []
+exists	0 / NULL	ok L []	ok L []
+exists	0 / 0	ok L [I0]	ok L [I0]
+exists	0 / 1	ok L []	ok L []
+exists	0 / '1'	issue ValueKindMismatch	issue ValueKindMismatch
+exists	0 / 'a'	issue ValueKindMismatch	issue ValueKindMismatch
+exists	0 / 'A'	issue ValueKindMismatch	issue ValueKindMismatch
+exists	0 / ''	issue ValueKindMismatch	issue ValueKindMismatch
+exists	1 / NULL	ok L []	ok L []
+exists	1 / 0	ok L []	ok L []
+exists	1 / 1	ok L [I1]	ok L [I1]
+exists	1 / '1'	issue ValueKindMismatch	issue ValueKindMismatch
+exists	1 / 'a'	issue ValueKindMismatch	issue ValueKindMismatch
+exists	1 / 'A'	issue ValueKindMismatch	issue ValueKindMismatch
+exists	1 / ''	issue ValueKindMismatch	issue ValueKindMismatch
+exists	'1' / NULL	ok L []	ok L []
+exists	'1' / 0	issue ValueKindMismatch	issue ValueKindMismatch
+exists	'1' / 1	issue ValueKindMismatch	issue ValueKindMismatch
+exists	'1' / '1'	ok L [S'1']	ok L [S'1']
+exists	'1' / 'a'	ok L []	ok L []
+exists	'1' / 'A'	ok L []	ok L []
+exists	'1' / ''	ok L []	ok L []
+exists	'a' / NULL	ok L []	ok L []
+exists	'a' / 0	issue ValueKindMismatch	issue ValueKindMismatch
+exists	'a' / 1	issue ValueKindMismatch	issue ValueKindMismatch
+exists	'a' / '1'	ok L []	ok L []
+exists	'a' / 'a'	ok L [S'a']	ok L [S'a']
+exists	'a' / 'A'	ok L [S'a']	ok L [S'a']
+exists	'a' / ''	ok L []	ok L []
+exists	'A' / NULL	ok L []	ok L []
+exists	'A' / 0	issue ValueKindMismatch	issue ValueKindMismatch
+exists	'A' / 1	issue ValueKindMismatch	issue ValueKindMismatch
+exists	'A' / '1'	ok L []	ok L []
+exists	'A' / 'a'	ok L [S'A']	ok L [S'A']
+exists	'A' / 'A'	ok L [S'A']	ok L [S'A']
+exists	'A' / ''	ok L []	ok L []
+exists	'' / NULL	ok L []	ok L []
+exists	'' / 0	issue ValueKindMismatch	issue ValueKindMismatch
+exists	'' / 1	issue ValueKindMismatch	issue ValueKindMismatch
+exists	'' / '1'	ok L []	ok L []
+exists	'' / 'a'	ok L []	ok L []
+exists	'' / 'A'	ok L []	ok L []
+exists	'' / ''	ok L [S'']	ok L [S'']
+control	NULL / NULL	ok L,R []	ok L,R []
+control	NULL / 0	ok L,R []	ok L,R []
+control	NULL / 1	ok L,R []	ok L,R []
+control	NULL / '1'	ok L,R []	ok L,R []
+control	NULL / 'a'	ok L,R []	ok L,R []
+control	NULL / 'A'	ok L,R []	ok L,R []
+control	NULL / ''	ok L,R []	ok L,R []
+control	0 / NULL	ok L,R []	ok L,R []
+control	0 / 0	ok L,R [I0,I0]	ok L,R [I0,I0]
+control	0 / 1	ok L,R []	ok L,R []
+control	0 / '1'	ok L,R []	ok L,R []
+control	0 / 'a'	ok L,R []	ok L,R []
+control	0 / 'A'	ok L,R []	ok L,R []
+control	0 / ''	ok L,R []	ok L,R []
+control	1 / NULL	ok L,R []	ok L,R []
+control	1 / 0	ok L,R []	ok L,R []
+control	1 / 1	ok L,R [I1,I1]	ok L,R [I1,I1]
+control	1 / '1'	ok L,R []	ok L,R []
+control	1 / 'a'	ok L,R []	ok L,R []
+control	1 / 'A'	ok L,R []	ok L,R []
+control	1 / ''	ok L,R []	ok L,R []
+control	'1' / NULL	ok L,R []	ok L,R []
+control	'1' / 0	ok L,R []	ok L,R []
+control	'1' / 1	ok L,R []	ok L,R []
+control	'1' / '1'	ok L,R [S'1',S'1']	ok L,R [S'1',S'1']
+control	'1' / 'a'	ok L,R []	ok L,R []
+control	'1' / 'A'	ok L,R []	ok L,R []
+control	'1' / ''	ok L,R []	ok L,R []
+control	'a' / NULL	ok L,R []	ok L,R []
+control	'a' / 0	ok L,R []	ok L,R []
+control	'a' / 1	ok L,R []	ok L,R []
+control	'a' / '1'	ok L,R []	ok L,R []
+control	'a' / 'a'	ok L,R [S'a',S'a']	ok L,R [S'a',S'a']
+control	'a' / 'A'	ok L,R [S'a',S'A']	ok L,R [S'a',S'A']
+control	'a' / ''	ok L,R []	ok L,R []
+control	'A' / NULL	ok L,R []	ok L,R []
+control	'A' / 0	ok L,R []	ok L,R []
+control	'A' / 1	ok L,R []	ok L,R []
+control	'A' / '1'	ok L,R []	ok L,R []
+control	'A' / 'a'	ok L,R [S'A',S'a']	ok L,R [S'A',S'a']
+control	'A' / 'A'	ok L,R [S'A',S'A']	ok L,R [S'A',S'A']
+control	'A' / ''	ok L,R []	ok L,R []
+control	'' / NULL	ok L,R []	ok L,R []
+control	'' / 0	ok L,R []	ok L,R []
+control	'' / 1	ok L,R []	ok L,R []
+control	'' / '1'	ok L,R []	ok L,R []
+control	'' / 'a'	ok L,R []	ok L,R []
+control	'' / 'A'	ok L,R []	ok L,R []
+control	'' / ''	ok L,R [S'',S'']	ok L,R [S'',S'']
+sets	duplicate	ok L,R [I1,I1;I1,I1;I1,I1;I1,I1]	ok L,R [I1,I1;I1,I1;I1,I1;I1,I1]
+sets	order	ok L,R [S'A',S'a';S'A',S'A';S'a',S'a';S'a',S'A']	ok L,R [S'A',S'a';S'A',S'A';S'a',S'a';S'a',S'A']
+sets	empty right	ok L,R []	ok L,R []
+sets	mixed right	ok L,R [I1,I1]	issue ValueKindMismatch
+sets	mixed left	ok L,R [I1,I1]	issue ValueKindMismatch
+sets	different text	ok L,R []	issue ValueKindMismatch
+sets	null mix	ok L,R [I1,I1]	ok L,R [I1,I1]
+sets	only null	ok L,R []	ok L,R []
+direction	1 / '1'	ok Target=proof [Requirement,TargetEntity]	issue ValueKindMismatch no workspace []
+direction	1 / 0	ok Target=proof [Requirement,TargetEntity]	ok Target=proof [Requirement,TargetEntity]
+direction	1 / 1	issue Violation no workspace [Requirement]	issue Violation no workspace [Requirement]
+direction	1 / NULL	ok Target=proof [Requirement,TargetEntity]	ok Target=proof [Requirement,TargetEntity]
