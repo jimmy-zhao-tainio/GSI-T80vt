@@ -28,6 +28,7 @@ Run `vi file` at the T80 prompt, or `Edit-T80 file` if another program owns the 
 | Task | Controls |
 | --- | --- |
 | Open files | Type `:e` and a space, then press **Tab** for the [file explorer](VI.md#file-explorer). Use `:ls` and `:b 2` to list and select buffers. |
+| Complete commands | Type `:runt` and press **Tab**. Add a space and `vi-`, then use **Tab** and **Shift+Tab** to cycle through [runtime names](VI.md#command-completion). |
 | Arrange panes | `:split`, `:vsplit` and `:only` divide a pane or keep the current one. **Ctrl+W** followed by `h`, `j`, `k` or `l` moves focus. Panes on the same buffer share text and undo history. |
 | Navigate | `gg`, `G` and `:42` visit the start, end or a line number. `%` matches a delimiter. `j k` move by file line, `gj gk` by displayed row. |
 | Select and edit | `v` selects characters and `V` selects lines. Drag past the pane edge to scroll. Use `ciw` to change a word, `di(` to delete inside parentheses and `"+y` to copy a selection to Windows. |
@@ -127,19 +128,6 @@ The label survives in two places. Line 283 records the path to the join in `Scop
 
 Use `:corr` to return to the selected arc.
 
-## C# and Git observations
-
-| Question | Instrument |
-| --- | --- |
-| Where do two revisions diverge? | [`:corr before \| after`](VI.md#structural-correlator) compares two directories or recorded traces. Use `:corr!` to scan while editing. |
-| Which calls occur in only one procedure? | [`:steps`](OBSERVATIONS.md#structural-asymmetry) aligns two call sequences. |
-| Which handlers surround a call? | [`:failures`](OBSERVATIONS.md#failure-paths) lists enclosing catch and explicit finally regions. |
-| Where does a predicate recur? | [`:decisions`](OBSERVATIONS.md#repeated-decisions) groups repeated decisions after renaming local variables. |
-| Which scopes mention a name or perform an operation? | [`:mentions` and `:boundaries`](OBSERVATIONS.md#contract-mentions-and-ownership-boundaries) compare supplied names or rules. |
-| Which files tend to change together? | [`:companions`](OBSERVATIONS.md#change-propagation) finds historical co-edits. [`:coupling`](OBSERVATIONS.md#change-across-a-boundary) compares edits with and without a selected file. |
-| Which consumers use a declaration at each revision? | [`:boundary`](OBSERVATIONS.md#boundary-history) follows direct bindings through local Git history. |
-| Who already called this method? | [`:semantic`](OBSERVATIONS.md#semantic) connects it to earlier calls in the same file and retained calls in untouched files. |
-
 Press `q` to leave SPAN, then **Ctrl+Shift+E** to return to PowerShell. Retrieve the same two calls by name from the [machine-readable report](OBSERVATIONS.md#command-line-operation).
 
 ```powershell
@@ -150,24 +138,28 @@ $report = .\out\lisp\t80-lisp.exe --observe .\out\samples\vi-observe.lisp -- dec
     Select-Object line, text
 ```
 
-### CARRY · remaining uses
+The report lists lines 249 and 334. Both paths preserve the label. So far we have traced a join without executing one.
 
-How wide should the table in the [first Vi session](#first-run-in-vi) be? In the `VI.md` source pane, load the [flow instruments](OBSERVATIONS.md#local-flow) and select the Markdown layout routine.
-
-```text
-:runtime vi-flow
-:carry src/T80/Markdown | 5
-```
-
-![CARRY showing five inputs to T80's Markdown table layout routine. The bright column marks the row enumeration at line 23.](docs/images/flow-layout.png)
-
-Read from left to right in source order. Five ribbons cross the bright column where `Layout` takes the next row. Each strand ends at a use of the variable. Point at `natural` and `word` to see the two measurements made at [lines 37 and 38](src/T80/Markdown/MdTable.cs#L37-L38). One records the longest line in a column, the other its longest unbroken run.
-
-Press `v` to switch to the source graph and back. The selected pair stays in place. Press `q` to return to Vi.
+## SQL execution
 
 ### FORK · alternative paths
 
-In [MetaWeave](https://github.com/jimmy-zhao-tainio/meta/blob/fedb9d8950b00f5d51adf151071f1e2a300fabc1/MetaWeave/Script/Execution/MetaWeaveScriptExecutionSession.Tables.cs#L409-L445), five inputs reach two implementations of a join. With `meta` beside the T80 repository, run `:fork ../meta/MetaWeave/Script/Execution` and select `ExecuteJoin`.
+In [MetaWeave](https://github.com/jimmy-zhao-tainio/meta/blob/fedb9d8950b00f5d51adf151071f1e2a300fabc1/MetaWeave/Script/Execution/MetaWeaveScriptExecutionSession.Tables.cs#L409-L445), the same join can run as a hash lookup or a pair of nested loops. Check out the revision used for the recorded trials.
+
+```powershell
+git clone --no-checkout https://github.com/jimmy-zhao-tainio/meta.git ..\meta-fedb9d89
+git -C ..\meta-fedb9d89 switch --detach fedb9d89
+```
+
+Press **Ctrl+Shift+E** to return to Vi. Switch back to the manual and load the [flow instruments](OBSERVATIONS.md#local-flow).
+
+```text
+:b VI.md
+:runtime vi-flow
+:fork ../meta-fedb9d89/MetaWeave/Script/Execution
+```
+
+Select row 2, `ExecuteJoin`. Five inputs reach both paths.
 
 ![FORK tracing five inputs through the hash join guard and the continuation to their source lines. The selected strand ends at line 428.](docs/images/flow-sankey.png)
 
@@ -191,7 +183,49 @@ Press **Space** four times to compare integer `1` with string `'1'`.
 
 A returns zero rows. B reports `ValueKindMismatch`. Press **Enter** to inspect [line 19](docs/sc-003/Weave.tsv#L19). Use `:corr` to return to the same trace.
 
-[SC-003](docs/sc-003/README.md) repeats the comparison with the hash join disabled. [SC-004](docs/sc-004/README.md) examines two SQL exports that agree until a view in another model is renamed.
+[SC-003](docs/sc-003/README.md) repeats the comparison with the hash join disabled. Across 306 trials, the number of disagreements falls from 68 to zero.
+
+### CARRY · remaining uses
+
+Adding `AND 1 = 1` changed the result of a join. Can importing **zero items** change the result of another import?
+
+Press `q` to leave PAIR. Switch back to the manual and run CARRY on the [same Meta-BI checkout](#boundary-history).
+
+```text
+:b VI.md
+:carry ../meta-bi-fbea67c0/MetaTransform/Script/Sql
+```
+
+Select row 4, `ImportSqlCodeBatch`. Read from left to right. The parser and builder are both in place when the loop asks for its first request.
+
+![CARRY showing the parser and builder crossing the request loop at line 77. The builder reaches the checkpoint, the parser call and the rollback.](docs/images/flow-ribbon.png)
+
+The bright column marks line 77. Each strand ends at a use of the variable. Follow `builder` to the checkpoint at line 82. Between those two lines the caller can run code while supplying the first request.
+
+In [SC-004](docs/sc-004/README.md), that code imports a view into a second model. Renaming the second model’s view changes the SQL exported from the first. [SC-005](docs/sc-005/README.md) removes the view altogether and imports an empty batch.
+
+Run the empty import while reading the first request and the outer import [fails](docs/sc-005/Original.tsv#L12). Move it to the check for a second request and the same import [succeeds](docs/sc-005/Original.tsv#L15).
+
+Press `q` to leave CARRY and **Ctrl+Shift+E** to return to PowerShell.
+
+## Observation commands
+
+Load [`:runtime vi-observe`](OBSERVATIONS.md) for source and history queries and [`:runtime vi-flow`](OBSERVATIONS.md#local-flow) for FORK, CARRY and PAIR.
+
+| Question | Instrument |
+| --- | --- |
+| Where do two revisions diverge? | [`:corr`](VI.md#structural-correlator) compares directories or recorded traces. Use `:corr!` to scan while editing. |
+| Which calls occur in only one procedure? | [`:steps`](OBSERVATIONS.md#structural-asymmetry) aligns two call sequences. |
+| Which handlers surround a call? | [`:failures`](OBSERVATIONS.md#failure-paths) lists enclosing catch and explicit finally regions. |
+| Where does a predicate recur? | [`:decisions`](OBSERVATIONS.md#repeated-decisions) groups repeated decisions after renaming local variables. |
+| Which scopes mention a name or perform an operation? | [`:mentions` and `:boundaries`](OBSERVATIONS.md#contract-mentions-and-ownership-boundaries) compare supplied names or rules. |
+| Which files tend to change together? | [`:companions`](OBSERVATIONS.md#change-propagation) finds historical co-edits. [`:coupling`](OBSERVATIONS.md#change-across-a-boundary) compares edits with and without a selected file. |
+| Which consumers use a declaration at each revision? | [`:boundary`](OBSERVATIONS.md#boundary-history) follows direct bindings through local Git history. |
+| Who already called this method? | [`:semantic`](OBSERVATIONS.md#semantic) connects it to earlier calls in the same file and retained calls in untouched files. |
+| Which inputs reach both paths? | [`:fork`](OBSERVATIONS.md#local-flow) traces a guard and its continuation. |
+| Which values cross an enumeration? | [`:carry`](OBSERVATIONS.md#local-flow) follows locals into the loop body. |
+| Which trials returned different results? | [`:pair`](OBSERVATIONS.md#paired-results) compares two recorded outcomes per input. |
+| Which changes were outside the plan? | [`:runtime expect`](OBSERVATIONS.md#expect) checks a receiver inventory against permitted changes and required results. |
 
 ## Common Lisp
 
@@ -199,7 +233,7 @@ T80’s built-in Common Lisp graphing library draws [live networks](LISP.md#live
 
 ### NETWORK · exchange circuits
 
-Press `q` to leave PAIR and **Ctrl+Shift+E** to return to PowerShell. Connect 1,949 stations across [17 exchanges](samples/network.lisp).
+At the T80 prompt, connect 1,949 stations across [17 exchanges](samples/network.lisp).
 
 ```powershell
 lisp .\samples\network.lisp
@@ -238,7 +272,7 @@ Lisp draws the sky once and calculates the image positions and critical curve. T
 
 Type `lisp` at PowerShell for a [Common Lisp prompt](LISP.md#console), or press **Alt+V** to open it with the clipboard ready to edit. Press **Enter** to evaluate. The prompt, Vi and the Lisp editor share one Lisp image per window.
 
-Press **Ctrl+Shift+L** at the prompt for the Lisp editor. The PowerShell command `lisp path` runs a file in the same window. In Vi, **Space** then `e` evaluates the enclosing form, **Ctrl+Enter** evaluates the selection or current line and **F5** evaluates the whole buffer. Use `-Lisp` to open a file as text or `-Run` to evaluate it with your account's permissions.
+Press **Ctrl+Shift+L** at the prompt for the Lisp editor. The PowerShell command `lisp path` runs a file in the same window. In Vi, **Space** then `e` evaluates the enclosing form, **Ctrl+Enter** evaluates the selection or current line and **F5** evaluates a Lisp buffer. In a [live Markdown document](VI.md#live-documents), **F5** runs the current Lisp block and places its result in the preview. Use `-Lisp` to open a file as text or `-Run` to evaluate it with your account's permissions.
 
 | Interface | Operation |
 | --- | --- |
@@ -261,6 +295,8 @@ From the repository root, repeat the **Right** and **Left** steps from LENS in a
 
 The [runner](LISP.md#operate-without-a-window) prints the initial panel tree and one reading per event. Follow the `IMAGES` column through the three readings. It starts at five, drops to three and returns to five.
 
+Add [`--session NAME`](LISP.md#keep-a-headless-image-warm) to retain definitions, datasets, controls and search references across shell commands.
+
 ## Terminal and transcript
 
 At the T80 prompt, open a still frame from the same orbit.
@@ -278,7 +314,9 @@ Double-click the image to switch between fit and 1:1. The wheel magnifies about 
 | PNG, JPEG, BMP, GIF | Drag to pan. **R** restores fit. The viewer uses nearest-neighbor sampling. |
 | ASCII and binary STL | Drag to rotate, right-drag to pan and use the wheel to zoom. |
 
-`view` accepts paths, wildcards and file objects from a pipeline. `inspect` starts at window size. **Tab** and **Shift+Tab** move between files during inspection.
+`view` accepts paths, wildcards and file objects from a pipeline. `inspect file` starts at window size. **Tab** and **Shift+Tab** move between files during inspection.
+
+`Get-ChildItem . -File -Recurse | inspect` opens the [data inspector](TERMINAL.md#data-inspector). Press **G** to group by directory, **A** to sum file sizes and **T** for a treemap. **L** opens the Lisp expression in Vi. **M** embeds the capture in a live Markdown document.
 
 At an empty prompt, click a name in a plain `dir` or `ls` listing. A file inserts a `view` command, a folder inserts `cd` and the parent entry inserts `cd ..`. Review the command and press **Enter** to run it.
 
@@ -308,4 +346,4 @@ In Vi, [`:ai`](VI.md#ai-in-the-editor) sends the request and editor context, inc
 
 ## Manuals
 
-[Terminal](TERMINAL.md) · [Vi](VI.md) · [Common Lisp](LISP.md) · [Graphs](GRAPH.md) · [Charts](BI.md) · [Networks](LISP.md#live-networks) · [Structural Correlator](VI.md#structural-correlator) · [Source observations](OBSERVATIONS.md) · [Shell link](LINK.md)
+[Terminal](TERMINAL.md) · [Vi](VI.md) · [Common Lisp](LISP.md) · [Numerical methods](MATH.md) · [Graphs](GRAPH.md) · [Charts](BI.md) · [Networks](LISP.md#live-networks) · [Structural Correlator](VI.md#structural-correlator) · [Source observations](OBSERVATIONS.md) · [Shell link](LINK.md)
