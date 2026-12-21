@@ -1,6 +1,6 @@
-# GSI-T80vt
+# T80vt
 
-The General Specific Instruments Type 80 is a programmable, monochrome computing environment for Windows.
+T80vt is a programmable, monochrome computing environment for Windows.
 
 It combines a Vi editor, Common Lisp and a collection of interactive instruments for static code analysis, numerical computation and data visualization.
 
@@ -28,7 +28,7 @@ The reader can inspect individual samples, change frequencies, modify the progra
 
 ## Common Lisp
 
-Each Type 80 window maintains a persistent Common Lisp image shared by the console, editor and interactive instruments.
+Each T80vt window maintains a persistent Common Lisp image shared by the console, editor and interactive instruments.
 
 Programs can be developed incrementally. Definitions, datasets and intermediate results remain available throughout the session.
 
@@ -60,7 +60,7 @@ Individual traces can be selected, superimposed and measured against a common re
 
 ## Static code analysis
 
-The Type 80 includes a collection of instruments for examining the structure, relationships and evolution of source code.
+T80vt includes a collection of instruments for examining the structure, relationships and evolution of source code.
 
 Each instrument presents a different view of the source material. Observations remain connected to their underlying expressions, declarations and revisions, allowing the operator to move between an overview of a codebase and the individual lines responsible for a particular pattern.
 
@@ -168,7 +168,7 @@ The instrument preserves the connection between each disagreement, its input and
 
 ## Automation
 
-The Type 80 supports programmatic operation through persistent Lisp sessions, a command-line interface and an external shell interface.
+T80vt supports programmatic operation through persistent Lisp sessions, a command-line interface and an external shell interface.
 
 Interactive instruments can receive programmatic input, allowing an investigation developed manually to be repeated automatically.
 
@@ -192,7 +192,7 @@ dotnet publish src/T80/T80.csproj -c Release -r win-x64 `
 
 ## Charts and network visualization
 
-The Type 80 charting library contains 36 chart types, including statistical distributions, time series, heatmaps, treemaps, Sankey diagrams and ribbon charts.
+The T80vt charting library contains 36 chart types, including statistical distributions, time series, heatmaps, treemaps, Sankey diagrams and ribbon charts.
 
 Multiple instruments can share a selection while presenting different projections of the same dataset.
 
