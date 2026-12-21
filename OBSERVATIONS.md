@@ -30,7 +30,7 @@ Paths in Vi are relative to the current buffer directory. Arguments separated by
 | `?` | Insufficient evidence. A trailing question mark marks a partial count. |
 | `7/9` | Seven of the nine eligible commits touching the selected path also touched the companion. |
 
-## Graph
+## Inspecting a finding
 
 ### Repeated decisions
 
@@ -38,28 +38,26 @@ SPAN connects pairs of examples in each group, up to three sites per group. Site
 
 ![Repeated decisions and the selected source pair in Vi](docs/images/decisions.png)
 
-### General source graph
+### Source evidence
 
-The horizontal position of a point follows path and line order. A fingerprint of its line text determines its vertical position. Identical spellings share a height. Distance has no score. The picture contains the example sites in the current report. A bright line joins examples from the same finding. Fainter lines link examples with a common identifier spelling. In history, points are paths and faint links indicate common example commits. Several lines meeting at a point make it brighter.
-
-A dense area is a starting point for inspection. The identifier comparison uses tokens on the physical line. It cannot resolve which declaration a name refers to. Each finding connects its first site to its other sites. For large name groups, up to 12 subsequent sites in source order are linked per point. Extra shared-name links stop at approximately 48,000 edges. The selected pair is drawn independently of gain.
+STEPS, PUBLICATION, FAILURES, MENTIONS and BOUNDARIES show the findings across the window. Read a row across the named columns, then inspect the captured lines below it. Nearby lines in the same file share one excerpt. COMPANIONS lists the commits behind the selected count.
 
 | Control | Action |
 | --- | --- |
-| Pointer, click a row | Select a curve, a point or a finding. |
+| Pointer, click a row | Select a SPAN arc or choose a finding from the list. |
 | Up, Down, `n`, `N` | Select the previous or next finding. |
 | Left, Right | Cycle through evidence sites in that finding. |
 | Wheel over plot, drag, `0` | Magnify around the pointer, pan, fit. |
-| `[`, `]`, `g` | Adjust gain in 3 dB steps or reset it. |
+| `[`, `]`, `g` | Adjust plot gain in 3 dB steps or reset it. |
 | Enter or double-click | Open the selected source line or pair in Vi after checking the exact lines. |
-| `q`, Esc, `:corr` | Return to editing or recall the last graph or correlation. |
+| `q`, Esc, `:corr` | Return to editing or recall the last reading. |
 | `:table` | Show the last report in the original text instrument. |
 
-The file and line shown in each source band refer to captured evidence. Context is read on demand for files up to 1 MiB. A changed line can still be inspected in the snapshot. Vi refuses a visit when the line on disk or in an open buffer no longer matches. Git history contains path and commit evidence only. A graph may contain fewer points than the report contains hits. Several hits can share a line. Source points use lines of at most 4,096 characters within a two-million-character capture budget. Check the table notes for scope and omissions.
+The file and line shown in each source band refer to captured evidence. Context is read on demand for files up to 1 MiB. A changed line can still be inspected in the snapshot. Vi refuses a visit when the line on disk or in an open buffer no longer matches. Git history contains path and commit evidence only. Several hits on one line share a source location. Source points use lines of at most 4,096 characters within a two-million-character capture budget. Check the table notes for scope and omissions.
 
-The sample's `:decisions` query uses a minimum of five tokens and returns up to 200 groups. In a Vi Lisp evaluation, call `(vi-findings)` immediately after any of the six queries to use the graph. The request belongs to that evaluation and takes effect only after it succeeds.
+The sample's `:decisions` query uses a minimum of five tokens and returns up to 200 groups. In a Vi Lisp evaluation, call `(vi-findings)` immediately after a query to open its findings in Vi. The request belongs to that evaluation and takes effect only after it succeeds.
 
-Moving the caret while a standalone query runs leaves the graph request active. Press `q` to return to the new caret position. If you start editing, selecting text or entering a command, Vi keeps focus in the editor. `CORR READY` means the completed graph is available with `:corr`. Use `:corrstop` to discard it.
+Moving the caret while a standalone query runs keeps the query active. Press `q` to return to the new caret position. If you start editing, selecting text or entering a command, Vi keeps focus in the editor. `CORR READY` means the reading is available with `:corr`. Use `:corrstop` to discard it.
 
 ## Text table
 
@@ -135,17 +133,17 @@ Load [vi-flow.lisp](samples/vi-flow.lisp) with `:runtime vi-flow`. From a file i
 
 **CARRY** selects a `foreach` whose source is a parameter named directly. X shows the enumeration. Y shows a use in its body of a local initialized earlier in the same block. Inspect what can happen while obtaining the next element.
 
-FORK opens a **Sankey** diagram for the current finding. Each band joins a shared input to its references in the guard or continuation and ends at a physical source line. Width counts occurrences, including repeated uses on one line. Both regions can execute on the same invocation.
+A single input opens directly on the source. Its name and reference lines appear below the list. With multiple inputs, FORK opens a **Sankey** diagram. Each band joins a shared input to its references in the guard or continuation and ends at a physical source line. Width counts occurrences, including repeated uses on one line. Both regions can execute on the same invocation.
 
 ![FORK showing the shared inputs to ExecuteJoin, the guard and continuation and their source lines](docs/images/flow-sankey.png)
 
-CARRY opens a **ribbon** chart. Read from left to right in source order. The bright column is the enumeration. Width counts remaining references, one strand per use. In this example the builder reaches the checkpoint, parser call and rollback. The parser reaches one call. A definite assignment ends the incoming value after the assigning statement in the loop body. Branches are shown together, including error paths. This is a static reading of one pass through the body.
+With multiple inputs, CARRY opens a **ribbon** chart. Read from left to right in source order. The bright column is the enumeration. Width counts remaining references, one strand per use. In this example the builder reaches the checkpoint, parser call and rollback. The parser reaches one call. A definite assignment ends the incoming value after the assigning statement in the loop body. Branches are shown together, including error paths. This is a static reading of one pass through the body.
 
 ![CARRY showing the parser and builder across the enumeration in ImportSqlCodeBatch](docs/images/flow-ribbon.png)
 
-Press **v** to switch between the chart and the source graph. The finding, source pair and gain follow the selection. Each view retains its own zoom and pan. Point at a band to select its evidence. Enter visits the source pair. Use `:corr` to return.
+Point at a band to select its evidence. Press **v** to give the source the full width of the window. Press **v** again to restore the chart at the same selection, gain, zoom and pan. Enter visits the source pair. Use `:corr` to return.
 
-`IN` counts distinct inputs. `DEPTH` gives the maximum number of nested loop bodies around a use inside the continuation or body. Headers add no depth for their own loop. The deepest examples come first, ties in source order. The first cell also records the early return or local declarations. Left and Right cycle through sites. Enter opens the selected pair. `:corr` recalls the graph.
+`IN` counts distinct inputs. `DEPTH` gives the maximum number of nested loop bodies around a use inside the continuation or body. Headers add no depth for their own loop. The deepest examples come first, ties in source order. The first cell also records the early return or local declarations. Left and Right cycle through sites. Enter opens the selected pair. `:corr` recalls the reading.
 
 The query uses Roslyn's `DataFlowsIn` and local symbol identity with a core library reference. It skips nested functions when locating uses. A use can refer to a later value of the same symbol. The results locate experiments and do not establish equivalent behavior or reachability. The report notes include input issues and failed regions. The report retains up to 12 inputs per row and 32 reference occurrences per input in each region. A partial count is marked with a question mark. `flow-cuts` defaults to 100 rows, and the sample requests 200.
 
@@ -160,16 +158,19 @@ The optional `chart` argument takes a one-based finding number. It renders that 
 
 Load `:runtime vi-flow` in Vi. From a file in the repository root, enter `:pair docs/sc-003/Weave.tsv`. The path is relative to the active buffer. PAIR reads a literal tab-separated header of `family`, `input`, `A` and `B`, followed by one trial per line. Vi accepts up to 2 MiB, 8,192 trials and 512 trials per family.
 
-The centre follows input order within the selected family. The two margins share one scale of result strings in order of first appearance. Case, spaces and empty fields count. A bright tick marks a difference. The list and the A and B panes use physical file lines. The status bar counts trials within the family.
+Each row at the top groups trials with the same ordered pair of results. Case, spaces and empty fields count. `N` gives the number of trials in the group. Read the marks from left to right in input order within the family. The lower list shows the inputs and their physical file lines.
+
+Disagreements (`!`) precede agreements (`=`). Within each set, larger groups come first. In the `inner` family, 16 of 49 trials disagree. All 16 have the same pair of outcomes. Select that row and use `]` to step through the inputs that produced it.
 
 | Control | Operation |
 | --- | --- |
-| Up, Down | Select a trial. Point at a curve or click a list entry to select it directly. |
+| Up, Down | Select a trial. Point at a mark or click an input to select it directly. |
+| Tab, Shift+Tab | Move to the first trial in the next or previous group. |
+| `[`, `]` | Visit the previous or next trial with the same A and B results. |
 | **Space**, `n`, `N` | Visit the next difference, or the previous one with `N`. |
 | Left, Right | Change family and select its first difference, or its first trial if all agree. |
-| Wheel, drag, `0` | Magnify about the pointer, pan or fit the plot. |
-| `[`, `]`, `g` | Lower, raise or reset gain. |
-| **Enter**, `:corr` | Visit the original TSV line and return to the selected trace. |
+| Wheel over summary or list | Step through groups or individual trials. |
+| **Enter**, `:corr` | Visit the original TSV line and return to the selected trial. |
 
 [SC-003](docs/sc-003/README.md) follows two such observations through paired executions. [SC-004](docs/sc-004/README.md) finds a difference that appears only on a second export. The [Lisp reader](docs/sc-003/pairs.lisp) accepts literal tab-separated `family`, `input`, `A` and `B` columns, with a header and up to 512 trials per family. Pass files after `--` in the headless runner. Supply `:project` to `pair-display` in Lisp to compare a selected part of each result. The readout retains the original strings.
 
@@ -341,9 +342,19 @@ From the project directory, load `:runtime vi-observe` and run the following com
 :coupling . | src/T80/Vi/ViDesk.cs | src/T80/Vi
 ```
 
-The table opens on the largest difference. A is the file inside the scope directory. Each row is a file B outside it. Read both fractions before following a lead. For example, at T80 revision `d958911`, TerminalWindow.cs changed in 3/4 ViDesk edits and 2/3 other Vi edits. The difference is only +8.3 percentage points.
+The history opens on the largest difference. A is the file inside the scope directory. Each row is a file B outside it. Read both fractions before following a lead. For example, at T80 revision `d958911`, TerminalWindow.cs changed in 3/4 ViDesk edits and 2/3 other Vi edits. The difference is only +8.3 percentage points.
 
-Up and Down select B. Space advances from the full paths to dated commits, oldest displayed first. Read `A + B` alongside `A only`, `B only` and `neither`. Backspace goes back. N shows the pinned revision, scope and exclusions. F6 returns to Vi.
+Each column is one scope commit, oldest on the left. Blocks in the top row mark edits to A. In row B a bright dot marks a joint edit and a grey dot marks a change to B alone. A faint dot marks an eligible commit that left B untouched. A blank means a path was absent and `x` means eligibility was unknown.
+
+![Five joint edits among the last seven scope commits in the Navigator history](docs/images/coupling.png)
+
+In the [Navigator history](#calibration), the extractor changed with the navigator in five of eight eligible edits and in none of the other 22. All five joint edits fall in the last seven columns. Follow the columns down to see which other files changed in the same commits. To repeat the reading with Meta-BI beside T80, use the same revision as the boundary history below.
+
+```text
+:coupling ../meta-bi | MetaTransform/Script/Sql/TransformScriptNavigator.cs | MetaTransform | fbea67c0684518897e18e96a08a9f0cc14c3fce6
+```
+
+Up and Down select B. Left and Right select a commit. Point at a mark to read the paths, date, commit and subject. Space or Enter switches between the file rows and the commit log. Backspace returns to the rows. Press `n` for coverage, `q` to leave and `:corr` to return. Use `:table` for the Lisp table.
 
 ```lisp
 (coupling "." "src/T80/Vi/ViDesk.cs" "src/T80/Vi"

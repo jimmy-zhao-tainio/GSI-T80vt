@@ -21,7 +21,11 @@ internal static class Surveys
             return Path.GetFullPath(path, batch ? Environment.CurrentDirectory : directory);
         }
 
-        if (editor != null) editor.History = null;
+        if (editor != null)
+        {
+            editor.History = null;
+            editor.Coupling = null;
+        }
         Report report;
         switch (rest)
         {
@@ -71,7 +75,7 @@ internal static class Surveys
                     [.. filters[split..].Select(Name)]);
                 var data = History.Coupling(Resolve(path), query, token);
                 if (editor != null) editor.Latest = null;
-                var table = CouplingTable.Create(data, Wire);
+                var table = CouplingTable.Create(data, Wire, editor);
                 token.ThrowIfCancellationRequested();
                 emit?.Invoke(table.GetRawText());
                 return ViSearch.Value(table);

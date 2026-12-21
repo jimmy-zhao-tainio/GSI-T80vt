@@ -25,7 +25,7 @@ internal static class PairedTrials
             if (counts.GetValueOrDefault(family) >= 512) throw new IOException($"More than 512 trials in {family}");
             if (lines.Count >= 8192) throw new IOException("PAIR input exceeds 8192 trials");
             counts[family] = counts.GetValueOrDefault(family) + 1;
-            lines.Add(new(path, line, text, []));
+            lines.Add(new(path, line, text));
             rows.Add(new(input, [new("present", [new(path, line, input)], a), new("present", [], b)], family));
         }
         if (rows.Count == 0) throw new IOException("No trials");

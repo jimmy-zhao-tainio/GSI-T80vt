@@ -136,9 +136,11 @@ internal sealed partial class ViDesk : IDisposable
     {
         if (Matrix is { } view) { view.Draw(font, area, Message); return; }
         if (Field is { } chart) { chart.Draw(font, area, Message); return; }
-        if (Boundary is { } history)
+        if (HistoryDisplay)
         {
-            history.Draw(font, area, Message ?? (Pending.IsCompleted ? null : "LISP ..."));
+            var message = Message ?? (Pending.IsCompleted ? null : "LISP ...");
+            Boundary?.Draw(font, area, message);
+            Coupling?.Draw(font, area, message);
             if (prompt != null) ViPanes.DrawPrompt(font, area, cursor, prompt, promptCaret);
             completion?.Draw(font, area);
             return;
@@ -168,16 +170,9 @@ internal sealed partial class ViDesk : IDisposable
             redraw();
             return;
         }
-        if (Boundary is { } history)
+        if (HistoryDisplay || Field != null)
         {
-            if (!history.Press(point)) return;
-            if (twice) Input("<CR>");
-            else { epoch++; Message = null; redraw(); }
-            return;
-        }
-        if (Field is { } chart)
-        {
-            if (!chart.Press(point)) return;
+            if (prompt != null || (Boundary?.Press(point) ?? Coupling?.Press(point) ?? Field?.Press(point)) != true) return;
             if (twice) Input("<CR>");
             else { epoch++; Message = null; redraw(); }
             return;
@@ -296,7 +291,7 @@ internal sealed partial class ViDesk : IDisposable
         if ((keys & Keys.Alt) != 0) return false; // including AltGr
         string? token = keys switch
         {
-            Keys.Shift | Keys.Tab when prompt?.StartsWith(':') == true || Field?.Expectation != null => "<S-Tab>",
+            Keys.Shift | Keys.Tab when prompt?.StartsWith(':') == true || Field?.Expectation != null || Field?.Instrument == "pair" => "<S-Tab>",
             Keys.Control | Keys.OemOpenBrackets or Keys.Control | Keys.C => "<Esc>",
             Keys.Control | Keys.Enter => "<C-Enter>",
             _ => code switch
@@ -341,7 +336,7 @@ internal sealed partial class ViDesk : IDisposable
 
     private void DispatchKey(string token)
     {
-        if (Boundary != null && prompt != null) { PromptKey(prompt, token); return; }
+        if (HistoryDisplay && prompt != null) { PromptKey(prompt, token); return; }
         if (Correlating) { MatrixKey(token); return; }
         if (CellKey(token)) return;
         highlight = highlightEnd = -1;

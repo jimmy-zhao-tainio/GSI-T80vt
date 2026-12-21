@@ -129,7 +129,8 @@ public sealed class ConsumersTests : IDisposable
         Assert.Equal(["present", "absent"], Row(report, "Cancel").Select(c => c.State));
         var snapshot = Sources.Capture(report);
         var site = Assert.Single(snapshot.Lines);
-        Assert.Contains("Cancel", site.Names);
+        Assert.Equal((a, 1), (site.Path, site.Line));
+        Assert.Equal("Cancel", Assert.Single(report.Rows).Label);
         Assert.Equal(File.ReadAllText(a), site.Text);
     }
 

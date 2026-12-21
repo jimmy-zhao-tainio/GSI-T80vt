@@ -4,11 +4,11 @@ using T80.Analysis;
 
 namespace T80.Lisp;
 
-// Keep the editor's linked source contract unchanged. The table and --observe
-// receive the same page. Its masks address the shared chronological timeline.
+// The table, editor and --observe use the same ranked page. Commit subjects
+// travel only to Vi, leaving the operator's Lisp and headless schema unchanged.
 internal static class CouplingTable
 {
-    internal static JsonElement Create(CouplingResult data, JsonSerializerOptions wire)
+    internal static JsonElement Create(CouplingResult data, JsonSerializerOptions wire, ViInvocation? editor)
     {
         var q = data.Query;
         var c = data.Coverage;
@@ -29,10 +29,14 @@ internal static class CouplingTable
             "Difference in percentage points. A series of commits may be one effort."
         ];
         var page = data.Page().ToArray();
+        if (editor != null && page.Length > 0)
+            editor.Coupling = new(q.Anchor, q.Revision, q.Offset, data.Field.Length, [.. data.Timeline], page, notes);
         return JsonSerializer.SerializeToElement(new
         {
             Instrument = "coupling", Columns = new[] { "WITH A", "WITHOUT A", "DELTA pp" },
-            data.Query, data.Coverage, data.Timeline, Notes = notes, Total = data.Field.Length,
+            data.Query, data.Coverage,
+            Timeline = data.Timeline.Select(t => new { t.Id, t.Date, t.Parent, t.Anchor, t.AnchorPresent }),
+            Notes = notes, Total = data.Field.Length,
             Field = page.Select(r => r.Path).Order(StringComparer.Ordinal),
             Rows = page.Select(row => new
             {

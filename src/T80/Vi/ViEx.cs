@@ -35,7 +35,7 @@ internal sealed partial class ViDesk
     private static bool AllowsRange(string action) =>
         action is "substitute" or "eval" or "lisp" or "ai" || action.StartsWith("lisp:", StringComparison.Ordinal);
 
-    private static bool AllowsBoundary(string action) =>
+    private static bool AllowsHistoryDisplay(string action) =>
         action is "runtime" or "source" or "eval" or "lisp" or "correlate-stop" ||
         action.StartsWith("lisp:interactive:", StringComparison.Ordinal);
 
@@ -81,8 +81,8 @@ internal sealed partial class ViDesk
         if (name.StartsWith('b') && name.Length > 1 && int.TryParse(name.AsSpan(1), out _) &&
             map.Command(name) == null) { name = "b"; i = 1; }
         var action = map.Command(name) ?? throw new IOException("Unknown command " + name);
-        if (Boundary != null && !AllowsBoundary(action))
-            throw new IOException("Leave the boundary display for this command");
+        if (HistoryDisplay && !AllowsHistoryDisplay(action))
+            throw new IOException("Leave the history display for this command");
         bool bang = i < line.Length && line[i] == '!' && action != "substitute";
         string arg = line[(bang ? i + 1 : i)..].TrimStart();
         if (range != null && !AllowsRange(action)) throw new IOException("Unexpected range");
@@ -341,8 +341,8 @@ internal sealed partial class ViDesk
 
     private void ApplyUpdate(ViUpdate update)
     {
-        if (Boundary != null && (update.Changes.Length != 0 || update.Point != null || update.Wrap != null))
-            throw new IOException("Leave the boundary display before editing the source");
+        if (HistoryDisplay && (update.Changes.Length != 0 || update.Point != null || update.Wrap != null))
+            throw new IOException("Leave the history display before editing the source");
         // The worker has validated the entire edit sequence on the same
         // rope revision. No prefix of a failed or superseded call is sent.
         int before = At;

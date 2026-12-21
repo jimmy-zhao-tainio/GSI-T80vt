@@ -59,7 +59,7 @@ public sealed class PlotFadeTests
             [new("present", [new(file, a, "if"), new(file, b, "if")], Count: 2)]);
         var report = new Report("duplicates", [file], [Pair("First", 1, 2), Pair("Second", 3, 4)], [], 2);
         var snapshot = new FieldReport(report, Enumerable.Range(1, 4)
-            .Select(i => new FieldLine(file, i, "if (item)", [])).ToArray());
+            .Select(i => new FieldLine(file, i, "if (item)")).ToArray());
         var chart = new ObservationField(snapshot);
         using var font = new VgaSurface(new Size(780, 336), 1);
         Bitmap Draw(ObservationField target, long time)

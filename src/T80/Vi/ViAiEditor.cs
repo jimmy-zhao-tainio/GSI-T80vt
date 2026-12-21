@@ -28,6 +28,8 @@ internal sealed partial class ViDesk
             }
             if (history.Secondary is { } y) state.AppendLine($"Y {y.Revision} {y.Use.Path}:{y.Use.Line}:{y.Use.Column}");
         }
+        else if (Coupling is { } changes)
+            state.AppendLine(changes.Describe()).AppendLine(changes.Selected);
         else if (Field is { } chart)
         {
             state.Append("Observations ").AppendLine(chart.Describe());
@@ -90,7 +92,7 @@ internal sealed partial class ViDesk
                     Panes.Activate(Panes.All[index - 1]);
                 });
             case "ex":
-                if (Correlating && Boundary == null) throw new IOException("Leave the matrix before running Ex commands");
+                if (Correlating && !HistoryDisplay) throw new IOException("Leave the matrix before running Ex commands");
                 string line = value.TrimStart();
                 if (line.StartsWith(':')) line = line[1..].TrimStart();
                 if (line.Length == 0 || line.Contains('\n') || line.Contains('\r'))

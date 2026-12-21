@@ -28,14 +28,32 @@ public sealed record Rule(string Label, string Pattern);
 
 // Vi receives a frozen source line per distinct site. Headless reports keep
 // their small, bounded excerpts and never acquire an editor dependency.
-public sealed record FieldLine(string Path, int Line, string Text, string[] Names);
+public sealed record FieldLine(string Path, int Line, string Text);
 public sealed record FieldReport(Report Report, FieldLine[] Lines,
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     BoundaryFrame? History = null,
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     FlowSeries[][]? Series = null,
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
-    Report? Requirements = null);
+    Report? Requirements = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    CouplingFrame? Coupling = null);
+
+// Vi receives only the ranked page and its original shared commit axis.
+public sealed record CouplingFrame(string Anchor, string Revision, int Offset, int Total,
+    CouplingColumn[] Timeline, CouplingRow[] Rows, string[] Notes);
+public sealed record CouplingColumn(string Id, string Date, string Parent, bool Anchor, bool? AnchorPresent,
+    string Subject = "");
+
+// Each position corresponds to the same chronological column in both masks.
+// Opportunity 0 means at least one path was absent, ? means unknown parent data.
+public sealed partial record CouplingRow(string Path, string Eligible, string Touched,
+    int Joint, int WithAnchor, int Other, int WithoutAnchor)
+{
+    internal long Numerator => (long)Joint * WithoutAnchor - (long)Other * WithAnchor;
+    internal long Denominator => (long)WithAnchor * WithoutAnchor;
+    public double? DifferencePp => Denominator == 0 ? null : 100d * Numerator / Denominator;
+}
 
 // Lisp supplies the projection. Input identifies a symbol within one finding.
 // A ribbon uses line/width pairs. Each Sankey path uses one line, route and weight.

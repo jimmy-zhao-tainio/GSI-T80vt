@@ -148,7 +148,7 @@ public static partial class Consumers
                     context.Add(At(s.Key.DeclaringSyntaxReferences.Single().GetSyntax(token).GetFirstToken(), "initialization"));
             }
             // Keep the original pair first. Every plotted reference must also
-            // be available for exact-line visits from the ordinary graph.
+            // be available for exact-line visits from the evidence list.
             bool partial = hits.Count > 12;
             var inputs = new List<FlowInput>();
             var extra = new Dictionary<int, Evidence>();

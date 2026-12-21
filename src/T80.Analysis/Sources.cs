@@ -17,9 +17,7 @@ public static class Sources
         {
             string text = site.Original!;
             if ((remaining -= text.Length) < 0) break;
-            var names = SyntaxFactory.ParseTokens(text).Where(t => t.IsKind(SyntaxKind.IdentifierToken))
-                .Select(t => t.ValueText).Where(s => s.Length is >= 2 and <= 80).Distinct().Take(32).ToArray();
-            lines.Add(new(site.Path, site.Line, text, names));
+            lines.Add(new(site.Path, site.Line, text));
         }
         return new(report, [.. lines]);
     }

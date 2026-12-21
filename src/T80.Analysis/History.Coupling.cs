@@ -11,17 +11,8 @@ public sealed record CouplingQuery(string Anchor, string Scope, string Revision 
 public sealed record CouplingCoverage(int Scanned, int Roots, int Oversized, int OutsideScope, int UnknownParents,
     int Candidates, int BelowSupport, int MaxPaths, bool WindowLimited, bool Shallow);
 
-public sealed record CouplingColumn(string Id, string Date, string Parent, bool Anchor, bool? AnchorPresent);
-
-// Each position corresponds to the same chronological column in both masks.
-// Opportunity 0 means at least one path was absent, ? means unknown parent data.
-public sealed record CouplingRow(string Path, string Eligible, string Touched,
-    int Joint, int WithAnchor, int Other, int WithoutAnchor)
+public sealed partial record CouplingRow
 {
-    internal long Numerator => (long)Joint * WithoutAnchor - (long)Other * WithAnchor;
-    internal long Denominator => (long)WithAnchor * WithoutAnchor;
-    public double? DifferencePp => Denominator == 0 ? null : 100d * Numerator / Denominator;
-
     public static CouplingRow Measure(string path, string anchor, string eligible, string touched)
     {
         if (eligible.Length != anchor.Length || touched.Length != anchor.Length)
@@ -105,7 +96,7 @@ public static partial class History
             var files = commit.Paths.Where(Qualifies).ToArray();
             if (!files.Any(Inside)) continue;
             int index = columns.Count;
-            columns.Add(new(commit.Id, commit.Date, commit.Parent, files.Any(Matches), null));
+            columns.Add(new(commit.Id, commit.Date, commit.Parent, files.Any(Matches), null, commit.Subject));
             foreach (var path in files)
             {
                 if (Inside(path)) continue;

@@ -19,6 +19,20 @@ internal sealed partial class ObservationField
 
     private Trace[] BuildSpans()
     {
+        string FileOf(int id) => sites[id].Evidence.Path;
+        string FolderOf(int id) => Path.GetDirectoryName(FileOf(id)) ?? "";
+        var pos = new float[sites.Length];
+        float extent = 0;
+        int last = -1;
+        foreach (int id in Enumerable.Range(0, sites.Length).OrderBy(FileOf, StringComparer.Ordinal).ThenBy(n => sites[n].Evidence.Line))
+        {
+            if (last >= 0)
+                extent += FolderOf(last) != FolderOf(id) ? 5 : FileOf(last) != FileOf(id) ? 1.8f : 1;
+            pos[id] = extent;
+            last = id;
+        }
+        for (int i = 0; i < pos.Length; i++) pos[i] = (pos[i] + .5f) / (extent + 1);
+
         var pairs = new List<Trace>();
         for (int i = 0; i < rows.Length; i++)
         {
@@ -29,25 +43,11 @@ internal sealed partial class ObservationField
             for (int j = 0; j < (ids.Length == 2 ? 1 : ids.Length); j++)
             {
                 int a = ids[j], b = ids[(j + 1) % ids.Length];
-                if (sites[a].X > sites[b].X) (a, b) = (b, a);
+                if (pos[a] > pos[b]) (a, b) = (b, a);
                 pairs.Add(new Trace(i, j, a, b));
             }
         }
         if (pairs.Count == 0) return [];
-
-        string FileOf(int id) => sites[id].Evidence.Path;
-        string FolderOf(int id) => Path.GetDirectoryName(FileOf(id)) ?? "";
-        var pos = new float[sites.Length];
-        float extent = 0;
-        int last = -1;
-        foreach (int id in Enumerable.Range(0, sites.Length).OrderBy(n => sites[n].X))
-        {
-            if (last >= 0)
-                extent += FolderOf(last) != FolderOf(id) ? 5 : FileOf(last) != FileOf(id) ? 1.8f : 1;
-            pos[id] = extent;
-            last = id;
-        }
-        for (int i = 0; i < pos.Length; i++) pos[i] = (pos[i] + .5f) / (extent + 1);
 
         foreach (var trace in pairs)
         {
@@ -113,12 +113,7 @@ internal sealed partial class ObservationField
             if (hitMap.Length != side * side) hitMap = new int[side * side];
             Array.Clear(light); Array.Clear(hitMap);
             float gain = (float)Math.Pow(10, GainDb / 20);
-            float ink = gain * .86f;
-            for (int i = 0; i < traces.Length; i++)
-            {
-                float level = Instrument != "pair" ? ink : gain * (Different(report.Rows[traces[i].Row]) ? 1.18f : .29f);
-                PaintTrace(i, level, false);
-            }
+            for (int i = 0; i < traces.Length; i++) PaintTrace(i, gain * .86f, false);
             for (int i = 0; i < pixels.Length; i++)
             {
                 float value = light[i];
@@ -132,7 +127,7 @@ internal sealed partial class ObservationField
             shown = (Index, member);
             pixels.CopyTo(selectedPixels, 0);
             Array.Clear(light);
-            if (Current is { } pair) PaintTrace(Array.IndexOf(traces, pair), Instrument == "pair" ? 2.5f : 1.85f, true);
+            if (Current is { } pair) PaintTrace(Array.IndexOf(traces, pair), 1.85f, true);
         }
     }
 
@@ -165,13 +160,6 @@ internal sealed partial class ObservationField
                     float amount = Math.Clamp(radius + .45f - MathF.Sqrt(j * j + k * k), 0, 1);
                     Hit(x + j, y + k, amount * (highlight ? 2f : 1.75f));
                 }
-        }
-        if (Instrument == "pair")
-        {
-            var mid = Projected(line[64]);
-            int radius = highlight ? 6 : Different(report.Rows[traces[index].Row]) ? 3 : 0;
-            for (int i = -radius; i <= radius; i++)
-                Hit((int)MathF.Round(mid.X) + i, (int)MathF.Round(mid.Y), radius == 0 ? .8f : 5);
         }
         var prev = Projected(line[0]);
         End(prev);

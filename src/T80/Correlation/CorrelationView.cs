@@ -193,25 +193,28 @@ internal sealed class CorrelationView : IDisposable
         => Excerpt(font, rect, axis, root, index.Points, cursor, fade);
 
     internal static void Excerpt(VgaSurface font, Rectangle rect, char axis, string root, SourcePoint[] lines, int cursor,
-        PlotFade fade, string? revision = null)
+        PlotFade fade, string? revision = null, int companion = -1)
     {
         int w = font.CellWidth, h = font.CellHeight;
         if (rect.Height < h || rect.Width < 3 * w) return;
         var here = lines[cursor];
         string name = root == here.Path ? Path.GetFileName(root) : Path.GetRelativePath(root, here.Path);
         string file = revision == null ? $"{name}:{here.Line}" : $"{name}:{here.Line}  {revision}";
+        if (companion >= 0) file += $"   Y {lines[companion].Line}";
         int room = rect.Width / w - 3;
         if (file.Length > room && room > 1) file = "~" + file[^(room - 1)..];
         font.Fill(new(rect.X, rect.Y, rect.Width, h), VgaSurface.Dim);
         font.Print($" {axis} {file}", rect.X, rect.Y, rect.Width, VgaSurface.Black, VgaSurface.Dim);
         int count = rect.Height / h - 1;
         if (count < 1) return;
-        int first = cursor, end = cursor + 1;
-        while (first > 0 && cursor - first < count / 2 && lines[first - 1].Path == here.Path) first--;
+        int center = companion < 0 ? cursor : (cursor + companion + 1) / 2;
+        int first = center, end = center + 1;
+        while (first > 0 && center - first < count / 2 && lines[first - 1].Path == here.Path) first--;
         while (end < lines.Length && end - first < count && lines[end].Path == here.Path) end++;
         while (first > 0 && end - first < count && lines[first - 1].Path == here.Path) first--;
         int digits = lines[end - 1].Line.ToString().Length;
         fade.Highlight(axis, rect.Y + (1 + cursor - first) * h);
+        if (companion >= 0) fade.Highlight('Y', rect.Y + (1 + companion - first) * h);
         int indent = int.MaxValue;
         for (int i = first; i < end; i++)
             if (!string.IsNullOrWhiteSpace(lines[i].Text))
@@ -219,8 +222,8 @@ internal sealed class CorrelationView : IDisposable
         for (int i = first; i < end; i++)
         {
             int y = rect.Y + (1 + i - first) * h;
-            bool match = i == cursor;
-            int paper = fade.Paper(axis, y);
+            bool match = i == cursor || i == companion;
+            int paper = fade.Paper(i == companion ? 'Y' : axis, y);
             if (paper != VgaSurface.Black) font.Fill(new(rect.X, y, rect.Width, h), paper);
             font.Print(lines[i].Line.ToString().PadLeft(digits), rect.X, y, rect.Width,
                 match ? VgaSurface.Black : VgaSurface.Dim, paper);

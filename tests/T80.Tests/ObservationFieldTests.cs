@@ -17,15 +17,25 @@ public sealed class ObservationFieldTests
             string file = Path.Combine(dir.FullName, "Pair.cs");
             File.WriteAllText(file, """
                 class Pair {
-                    bool Read(int a, out int x) { x = 0; return false; }
-                    int Visit(int key) {
-                        if (Read(key, out var item)) return item;
-                        return key + 1;
+                    bool Read(int a, int b, out int x) { x = 0; return false; }
+                    int Visit(int key, int fallback) {
+                        if (Read(key, fallback, out var item)) return item;
+                        return key + fallback;
                     }
                     void Batch(int[] values) {
                         int n = 0;
                         foreach(var value in values)
                             n += value;
+                    }
+                    void Two(int[] values) {
+                        int n = 0;
+                        int m = 1;
+                        foreach(var value in values)
+                            n += m * value;
+                    }
+                    int Solo(int id) {
+                        if (Read(id, 0, out var item)) return item;
+                        return id;
                     }
                 }
                 """);
@@ -59,6 +69,13 @@ public sealed class ObservationFieldTests
             Assert.Equal(2, view.Camera.Zoom);
             Assert.Equal(3, view.GainDb);
             Assert.Equal(original, view.Targets());
+            vi.Type('j');
+            Assert.Equal("Solo", view.Selected);
+            Assert.False(view.HasPlot);
+            Assert.Equal((19, 20), (view.Targets().First!.Line, view.Targets().Second!.Line));
+            vi.Type('k');
+            Assert.True(view.Chart);
+            Assert.Equal(original, view.Targets());
             vi.Key(Keys.Enter);
             Assert.Equal([4, 5], vi.Panes.All.Select(p => p.Document.Text.LineAt(p.Caret) + 1));
             await Ex("corr");
@@ -67,14 +84,31 @@ public sealed class ObservationFieldTests
             await Ex("carry . | 1 | 0");
             var carry = Assert.IsType<ObservationField>(vi.Field);
             Assert.Equal("Batch", carry.Selected);
+            Assert.False(carry.HasPlot);
+            Assert.DoesNotContain("dB", carry.Describe());
+            font.Clear();
+            carry.Draw(font, area, null);
+            Assert.Equal((9, 10), (carry.Targets().First!.Line, carry.Targets().Second!.Line));
+            using var bitmap = new Bitmap(1000, 496);
+            using (var g = Graphics.FromImage(bitmap)) font.Present(g);
+            // Both neighbouring sites share one excerpt. Check the right edge
+            // beyond the text for one header and two adjacent inverse lines.
+            var papers = Enumerable.Range(3, 26).Select(row => bitmap.GetPixel(998, row * 16).ToArgb()).ToList();
+            Assert.Single(papers, c => c == VgaSurface.Dim);
+            Assert.Equal(2, papers.Count(c => c == VgaSurface.White));
+            Assert.Equal(1, papers.LastIndexOf(VgaSurface.White) - papers.IndexOf(VgaSurface.White));
+            vi.Type('v');
+            Assert.False(carry.Chart);
+            vi.Type('j');
+            Assert.Equal("Two", carry.Selected);
             Assert.Contains("RIBBON", carry.Describe());
             carry.Draw(font, area, null);
-            // The one ribbon spans the centre. It links the declaration to the use.
-            Assert.True(carry.Press(new Point(240, 240)));
+            // The first ribbon links the declaration to its use.
+            Assert.True(carry.Press(new Point(264, 201)));
             carry.Release();
             var picked = carry.Targets();
-            Assert.Equal(8, picked.First!.Line);
-            Assert.Equal(10, picked.Second!.Line);
+            Assert.Equal(13, picked.First!.Line);
+            Assert.Equal(16, picked.Second!.Line);
             vi.Type('v');
             carry.Draw(font, area, null);
             Assert.Equal(picked, carry.Targets());
@@ -82,8 +116,8 @@ public sealed class ObservationFieldTests
             carry.Draw(font, new(0, 0, 320, 160), null);
             Assert.Equal(picked, carry.Targets());
             vi.Key(Keys.Enter);
-            Assert.Equal([8, 10], vi.Panes.All.Select(p => p.Document.Text.LineAt(p.Caret) + 1));
-            await Ex("fork . | 2");
+            Assert.Equal([13, 16], vi.Panes.All.Select(p => p.Document.Text.LineAt(p.Caret) + 1));
+            await Ex("fork . | 3");
             Assert.False(vi.Correlating);
             Assert.Contains("1 file", vi.Message);
         }
@@ -120,7 +154,7 @@ public sealed class ObservationFieldTests
             using var bitmap = new Bitmap(900, 496);
             using (var g = Graphics.FromImage(bitmap)) font.Present(g);
             Assert.Equal(VgaSurface.White, bitmap.GetPixel(0, 481).ToArgb());
-            Assert.True(view.Move(new Point(240, 88)));
+            Assert.True(view.Move(new Point(41, 56)));
             Assert.Equal("first", view.Selected);
             vi.Key(Keys.Right);
             Assert.Contains("Two   1/1   0 DIFFER", view.Describe());
@@ -133,15 +167,18 @@ public sealed class ObservationFieldTests
             Assert.Equal("one\tempty\t\t ", view.Targets().First?.Text);
             vi.Type('N');
             Assert.Equal("case", view.Selected);
+            vi.Key(Keys.Tab);
+            Assert.Equal("empty", view.Selected);
+            vi.Key(Keys.Shift | Keys.Tab);
+            Assert.Equal("case", view.Selected);
             vi.Type(']');
-            vi.Type('+');
             vi.Key(Keys.Enter);
             Assert.Equal(4, vi.Panes.Current.Document.Text.LineAt(vi.Panes.Current.Caret) + 1);
             await Ex("corr");
             Assert.Same(view, vi.Field);
             Assert.Equal("case", view.Selected);
-            Assert.Equal(3, view.GainDb);
-            Assert.Equal(2, view.Camera.Zoom);
+            Assert.Contains("2 DISTINCT MISMATCHES", view.Describe());
+            Assert.Equal(4, view.Targets().First!.Line);
         }
         finally { dir.Delete(true); }
     }
@@ -159,22 +196,22 @@ public sealed class ObservationFieldTests
             new("None", [new("absent", []), new("absent", [])])
         ], [], 4);
         return new(new FieldReport(report, [
-            new(file, 1, "X();", ["X"]), new(file, 2, "Y();", ["Y"]),
-            new(file, 3, "Z();", ["Z"]), new(file, 4, "Y(1);", ["Y"])]));
+            new(file, 1, "X();"), new(file, 2, "Y();"),
+            new(file, 3, "Z();"), new(file, 4, "Y(1);")]));
     }
 
     [Fact]
-    public void EdgesAreBackedBySharedRowsOrNamesAndTheListSelectsTheSameLines()
+    public void SharedNamesDoNotInventLinksAndTheFullWidthListKeepsBothSourceTargets()
     {
         var chart = Synthetic();
         Assert.Equal(4, chart.PointCount);
-        Assert.Equal(3, chart.Connections); // 1->3, 1->2, 2->4
+        Assert.Equal(0, chart.Connections);
+        Assert.False(chart.HasPlot);
         Assert.Equal("Two", chart.Selected);
         Assert.Null(chart.Targets().Second);
         using var font = new VgaSurface(new Size(1000, 496), 1);
         chart.Draw(font, new(0, 0, 1000, 496), null);
-        Assert.Equal(new Rectangle(0, 0, 480, 480), chart.Camera.Bounds);
-        Assert.True(chart.Press(new Point(870, 22)));
+        Assert.True(chart.Press(new Point(0, 22)));
         Assert.Equal("One", chart.Selected);
         Assert.Equal((1, 3), (chart.Targets().First!.Line, chart.Targets().Second!.Line));
         chart.Key("<Tab>");
@@ -185,12 +222,17 @@ public sealed class ObservationFieldTests
         Assert.Equal("None", chart.Selected);
         Assert.Null(chart.Targets().First);
         chart.Draw(font, new(0, 0, 1000, 496), null);
-        Assert.True(chart.Move(chart.Camera.Cursor));
-        Assert.Equal(3, chart.Targets().First!.Line);
+        Assert.False(chart.Move(new Point(100, 100)));
+        Assert.Null(chart.Targets().First);
         chart.Scroll(new Point(100, 100), false, -300);
-        Assert.Equal(2, chart.Camera.Zoom);
         chart.Key("]");
-        Assert.Equal(3, chart.GainDb);
+        chart.Key("+");
+        Assert.Equal(0, chart.GainDb);
+        Assert.Equal(1, chart.Camera.Zoom);
+        chart.Key("<Home>");
+        Assert.Equal("One", chart.Selected);
+        chart.Key("<End>");
+        Assert.Equal("None", chart.Selected);
         chart.Draw(font, new(0, 0, 640, 480), null);
         chart.Key("0");
         Assert.Equal(1, chart.Camera.Zoom);
@@ -202,8 +244,8 @@ public sealed class ObservationFieldTests
     {
         const string file = "decisions.cs";
         var lines = new FieldLine[] {
-            new(file, 3, "if (x)", ["x"]), new(file, 7, "  if (x)", ["x"]),
-            new(file, 9, "if (y)", ["y"])
+            new(file, 3, "if (x)"), new(file, 7, "  if (x)"),
+            new(file, 9, "if (y)")
         };
         var sites = lines.Select(line => new Evidence(file, line.Line, line.Text)).ToArray();
         var report = new Report("duplicates", [file], [new("Condition", [new("present", sites)])], [], 1);
@@ -240,8 +282,9 @@ public sealed class ObservationFieldTests
         Assert.Equal(0, chart.Connections);
         using var image = new Bitmap(900, 496);
         using (var g = Graphics.FromImage(image)) font.Present(g);
-        for (int y = 0; y < 480; y += 7)
-        for (int x = 0; x < 480; x += 7)
+        Assert.Equal(VgaSurface.White, image.GetPixel(380, 20).ToArgb());
+        for (int y = 32; y < 480; y += 7)
+        for (int x = 0; x < 900; x += 7)
             Assert.Equal(VgaSurface.Black, image.GetPixel(x, y).ToArgb());
         Assert.Equal(VgaSurface.White, image.GetPixel(0, 481).ToArgb());
     }

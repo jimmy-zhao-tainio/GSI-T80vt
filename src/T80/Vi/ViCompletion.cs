@@ -70,7 +70,7 @@ internal sealed partial class ViDesk
         {
             completion = null;
             // Keep the original picker, including :e<Tab> and :e!<Tab>.
-            if (historyWindow == null && Boundary == null && promptCaret == text.Length)
+            if (historyWindow == null && !HistoryDisplay && promptCaret == text.Length)
             {
                 BeginExplorer(text);
                 if (explorer != null) return;
@@ -84,7 +84,7 @@ internal sealed partial class ViDesk
     }
 
     private bool Available(string action, bool range) =>
-        (historyWindow == null || AllowsHistory(action)) && (Boundary == null || AllowsBoundary(action)) &&
+        (historyWindow == null || AllowsHistory(action)) && (!HistoryDisplay || AllowsHistoryDisplay(action)) &&
         (!range || AllowsRange(action)) && (!Pane.Markdown || AllowsMarkdown(action));
 
     private Completion? Suggestions(string text, bool requested)

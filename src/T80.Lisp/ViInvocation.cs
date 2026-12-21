@@ -20,6 +20,7 @@ internal sealed class ViInvocation(ViContext context, string source, Func<Search
     private string? searchVisit;
     internal Report? Latest { private get; set; }
     internal BoundaryFrame? History { private get; set; }
+    internal CouplingFrame? Coupling { private get; set; }
     private FieldReport? field;
     private List<FlowSeries>[]? series;
     private BoundaryAction? boundary;
@@ -79,6 +80,7 @@ internal sealed class ViInvocation(ViContext context, string source, Func<Search
             case ["field"]:
                 series = null;
                 field = History != null ? new(new("boundary", [], [], History.Reading.Diagnostics, History.Reading.Rows.Length), [], History)
+                    : Coupling != null ? new(new("coupling", [], [], Coupling.Notes, Coupling.Total), [], Coupling: Coupling)
                     : Sources.Capture(Latest ?? throw new InvalidOperationException("Run an observation in this invocation."));
                 correlation = null;
                 searchVisit = null;

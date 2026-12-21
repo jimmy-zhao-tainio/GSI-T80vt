@@ -46,7 +46,8 @@
 
 (defun sc-flow-field (report)
   (vi-findings)
-  (loop for item in (getf report :rows) for index from 0 do
+  (loop for item in (getf report :rows) for index from 0
+        when (rest (getf item :inputs)) do
     (multiple-value-bind (kind rows columns) (sc-flow-series item (getf report :instrument))
       (dolist (row rows)
         (if (eq kind :sankey)

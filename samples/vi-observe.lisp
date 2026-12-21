@@ -16,7 +16,7 @@
 ;; The first two scopes are selected by the operator. Rules remain editable.
 (defparameter *boundary-rules*
   '(("Write files"   "call:(^|[.])File[.](Write|Move|Replace|Delete|Append)")
-    ("Create files"  "new:(^|[.])(FileStream|StreamWriter)$")
+    ("FileStream / StreamWriter" "new:(^|[.])(FileStream|StreamWriter)$")
     ("Transactions"  "call:(^|[.])(BeginTransaction|Commit|Rollback)(Async)?$")
     ("Console I/O"   "call:(^|[.])Console[.](Read|Write)")
     ("Branches"      "control:^(if|switch|when|[?])$")))
@@ -75,7 +75,7 @@
             (cond ((member name '("steps" "failures") :test #'equal) (cons (vi-file-name) args))
                   ((and (null args) (equal name "publication")) (list (vi-file-name)))
                   (t (or args '("."))))))
-          (if (and *observation-graph* (not (equal name "coupling")) (getf *observations* :rows))
+          (if (and *observation-graph* (getf *observations* :rows))
               (vi-findings)
               (observation-table *observations*)))))))
 

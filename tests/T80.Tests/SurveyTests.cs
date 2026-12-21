@@ -227,6 +227,25 @@ public sealed class SurveyTests : IDisposable
             }
             await Command("runtime vi-observe");
             await Command($"coupling example | {a} | scope | {ids[^1]}");
+            var history = vi.Coupling;
+            Assert.True(history != null, vi.Message);
+            Assert.Equal(b, history.Selected);
+            Assert.Equal((3, 4, 0, 1), (history.Row.Joint, history.Row.WithAnchor, history.Row.Other, history.Row.WithoutAnchor));
+            Assert.Equal(75, history.Row.DifferencePp);
+            Assert.Equal("observation", history.Commit.Subject);
+            Assert.Equal("A + B", history.State(0));
+            Assert.Equal("neither", history.State(1));
+            Assert.Equal("A only", history.State(2));
+            vi.Key(Keys.Enter);
+            vi.Key(Keys.Down);
+            Assert.Equal(ids[1], history.Commit.Id);
+            vi.Type('q');
+            Assert.False(vi.Correlating);
+            await Command("corr");
+            Assert.Same(history, vi.Coupling);
+            Assert.Equal(ids[1], history.Commit.Id);
+            vi.Type('q');
+            await Command("table");
             Assert.True(response != null, vi.Message);
             using var table = response;
             string Screen() => string.Join("\n", table.Frame!.Children!.SelectMany(p => p.Lines!));

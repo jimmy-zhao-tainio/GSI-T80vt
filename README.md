@@ -88,11 +88,23 @@ Arcs above the centre connect occurrences with identical opening lines. Arcs bel
 
 This makes it possible to locate independently maintained implementations of the same rule and examine whether they have diverged.
 
+### COUPLING — Files that change together
+
+![COUPLING showing five joint edits to the script navigator and the extractor in the last seven of 30 commits.](docs/images/coupling.png)
+
+COUPLING measures how often two files change together. For comparison, it also measures how often the second file changes during other work in the same directory tree.
+
+In this reading, each column represents a commit affecting `MetaTransform`. The top row marks edits to the script navigator. Each row below follows a file outside `MetaTransform`. A bright dot marks a joint edit. A grey dot marks an edit to that file with the navigator unchanged.
+
+The selected extractor changed in five of the eight commits that touched the navigator and in none of the other 22. All five joint edits occurred in the last seven commits.
+
+Select a column to read the commit subject. Follow it down to identify the other files changed in that commit.
+
 ### FIELD — Dependency history
 
 ![FIELD tracking callers across nine revision comparisons, with 19 additions in the selected file.](docs/images/boundary-field.png)
 
-FIELD follows the consumers of a declaration through Git history.
+FIELD follows the consumers of a declaration through Git history. The highlighted row shows calls from the same extractor to the navigator class.
 
 Each column represents a comparison between a revision and its parent. Horizontal bands represent relationships between callers and declarations.
 
@@ -130,7 +142,7 @@ The instrument helps distinguish newly introduced behavior from the relocation, 
 
 CARRY identifies local variables initialized before an enumeration and referenced within its body.
 
-The ribbon diagram follows each variable from left to right in source order. The highlighted column marks the enumeration boundary. Individual strands terminate at references to the variable.
+For one variable, CARRY shows the enumeration and the use together in the source. For several variables, the ribbon diagram follows each from left to right in source order. The highlighted column marks the enumeration boundary. Individual strands terminate at references to the variable.
 
 Obtaining the next element of an enumerable can execute code supplied by the caller. State established before the enumeration may therefore have changed by the time the loop body executes.
 
@@ -144,7 +156,7 @@ This identifies a specific location at which to investigate reentrancy, shared s
 
 FORK identifies inputs shared by an early-return condition and the execution path that follows it.
 
-The Sankey diagram connects each input to its references in the two regions. The width of each band represents the number of source references.
+A single shared input opens directly on the two source locations. For multiple inputs, the Sankey diagram connects each input to its references in the two regions. The width of each band represents the number of source references.
 
 The example above examines a method that attempts a hash join before falling back to a nested-loop implementation. Five inputs are shared between the two paths.
 
@@ -156,13 +168,13 @@ Alternative implementations of the same operation are natural candidates for com
 
 PAIR compares recorded outcomes from two implementations or two variations of an operation.
 
-Each trace represents a single input. The left and right margins represent the corresponding outcomes. Traces terminating at different heights indicate disagreement.
+The upper rows group identical pairs of outcomes. Each mark locates a trial in input order. The selected trial appears below with its input and both results.
 
-The example above compares 49 pairs of join operations using the alternative paths identified by FORK. Sixteen produce different results.
+The example above compares 49 pairs of join operations using the alternative paths identified by FORK. Sixteen disagree, all in the same way.
 
 The selected case compares the integer `1` with the string `'1'`. One execution returns an empty result. The other reports a type mismatch.
 
-The instrument preserves the connection between each disagreement, its input and both recorded outcomes.
+Select an outcome pair to step through the inputs that produced it. Each trial opens at its original line in the recording.
 
 [Static code analysis manual](OBSERVATIONS.md) · [Structural Correlator](VI.md#structural-correlator)
 
@@ -171,6 +183,8 @@ The instrument preserves the connection between each disagreement, its input and
 T80vt supports programmatic operation through persistent Lisp sessions, a command-line interface and an external shell interface.
 
 Interactive instruments can receive programmatic input, allowing an investigation developed manually to be repeated automatically.
+
+[EXPECT](OBSERVATIONS.md#expect) compares records before and after an operation against rules written in Lisp. In the receiver inventory example, it isolates one unexpected change of reference input among 256 scheduled gain adjustments.
 
 The Vi editor also integrates with Codex, providing access to editor operations and the running Lisp environment.
 

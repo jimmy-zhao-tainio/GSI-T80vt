@@ -40,6 +40,7 @@ internal sealed partial class ViDesk
         showingField = false;
         field = null;
         boundary = null;
+        coupling = null;
         scanError = null;
         unread = false;
         redraw();
@@ -51,6 +52,7 @@ internal sealed partial class ViDesk
     private CorrelationView? correlation;
     private ObservationField? field;
     private BoundaryView? boundary;
+    private CouplingView? coupling;
     private bool showingField;
     private (ViPane Left, ViPane Right)? pair;
     private string? scanError;
@@ -60,12 +62,15 @@ internal sealed partial class ViDesk
     internal CorrelationView? Matrix => Correlating && !showingField ? correlation : null;
     internal ObservationField? Field => Correlating && showingField ? field?.ActiveView : null;
     internal BoundaryView? Boundary => Correlating && showingField ? boundary : null;
+    internal CouplingView? Coupling => Correlating && showingField ? coupling : null;
+    private bool HistoryDisplay => Boundary != null || Coupling != null;
     internal bool PlotAnimating => Field?.Animating == true || Matrix?.Animating == true || Boundary?.Animating == true ||
         !Correlating && Panes.All.Any(p => p.Markdown && !p.Bounds.IsEmpty && p.CellAnimating);
 
     private void ShowField(Analysis.FieldReport report, bool reveal = true)
     {
-        var view = report.History == null ? new ObservationField(report) : null;
+        var view = report is { History: null, Coupling: null } ? new ObservationField(report) : null;
+        var changes = report.Coupling == null ? null : new CouplingView(report.Coupling);
         var history = report.History == null ? null : new BoundaryView(report.History);
         graphVersion++;
         scan?.Cancel();
@@ -76,6 +81,7 @@ internal sealed partial class ViDesk
         correlation = null;
         field = view;
         boundary = history;
+        coupling = changes;
         showingField = true;
         Correlating = reveal;
     }
@@ -101,6 +107,7 @@ internal sealed partial class ViDesk
         correlation = null;
         field = null;
         boundary = null;
+        coupling = null;
         showingField = false;
         pair = null;
     }
@@ -112,7 +119,7 @@ internal sealed partial class ViDesk
         {
             if (scan != null) { Message = "CORR ..."; return; }
             if (scanError != null) { Message = scanError; scanError = null; return; }
-            if (showingField && (field != null || boundary != null) || correlation != null)
+            if (showingField && (field != null || boundary != null || coupling != null) || correlation != null)
             {
                 graphVersion++;
                 Correlating = true;
@@ -148,6 +155,7 @@ internal sealed partial class ViDesk
             showingField = false;
             field = null;
             boundary = null;
+            coupling = null;
             // A scan completing during a keystroke must never redirect the next
             // key to the matrix. Recall it explicitly after leaving the buffer.
             Correlating = !recipe.Background && Visible && ticket == epoch;
@@ -172,9 +180,9 @@ internal sealed partial class ViDesk
 
     private void MatrixKey(string token)
     {
+        if (token == ":" && HistoryDisplay) { BeginPrompt(":"); return; }
         if (Boundary is { } current)
         {
-            if (token == ":") { BeginPrompt(":"); return; }
             if (current.Map != null && token is "<Esc>" or "q" or "f" or "s")
             {
                 current.ReturnToHistory();
@@ -185,7 +193,8 @@ internal sealed partial class ViDesk
         if (token is "<Esc>" or "q") { MatrixRelease(); Correlating = false; return; }
         if (token == "<CR>")
         {
-            if (Boundary is { } history) VisitHistory(history, history.Primary, history.Secondary);
+            if (Coupling is { } changes) changes.Key(token);
+            else if (Boundary is { } history) VisitHistory(history, history.Primary, history.Secondary);
             else if (Field?.Expectation is { } reading) VisitExpectation(reading);
             else if (Field is { } chart)
             {
@@ -202,25 +211,27 @@ internal sealed partial class ViDesk
         Matrix?.Key(token);
         Field?.Key(token);
         Boundary?.Key(token);
+        Coupling?.Key(token);
     }
 
     internal void MatrixScroll(Point pt, bool horizontal, int delta)
     {
         Matrix?.Scroll(pt, horizontal, delta);
         Field?.Scroll(pt, horizontal, delta);
-        if (Boundary is { } history)
+        if (HistoryDisplay)
         {
             epoch++;
-            history.Scroll(pt, horizontal, delta);
+            Boundary?.Scroll(pt, horizontal, delta);
+            Coupling?.Scroll(pt, horizontal, delta);
         }
         redraw();
     }
 
     internal void MatrixMove(Point pt)
     {
-        if (Boundary is { } history)
+        if (HistoryDisplay)
         {
-            if (prompt == null && history.Move(pt)) { epoch++; Message = null; redraw(); }
+            if (prompt == null && (Boundary?.Move(pt) == true || Coupling?.Move(pt) == true)) { epoch++; Message = null; redraw(); }
         }
         else if (Matrix?.Move(pt) == true || Field?.Move(pt) == true) redraw();
     }

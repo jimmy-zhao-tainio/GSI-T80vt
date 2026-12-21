@@ -9,7 +9,9 @@ internal sealed partial class ObservationField
     private readonly MatrixCamera flowCamera = new(Units, Units);
     private bool showChart;
     private int partner = -1, focus = -1;
-    internal bool Chart => showChart && series?[Index].Length > 0;
+    // A single input is already identified by its name and source pair.
+    private bool HasFlow => series?[Index].Length > 0 && report.Rows[Index].Inputs is { Length: > 1 };
+    internal bool Chart => showChart && HasFlow;
     private readonly record struct Band(int Input, int Line, float X, float Y, float H,
         float End, float To, float Height, bool Node = false);
     private readonly record struct Tag(float X, float Y, string Text, int Align, int Input);
