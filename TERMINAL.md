@@ -55,6 +55,44 @@ Images open centered with the entire image visible. An inline image appears at 1
 
 Image zoom keeps the source pixel under the pointer fixed. Each wheel notch changes magnification by about 17.3%. Fractional notches count, and a quick succession of ticks adds up even while the image is moving. Dragging takes over at the current magnification. The viewer uses nearest-neighbor sampling up to 4096×.
 
+## Weather
+
+```powershell
+weather
+weather Uppsala
+weather 'Portland, US'
+weather '59.33,18.07'
+```
+
+`weather` opens at Stockholm. Set `$env:T80_WEATHER = 'Uppsala, SE'` to change the default. A town name goes to the Open-Meteo geocoder. Coordinates go directly to the forecast service. If the shell already defines `weather`, use `Get-T80Weather`.
+
+Read the selected hour across all four graphs. Time is local to the station. The record starts about a day before the request and extends three days ahead. Dim traces precede the current hour. The forecast service supplies model values on both sides. The cursor moves by elapsed hours, including across daylight saving changes.
+
+The white precipitation bars give the water equivalent for the hour ending at the cursor. The grey field shows cloud cover. The 24-hour total starts at the cursor and covers the next 24 hours. Wind arrows point downwind. The compass bearing names the direction the wind comes from. MSLP is pressure reduced to sea level.
+
+| Control | Reading |
+| --- | --- |
+| Drag the globe, wheel over it | Rotate or pan, zoom about the pointer. The globe flattens into a local map. |
+| Double-click the map | Alternate between the selected town and the globe. `L` centres the town, `0` restores the globe. |
+| Point at the map | Read the loaded field on the bottom line. The graphs stay on the selected station. |
+| Click a town name, dot or point on the map | Fetch the forecast there. The graphs retain the selected hour and show it in local time. Right-click selects immediately. |
+| Click or drag across the graphs | Select an hour. The wheel also steps through time. |
+| Left, Right, Page Up, Page Down | Step an hour or a day. On radar, step through the available frames. |
+| Home, End | Return to the current hour or visit the last sample. |
+| `1`, `2`, `3` | Wind at 10 m, temperature at 2 m with 5 C contours, sea-level pressure with 4 hPa contours. |
+| `4` | Centre the station and retrieve recent radar composites. |
+| Space | Hold or resume the wind, or play and stop the radar sequence. |
+| F5 | Refresh the selected station. |
+| Enter, Q or Esc | Enter toggles the full window. Q or Esc returns to the prompt. Click the block to resume. |
+
+The map uses the nearest three-hour [NOAA GFS](https://registry.opendata.aws/noaa-gfs-bdp-pds/) field. Its valid time appears in UTC on the bottom line. Tracers follow the wind in that field at an accelerated display speed. On a time change the previous field stays visible until the next arrives, then the wind vectors blend over 0.6 seconds. Zooming preserves the underlying one-degree grid. The station graphs use the [Open-Meteo forecast](https://open-meteo.com/en/docs) and can differ from the global grid.
+
+Radar uses [RainViewer](https://www.rainviewer.com/) composites around the selected station. Brighter echoes indicate stronger returns. Diagonal hatching marks missing coverage or the edge of the requested area. The time in UTC is the composite generation time. The graphs stay hourly. Select a forecast hour on the graphs to leave radar.
+
+The command uses the public [Open-Meteo](https://open-meteo.com/en/terms) and [RainViewer](https://www.rainviewer.com/api.html) services for personal use. Geographic detail comes from [Natural Earth](https://www.naturalearthdata.com/). The [map preparation script](tools/weather-map.py) rebuilds the embedded vectors.
+
+Local place names and coordinates come from [GeoNames](https://www.geonames.org/) ([cities500](https://download.geonames.org/export/dump/cities500.zip), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)). The [settlement index](tools/weather-places.py) filters and ranks the entries, rounds coordinates and uses alternate spellings for names outside the VGA character set. Zooming and panning use the embedded index.
+
 ## Data inspector
 
 At the T80 PowerShell prompt, measure the files below the current directory.

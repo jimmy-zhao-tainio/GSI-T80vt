@@ -211,6 +211,16 @@ internal sealed partial class TerminalWindow : Form
             return true;
         }
         if (canvas == null || canvas.Screen.AlternateScreen) return false;
+        if (request.Weather is { } place)
+        {
+            if (lisp?.Visible == true || vi?.Visible == true) return false;
+            canvas.Deselect();
+            var weather = new Weather.WeatherView(place, Redraw);
+            canvas.Transcript.InsertWeather(weather);
+            _ = weather.Load();
+            Redraw();
+            return true;
+        }
         if (request.Data is { } data)
         {
             if (lisp == null || vi?.Visible == true || lisp.Visible) return false;
@@ -527,6 +537,12 @@ internal sealed partial class TerminalWindow : Form
         if (finished && key == Keys.Enter) { Close(); return true; }
         if (flow.Focus is { } tile)
         {
+            if (tile.Weather is { } weather && key is not (Keys.Enter or Keys.Tab))
+            {
+                weather.Key(key);
+                Invalidate();
+                return true;
+            }
             if (tile.Result is { } result && key is not (Keys.Enter or Keys.Tab))
             {
                 if (keys == (Keys.Control | Keys.C))
@@ -698,7 +714,11 @@ internal sealed partial class TerminalWindow : Form
                 Invalidate(Rectangle.Intersect(canvas.Area, placement.Body));
                 return;
             }
-            if (tile.IsImage || tile.IsModel)
+            if (tile.Weather is { } weather)
+            {
+                if (!horizontal) weather.Wheel(point, zoomSteps);
+            }
+            else if (tile.IsImage || tile.IsModel)
             {
                 if (horizontal) return;
                 tile.Wheel(placement.Body, point, zoomSteps, canvas.Font.CellHeight);
@@ -784,7 +804,8 @@ internal sealed partial class TerminalWindow : Form
         {
             canvas.Deselect();
             bool network = placement.Tile.Result?.NetworkPress(e.Location, e.Button == MouseButtons.Right, e.Clicks >= 2) == true;
-            flow.Press(placement.Tile, e.Button, network ? 1 : e.Clicks);
+            bool weather = placement.Tile.Weather?.Press(e.Location, e.Button == MouseButtons.Right, e.Clicks >= 2) == true;
+            flow.Press(placement.Tile, e.Button, network || weather ? 1 : e.Clicks);
             if (placement.Tile.Result?.Inspector is { } inspector && e.Button == MouseButtons.Left)
                 inspector.Key(e.Clicks > 1 ? "DOUBLE" : "CLICK", e.Location);
             else if (!network && placement.Tile.Result is { } r && e.Button == MouseButtons.Left && e.Clicks == 1)
@@ -885,6 +906,7 @@ internal sealed partial class TerminalWindow : Form
             Invalidate();
             return;
         }
+        if (canvas.Transcript.Focus?.Weather?.Probe(e.Location) == true) Invalidate();
         if (pressedEntry != null && canvas.Transcript.CellAt(e.Location) != canvas.SelectionStart)
             pressedEntry = null;
         if (draggingScroll) { DragScrollbar(e.Y); Redraw(); }
@@ -892,6 +914,7 @@ internal sealed partial class TerminalWindow : Form
         {
             var placement = canvas.Transcript.Placements.FirstOrDefault(p => p.Tile == dragging);
             if (placement.Body.IsEmpty) return;
+            dragging.Weather?.Drag(e.Location, lastPointer, rightButton);
             dragging.Result?.NetworkDrag(e.Location);
             dragging.Drag(placement.Body.Size, e.X - lastPointer.X, e.Y - lastPointer.Y, rightButton);
             lastPointer = e.Location;
@@ -926,6 +949,8 @@ internal sealed partial class TerminalWindow : Form
         pressedEntry = null;
         dragging?.Result?.NetworkDrag(e.Location);
         dragging?.Result?.NetworkRelease();
+        if (dragging?.Weather is { } weather && e.Button is MouseButtons.Left or MouseButtons.Right)
+            _ = weather.Release(e.Location, rightButton);
         if (dragging != null && rightButton && e.Location == clickOrigin) dragging.RightClick();
         dragging = null;
         draggingScroll = false;

@@ -77,6 +77,12 @@ internal sealed partial class Transcript(TerminalScreen screen) : IDisposable
         return Insert(new Gallery(before, request.Paths), request.Inspect);
     }
 
+    internal void InsertWeather(Weather.WeatherView weather)
+    {
+        var gallery = Insert(new Gallery(screen.TopLine + screen.CursorY, weather), false);
+        Select(gallery.Tiles[0]);
+    }
+
     internal Tile InsertResult(Lisp.Result result)
     {
         long before = screen.TopLine + screen.CursorY;
@@ -106,8 +112,7 @@ internal sealed partial class Transcript(TerminalScreen screen) : IDisposable
         galleries.Insert(index + 1, gallery);
         while (galleries.Sum(item => item.Tiles.Length) > 32)
             Remove(galleries[0] == gallery ? galleries[1] : galleries[0]);
-        Focus = inspect ? gallery.Tiles[0] : null;
-        Inspecting = inspect;
+        Select(inspect ? gallery.Tiles[0] : null, inspect);
         followCaret = false;
         Follow();
         return gallery;
@@ -139,7 +144,12 @@ internal sealed partial class Transcript(TerminalScreen screen) : IDisposable
 
     internal void Select(Tile? tile, bool inspect = false)
     {
-        Focus = tile;
+        if (Focus != tile)
+        {
+            Focus?.Weather?.SetFocus(false);
+            Focus = tile;
+            tile?.Weather?.SetFocus(true);
+        }
         Inspecting = inspect && tile != null;
     }
 

@@ -10,7 +10,7 @@ namespace T80.Terminal;
 internal sealed record ListingEntry(string Path, string Label, bool Directory);
 internal sealed record ViewRequest(string[] Paths, bool Inspect, ListingEntry[]? Entries = null,
     bool Edit = false, bool Scratch = false, bool RunLisp = false, bool LispPrompt = false,
-    InspectionData? Data = null);
+    InspectionData? Data = null, string? Weather = null);
 
 // File access is never triggered by escape sequences in untrusted terminal
 // output. Only a client of this session's local, current-user pipe can ask.
@@ -226,6 +226,14 @@ internal sealed class ViewPipe : IDisposable
         var length = new byte[4];
         await source.ReadExactlyAsync(length, token);
         int count = BinaryPrimitives.ReadInt32LittleEndian(length);
+        if (kind == 'W')
+        {
+            if (count != 1) throw new InvalidDataException();
+            var place = await ReadText(source, length, token);
+            if (string.IsNullOrWhiteSpace(place) || place.Length > 160 || place.Any(char.IsControl))
+                throw new InvalidDataException("Invalid location.");
+            return new ViewRequest([], Inspect: false, Weather: place);
+        }
         if (kind == 'I')
         {
             if (count is < 1 or > 32 * 1024 * 1024) throw new InvalidDataException();

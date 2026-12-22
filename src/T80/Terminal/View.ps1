@@ -73,6 +73,17 @@ function global:Invoke-T80Lisp {
 }
 if (!(Get-Command lisp -ErrorAction Ignore)) { Set-Alias lisp Invoke-T80Lisp -Scope Global }
 
+function global:Get-T80Weather {
+    [CmdletBinding()]
+    param([Parameter(Position=0, ValueFromRemainingArguments)][string[]]$Location)
+    $place = ($Location -join ' ').Trim()
+    if (!$place) { $place = $env:T80_WEATHER }
+    if (!$place) { $place = 'Stockholm, SE' }
+    if ($place.Length -gt 160 -or $place -match '[\p{Cc}]') { throw 'Invalid location.' }
+    Send-T80View -Files $place -Action 87
+}
+if (!(Get-Command weather -ErrorAction Ignore)) { Set-Alias weather Get-T80Weather -Scope Global }
+
 function global:view {
     [CmdletBinding()]
     param(

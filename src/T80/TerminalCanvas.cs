@@ -160,7 +160,7 @@ internal sealed class TerminalCanvas : IDisposable
         {
             if (damage != Rectangle.Intersect(Area, p.Body)) continue;
             if (Transcript.Focus != null && p.Tile != Transcript.Focus) return false;
-            bool scope = p.Tile.Result?.Animating == true;
+            bool scope = p.Tile.Result?.Animating == true || p.Tile.Weather?.Animating == true;
             if (!scope && !(p.Tile.IsImage && p.Tile == Transcript.Focus)) return false;
             var before = g.Save();
             g.SetClip(damage, System.Drawing.Drawing2D.CombineMode.Intersect);

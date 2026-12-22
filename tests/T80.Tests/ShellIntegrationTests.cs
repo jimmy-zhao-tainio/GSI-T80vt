@@ -10,6 +10,27 @@ namespace T80.Tests;
 public sealed class ShellIntegrationTests
 {
     [Fact]
+    public async Task WeatherSendsTownNamesAndCoordinatesWithoutResolvingThemAsFiles()
+    {
+        var requests = new ConcurrentQueue<ViewRequest>();
+        using var pipe = new ViewPipe(requests.Enqueue);
+        var shell = Shell.PowerShell(pipe.Name, noProfile: true);
+        await RunShell(shell, Environment.CurrentDirectory, pipe, new TerminalScreen(100, 30), """
+
+            $ErrorActionPreference = 'Stop'
+            $env:T80_WEATHER = $null
+            weather
+            weather New York
+            $env:T80_WEATHER = 'Borlänge, SE'
+            weather
+            weather '59.33,18.07'
+            exit 17
+            """);
+        Assert.Equal(["Stockholm, SE", "New York", "Borlänge, SE", "59.33,18.07"], requests.Select(r => r.Weather));
+        Assert.All(requests, r => Assert.Empty(r.Paths));
+    }
+
+    [Fact]
     public async Task OpenInspectsOneLiteralFileAtStartup()
     {
         var directory = Directory.CreateTempSubdirectory("T80 open ");
