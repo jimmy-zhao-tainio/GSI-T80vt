@@ -5,6 +5,7 @@ namespace T80.Lisp;
 internal sealed class Result(LispSession image, int generation, Reply first, string source, bool echo = false, bool inline = false) : IDisposable
 {
     private readonly InstrumentView view = new();
+    private Audio.ListenView? sweep;
     // Identify a buffer's whole-program runs without retaining the buffer
     // and its undo history in scrollback. Individual forms have no key.
     internal object? RunKey { get; init; }
@@ -33,7 +34,7 @@ internal sealed class Result(LispSession image, int generation, Reply first, str
 
     public bool Active => frame != null;
     internal bool RoomSetup => frame?.Children is [{ Name: "room-setup" }, ..];
-    internal bool Animating => view.Animating;
+    internal bool Animating => sweep != null || view.Animating;
     public bool Released { get; private set; }
     public int? Rows => frame is null ? text.LineCount + (caption == null ? 0 : 1) : frame.Inspection != null ? null : view.PreferredRows(frame);
     internal bool Wrap { get => text.Wrap; set => text.Wrap = value; }
@@ -75,7 +76,7 @@ internal sealed class Result(LispSession image, int generation, Reply first, str
     internal void NetworkDrag(Point p) => view.NetworkDrag(p);
     internal void NetworkRelease() => view.NetworkRelease();
 
-    internal async Task Send(string key, Point? at = null)
+    internal async Task Send(string key, Point? at = null, Action? redraw = null)
     {
         if (Released) return;
         if (!Active)
@@ -102,7 +103,33 @@ internal sealed class Result(LispSession image, int generation, Reply first, str
         }
         if (at == null && view.NetworkKey(key)) return;
         var (part, x, y) = at is Point p ? view.Hit(p) : ("", 0, 0);
-        Reply reply = await image.Ask(new Request("event", Handle: handle, Key: key, X: x, Y: y, Part: part), generation);
+        var request = new Request("event", Handle: handle, Key: key, X: x, Y: y, Part: part);
+        Reply reply;
+        if (RoomSetup && redraw != null && key is "SPACE" or "CLICK" or "D")
+        {
+            // Progress belongs to this event only. Keep the retained panel,
+            // hit map and transcript geometry intact until the final reply.
+            try
+            {
+                reply = await image.Ask(request, generation, monitor: packet =>
+                {
+                    if (Released) return;
+                    if (sweep == null)
+                    {
+                        sweep = new Audio.ListenView(redraw);
+                        sweep.AppendSweep(packet);
+                        redraw(); // start the normal animation timer
+                    }
+                    else sweep.AppendSweep(packet);
+                });
+            }
+            finally
+            {
+                sweep?.Dispose();
+                sweep = null;
+            }
+        }
+        else reply = await image.Ask(request, generation);
         // A setup gesture may request a calibration file. Pass its path
         // back as event data, never as Lisp source.
         if (RoomSetup && key is "C" or "CLICK" && !Released &&
@@ -142,6 +169,11 @@ internal sealed class Result(LispSession image, int generation, Reply first, str
             else surface.Print(fault ?? "", area.X, area.Y, area.Width);
             return;
         }
+        if (sweep != null && generation == image.Generation)
+        {
+            sweep.Draw(surface, area);
+            return;
+        }
         view.Draw(surface, area, frame);
         string? status = generation == image.Generation ? fault : "Lisp image ended";
         if (status != null)
@@ -154,6 +186,8 @@ internal sealed class Result(LispSession image, int generation, Reply first, str
 
     public void Dispose()
     {
+        sweep?.Dispose();
+        sweep = null;
         view.Dispose();
         if (!Released && handle > 0 && image.Generation == generation)
             _ = image.Ask(new Request("drop", Handle: handle), generation);

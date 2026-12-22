@@ -52,7 +52,8 @@ internal sealed partial class LispSession : IDisposable
         finally { writes.Release(); }
     }
 
-    internal async Task<Reply> Ask(Request request, int? generation = null, CancellationToken token = default)
+    internal async Task<Reply> Ask(Request request, int? generation = null, CancellationToken token = default,
+        Action<SweepFrame>? monitor = null)
     {
         int image = generation ?? Generation;
         await turns.WaitAsync(token);
@@ -64,6 +65,7 @@ internal sealed partial class LispSession : IDisposable
             // when the running Lisp image needs a new snapshot.
             if (History is { } history && history != deliveredHistory)
                 request = request with { History = history };
+            if (monitor != null && request.Op == "event") request = request with { Monitor = true };
             await Write(worker, request);
             // Interrupt only while this invocation owns the image. Keep
             // reading through its reply to preserve the protocol framing.
@@ -74,6 +76,11 @@ internal sealed partial class LispSession : IDisposable
                 if (image != Generation) return new Reply(Error: "Lisp image was reset.");
                 if (line == null) throw new IOException("Lisp worker exited.");
                 var reply = JsonSerializer.Deserialize<Reply>(line) ?? throw new IOException("Invalid Lisp response.");
+                if (reply.Sweep is { } frame)
+                {
+                    if (request.Monitor && !token.IsCancellationRequested) monitor?.Invoke(frame);
+                    continue;
+                }
                 if (reply.Query is { } query)
                 {
                     var answer = InvokeSearch(query, request, token);

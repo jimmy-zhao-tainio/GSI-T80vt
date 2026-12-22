@@ -75,12 +75,15 @@ if (!(Get-Command lisp -ErrorAction Ignore)) { Set-Alias lisp Invoke-T80Lisp -Sc
 
 function global:Start-T80Room {
     [CmdletBinding()]
-    param([Parameter(Position=0)][ValidateNotNullOrEmpty()][string]$Path, [switch]$Setup, [switch]$Simulate)
+    param([Parameter(Position=0)][ValidateNotNullOrEmpty()][string]$Path, [switch]$Setup,
+          [switch]$Simulate, [ValidatePattern('^[1-6]$')][string]$Subs)
     if ($Simulate) {
-        if ($Setup -or $PSBoundParameters.ContainsKey('Path')) { throw 'Use room -Simulate on its own.' }
-        Send-T80View -Files 'simulate' -Action 79
+        if ($Setup -or $PSBoundParameters.ContainsKey('Path')) { throw 'Use room -Simulate [-Subs 1..6].' }
+        $mode = if ($Subs) { "simulate:$Subs" } else { 'simulate' }
+        Send-T80View -Files $mode -Action 79
         return
     }
+    if ($PSBoundParameters.ContainsKey('Subs')) { throw 'Use -Subs with -Simulate.' }
     if ($Setup) {
         if (!$Path) { $Path = '.\living-room' }
         $provider = $drive = $null

@@ -72,6 +72,7 @@ internal sealed partial class ListenView
         else
         {
             yield return 0;
+            if (Sweeping) { yield return 10; yield return 20; yield return 30; }
             yield return 50;
             for (int decade = 100; decade <= top; decade *= 10)
                 foreach (int factor in new[] { 1, 2, 3, 5, 7 })
@@ -103,14 +104,14 @@ internal sealed partial class ListenView
             }
         }
 
-        // Times refer to the end of the record. Pin labels to the scale
-        // while the waterfall advances beneath them.
+        // LISTEN shows age. A sweep has a fixed origin and counts forward.
         double interval = Step(Span / (double)Rate * (10 * cell) / field.Width);
-        double offset = listening ? 0 : (tape.End - to) / (double)Rate;
+        double offset = listening || Sweeping ? 0 : (tape.End - to) / (double)Rate;
         for (double age = Math.Ceiling(offset / interval) * interval; age <= offset + Span / (double)Rate + 1e-8; age += interval)
         {
-            string label = age == 0 ? "0s" : $"-{age:0.###}";
-            int x = (int)Math.Round(X(to - (long)Math.Round((age - offset) * Rate)));
+            string label = age == 0 ? "0s" : Sweeping ? $"{age:0.###}" : $"-{age:0.###}";
+            long frames = (long)Math.Round((age - offset) * Rate);
+            int x = (int)Math.Round(X(Sweeping ? frames : to - frames));
             font.Print(label, Math.Clamp(x - cell * label.Length / 2, field.Left, field.Right - label.Length * cell),
                 field.Bottom, field.Width);
         }

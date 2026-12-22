@@ -18,13 +18,16 @@
     (let ((out (room:settings p)))
       (dolist (line (room::filter-sheet p)) (write-line line))
       (format t "MAIN   ~,2F ms added~%" (getf out :main-ms))
-      (loop for key in '(:sub1 :sub2)
-            for (ms db sign) = (getf out key) do
-              (format t "~A   ~,2F ms   ~D dB   ~A~%" key ms db
+      (loop for (ms db sign) in (getf out :subs) for j from 1 do
+              (format t "SUB~D   ~,2F ms   ~D dB   ~A~%" j ms db
                       (if (= sign 1) "same" "invert")))
       (loop for (hz db q) in (getf out :shared-cuts) do
-        (format t "BOTH   ~D Hz   ~D dB   Q ~D~%" hz db q)))
-    (write-string (room:flex-text p))
+        (format t "PEQ    ~D Hz   ~D dB   Q ~D~%" hz db q)))
+    (if (some #'identity (getf p :filters))
+        (loop for bank in (getf p :filters) for i from 1 do
+          (format t "~%SUB~D~{  ~A~}~%" i bank)
+          (write-string (room:flex-text p :sub i)))
+        (write-string (room:flex-text p)))
     (values)))
 
 (if *arguments*

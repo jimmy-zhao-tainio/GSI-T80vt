@@ -17,8 +17,9 @@ internal sealed partial class ListenView
     internal long Span => to - from;
 
     // The bend keeps bass frequencies resolvable without stretching DC.
-    private static double Scale(double hz) => Math.Log(1 + hz / 200);
-    private static double Hertz(double scaled) => 200 * (Math.Exp(scaled) - 1);
+    private double Bend => Sweeping ? 45 : 200;
+    private double Scale(double hz) => Math.Log(1 + hz / Bend);
+    private double Hertz(double scaled) => Bend * (Math.Exp(scaled) - 1);
     private double XFraction(int x) => Math.Clamp((x - field.Left) / (double)Math.Max(1, field.Width - 1), 0, 1);
     private double YFraction(int y) => Math.Clamp((field.Bottom - 1 - y) / (double)Math.Max(1, field.Height - 1), 0, 1);
     internal long FrameAt(int x) => from + (long)Math.Round(XFraction(x) * Span);

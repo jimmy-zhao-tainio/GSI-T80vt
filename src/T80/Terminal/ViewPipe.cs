@@ -10,7 +10,8 @@ namespace T80.Terminal;
 internal sealed record ListingEntry(string Path, string Label, bool Directory);
 internal sealed record ViewRequest(string[] Paths, bool Inspect, ListingEntry[]? Entries = null,
     bool Edit = false, bool Scratch = false, bool RunLisp = false, bool LispPrompt = false,
-    InspectionData? Data = null, string? Weather = null, Audio.ListenSource? Listen = null, string? Pulse = null, string? Room = null, bool Setup = false);
+    InspectionData? Data = null, string? Weather = null, Audio.ListenSource? Listen = null, string? Pulse = null,
+    string? Room = null, bool Setup = false, int? ReplaySubs = null);
 
 // File access is never triggered by escape sequences in untrusted terminal
 // output. Only a client of this session's local, current-user pipe can ask.
@@ -230,9 +231,18 @@ internal sealed class ViewPipe : IDisposable
         {
             if (count != 1) throw new InvalidDataException();
             string path = await ReadText(source, length, token);
-            if (kind == 'O' && path == "simulate")
+            if (kind == 'O' && (path == "simulate" || path.StartsWith("simulate:", StringComparison.Ordinal)))
+            {
+                int? subs = null;
+                if (path != "simulate")
+                {
+                    if (path.Length != 10 || path[^1] is < '1' or > '6')
+                        throw new InvalidDataException("Expected 1..6 subwoofers.");
+                    subs = path[^1] - '0';
+                }
                 return new ViewRequest([Path.Combine(AppContext.BaseDirectory, "samples", "room-replay.lisp")],
-                    Inspect: false, RunLisp: true);
+                    Inspect: false, RunLisp: true, ReplaySubs: subs);
+            }
             if ((path != "demo" || kind == 'J') && (!Path.IsPathFullyQualified(path) || path.Contains('"') || path.Any(char.IsControl)))
                 throw new InvalidDataException("Expected a literal measurement path.");
             if (kind != 'U') return new ViewRequest([], Inspect: false, Room: path, Setup: kind == 'J');

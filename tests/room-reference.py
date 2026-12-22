@@ -31,6 +31,14 @@ def bell(hz,g,q):
     a = 10**(g/40)
     return signal.bilinear([1,w*a/q,w*w],[1,w/a/q,w*w],FS)
 
+def local_section(tag, hz, *args):
+    if tag == 'PEAK':
+        return bell(hz, *args)
+    assert tag == 'AP'
+    q, = args
+    w = 2*FS*np.tan(np.pi*hz/FS)
+    return signal.bilinear([1, -w/q, w*w], [1, w/q, w*w], FS)
+
 def paths(side):
     # Ideal calibrated pressure, t=0 at sample 12000. Delayed direct, floor and
     # rear wall arrivals. The two subs couple differently to modes at 41 and 68.
@@ -46,11 +54,13 @@ def paths(side):
             y = signal.lfilter(*bell(*peq),y)
         yield y
 
-def filter_ir(y,j,hp,lp,cuts):
+def filter_ir(y,j,hp,lp,cuts,local=()):
     z = signal.sosfilt(lr(hp if j==0 else lp,j==0),y)
     if j:
         for cut in cuts:
             z = signal.lfilter(*bell(*cut),z)
+        for section in local:
+            z = signal.lfilter(*local_section(*section), z)
     return z
 
 def create():
@@ -91,6 +101,9 @@ PROGRAM = r"""
         (dolist (s (list (getf settings :sub1) (getf settings :sub2)))
           (format out "~A ~D ~D~%" (float (first s) 1d0) (second s) (third s)))
         (loop for (f gain q) in (getf settings :shared-cuts) do (format out "cut ~D ~D ~D~%" f gain q))
+        (loop for bank in (getf settings :filters) for i from 1 do
+          (loop for (tag . args) in bank do
+            (format out "local ~D ~A~{ ~F~}~%" i tag args)))
         (loop for s in (getf lab :sites) for r in (room:report lab p) do
           (format out "site ~A ~A ~A ~A~%" (getf s :name) (getf r :trial-rms)
                     (getf (room:settling s p) :after) (getf (getf r :cancellation) :mean-db))
@@ -122,14 +135,19 @@ def verify(mode):
     cuts = []
     while rows[0].startswith('cut '):
         cuts.append(numbers(rows.pop(0)[4:]))
-    print(mode, 'LP', lp, 'subs', a, b, 'cuts', cuts)
+    local = [[], [], []]
+    while rows[0].startswith('local '):
+        _, sub, tag, args = rows.pop(0).split(maxsplit=3)
+        assert sub in ('1', '2')
+        local[int(sub)].append((tag, *numbers(args)))
+    print(mode, 'LP', lp, 'subs', a, b, 'cuts', cuts, 'local', local[1:])
     tilt = np.log2(160/F)
     anchor = np.mean([(db(load(name,'sum'))-tilt)[F>=110] for name in SEATS])
     def rms(v):
         return np.sqrt(np.average((db(v)-anchor-tilt)**2, weights=1/F))
     metrics = []
     for name,side in SEATS.items():
-        main,sub1,sub2 = [fft(filter_ir(y,j,hp,lp,cuts)) for j,y in enumerate(paths(side))]
+        main,sub1,sub2 = [fft(filter_ir(y,j,hp,lp,cuts,local[j])) for j,y in enumerate(paths(side))]
         v = main+lag(a)*sub1+lag(b)*sub2
         ceiling = np.abs(main)+np.abs(lag(a)*sub1)+np.abs(lag(b)*sub2)
         loss = np.average(db(ceiling)-db(v), weights=1/F)

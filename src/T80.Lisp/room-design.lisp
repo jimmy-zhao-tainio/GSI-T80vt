@@ -5,18 +5,19 @@
 (defparameter *families* '(:lr24 :lr48 :bw24 :bw48 :lr12 :bw12 :bw6 :bw18 :bw30 :bw36 :bw42))
 
 (defun crossover (&key (stage :fixed) high low (floor-hz 80) (ceiling 160)
-                       (mains :lock) (span 20) (delays '(0 0)) (focus :response))
-  "HIGH and LOW are the measured (family Hz) pair. No inference from acoustics."
+                       (mains :lock) (span 20) (delays nil delays-p) (focus :response))
+  "HIGH and LOW are the measured filters. DELAYS gives one baseline per sub, in capture order."
   (unless (and (member stage '(:fixed :bass :output)) (member mains '(:lock :crossover))
                (member focus '(:response :blend :decay :summation))
                (integerp floor-hz) (<= 40 floor-hz 140)
                (integerp ceiling) (<= floor-hz ceiling 160)
                (integerp span) (<= 0 span 40))
     (error "Check crossover type, floor, span and upper limit"))
-  (unless (and (= 2 (length delays))
-               (every (lambda (ms) (and (realp ms) (<= 0 ms 30)
-                   (< (abs (- ms (/ (round (* ms 50)) 50))) 1d-5))) delays))
-    (error "Baseline sub delays need 0..30 ms in 0.02 ms steps"))
+  (when delays-p
+    (unless (and (plusp (length delays))
+                 (every (lambda (ms) (and (realp ms) (<= 0 ms 30)
+                            (< (abs (- ms (/ (round (* ms 50)) 50))) 1d-5))) delays))
+      (error "Baseline sub delays need 0..30 ms in 0.02 ms steps")))
   (if (eq stage :fixed)
       (when (or high low (not (eq mains :lock))) (error "Fixed means no crossover changes"))
       (progn
@@ -28,8 +29,8 @@
           (error "Main HP below floor. Set the desired HP and measure again"))
         (when (and (eq mains :crossover) (> (second high) ceiling))
           (error "Main HP exceeds protected band"))))
-  (list :stage stage :high high :low low :floor-hz floor-hz :ceiling ceiling
-        :mains mains :span span :delays delays :focus focus))
+  (list* :stage stage :high high :low low :floor-hz floor-hz :ceiling ceiling
+         :mains mains :span span :focus focus (when delays-p (list :delays delays))))
 
 (defun order-of (family) (/ (parse-integer (symbol-name family) :start 2) 6))
 (defun electrical (family hz f high)
@@ -81,14 +82,19 @@
                                     (tan (* pi (/ (second low) 48000d0)))))) 3d0)))))))
 
 (defun delay-valid (design key ms)
-  (let ((old (nth (if (eq key :a) 0 1) (getf design :delays))))
-    (<= -1d-7 (+ old ms) 30.0000001d0)))
+  (let ((i (case key (:a 0) (:b 1) (t key))) (old (getf design :delays)))
+    (and (integerp i) (>= i 0) (or (null old) (< i (length old)))
+         (<= -1d-7 (+ (if old (elt old i) 0) ms) 30.0000001d0))))
 
 (defun retune (p design &key (high (second (getf design :high))) (low (second (getf design :low))))
   "Replace the specified stage. Never lower the main HP or change its slope."
+  (when (and (getf design :delays) (/= (length (getf design :delays)) (length (legs p))))
+    (error "Supply one baseline delay per subwoofer in capture order"))
   (unless (and (admissible design high low)
-               (delay-valid design :a (first (getf p :a))) (delay-valid design :b (first (getf p :b)))
-               (every (lambda (cut) (<= (first cut) (getf design :ceiling))) (getf p :cuts)))
+               (loop for leg in (legs p) for i from 0 always (delay-valid design i (first leg)))
+               (every (lambda (cut) (<= (first cut) (getf design :ceiling))) (getf p :cuts))
+               (loop for bank in (getf p :filters) always
+                 (loop for section in bank always (<= (second section) (getf design :ceiling)))))
     (error "Outside the crossover, delay or protection limits"))
   (let ((trial (copy-list p)))
     (flet ((response (key hz hp)
@@ -156,11 +162,26 @@
          (b (envelope (predict site plan) upper)))
     (list :peak k :before (tail-level a k) :after (tail-level b k) :raw a :plan b)))
 
+(defun shift-output (p index field delta)
+  ;; A common shift preserves the relative settings of the sub array.
+  ;; Reject the entire move if even one output would exceed its limits.
+  (flet ((moved (i leg)
+           (destructuring-bind (ms gain sign) leg
+             (ecase field
+               (:delay (incf ms delta))
+               (:trim (incf gain delta)))
+             (unless (and (<= -6 gain 0) (<= -12 ms 12) (delay-valid (getf p :design) i ms))
+               (return-from shift-output nil))
+             (list ms gain sign))))
+    (if index
+        (with-leg p index (moved index (nth index (legs p))))
+        (with-legs p (loop for leg in (legs p) for i from 0 collect (moved i leg))))))
+
 (defun settle-step (room p)
   ;; Local, level-constrained search. Never consult a held-out response.
   (let* ((sites (getf room :train)) (top (getf room :upper))
          (peaks (loop for site in sites collect (time-peak (envelope (getf site :sum) top))))
-         (d (getf p :design)) (best p))
+         (count (length (legs p))) (best p))
     (labels ((traces (q)
                (let ((factors (transfer q)))
                  (loop for site in sites collect (combine site factors))))
@@ -169,17 +190,16 @@
              (worst (traces)
                (loop for v in traces for k in peaks maximize (tail-level (envelope v top) k))))
       (let* ((original (traces p)) (ref (levels original)) (cost (worst original)))
-        (dolist (key '(:a :b))
-          (destructuring-bind (delay gain sign) (getf best key)
-            (dolist (delta '(-1 -1/2 -1/5 1/5 1/2 1))
-              (let ((ms (+ delay delta)))
-                (when (and (<= -12 ms 12) (delay-valid d key ms))
-                  (let ((q (copy-list best)))
-                    (setf (getf q key) (list ms gain sign))
-                    (let ((trial (traces q)))
-                      (when (every (lambda (a b) (<= a (+ b .15d0))) (levels trial) ref)
-                        (let ((score (worst trial)))
-                          (when (< score cost) (setf cost score best q)))))))))))
+        (flet ((scan (index)
+                 (loop with base = best for delta in '(-1 -1/2 -1/5 1/5 1/2 1)
+                       for q = (shift-output base index :delay delta)
+                       when q do
+                         (let ((trial (traces q)))
+                           (when (every (lambda (a b) (<= a (+ b .15d0))) (levels trial) ref)
+                             (let ((score (worst trial)))
+                               (when (< score cost) (setf cost score best q))))))))
+          (when (> count 2) (scan nil))
+          (dotimes (i count) (scan i)))
         best))))
 
 (defun extremes (values target top)
@@ -188,27 +208,83 @@
         minimize e into lo maximize e into hi
         finally (return (list lo hi))))
 
-(defun summation-step (room p)
+(defun crossover-cost (v target hp top)
+  ;; Same one-octave window as the replay display. An unknown electrical
+  ;; corner has no known crossover band, so retain the full-band checks.
+  (when hp
+    (loop for f from (max 20 (round (/ hp (sqrt 2d0)))) to (min top (round (* hp (sqrt 2d0))))
+          for i = (- f 20) for e = (- (db (aref v i)) (aref target i))
+          sum (/ (* e e) f))))
+
+(defun filter-trials (room p index phase-p limit consider)
+  ;; Only the selected output changes. Screen the first FIT row before
+  ;; constructing a plan or computing the remaining sites and tail envelopes.
+  (let* ((d (getf p :design)) (top (getf room :upper))
+         (banks (or (getf p :filters) '(nil nil))) (bank (nth index banks))
+         (leg (nth index (legs p))) (site (first (getf room :train)))
+         (xf (transfer p)) (fixed (combine site xf (list index)))
+         (source (map 'vector #'* (nth index (getf site :subs)) (nth (1+ index) xf))) (target (getf room :target))
+         (changes
+           (when phase-p
+             (loop for ms from -12 to 12 by 1/2 when (delay-valid d index ms)
+                   collect (cons ms (bins (lambda (f) (phase-at f (- ms (first leg))))))))))
+    (when (>= (+ (length (getf p :cuts)) (length bank)) 10) (return-from filter-trials))
+    (labels
+        ((check (filter pressure ms sign)
+           (when (<= (squared-error fixed target top nil pressure) limit)
+             (let ((trial (with-leg p index (list ms (second leg) (* sign (third leg)))))
+                   (new (copy-list banks)))
+               (setf (nth index new) (append bank (list filter)) (getf trial :filters) new)
+               (funcall consider trial))))
+         (try (filter)
+           (let ((pressure (cascade source (list (coefficients filter)))))
+             (if phase-p
+                 (dolist (change changes)
+                   (let ((shifted (map 'vector #'* pressure (cdr change))))
+                     (check filter shifted (car change) 1)
+                     (check filter (map 'vector #'- shifted) (car change) -1)))
+                 (check filter pressure (first leg) 1)))))
+      (loop for step from 0 to 18 for hz = (round (* 20 (expt 2d0 (/ step 6d0))))
+            while (<= hz top) do
+        (if phase-p
+            (dolist (q '(1/2 1 3/2 2))
+              ;; Limit the all-pass centre group delay to 16 ms.
+              (when (<= (/ (* 2 q) (* pi hz)) .016d0) (try (list :ap hz q))))
+            (dolist (gain '(-1 -3 -5))
+              (dolist (q '(1 3 6)) (try (list :peak hz gain q)))))))))
+
+(defun summation-limits (room p &optional original)
+  ;; For a further section, tighten the per-input limits to the current
+  ;; fit. Keep the 0.15 dB peak/dip allowance anchored to Response so it
+  ;; cannot accumulate over successive stages.
+  (let ((xf (transfer p)) (top (getf room :upper)) (target (getf room :target)))
+    (loop for site in (getf room :train) for i from 0 for prior = (nth i original)
+          for v = (combine site xf)
+          for k = (if prior (fourth prior) (time-peak (envelope (getf site :sum) top)))
+          collect (list site (squared-error v target top)
+                        (if prior (third prior) (extremes v target top))
+                        k (tail-level (envelope v top) k)
+                        (getf (cancellation-at site xf top) :mean-db)
+                        (when prior (crossover-cost v target (getf p :hp) top))))))
+
+(defun summation-step (room p &optional (independent t))
   ;; First fit the response, then try to recover pressure without sacrificing
   ;; response RMS or settling on ANY input. Never trade away a quiet channel.
   (let* ((top (getf room :upper)) (target (getf room :target)) (d (getf p :design))
          (hp (getf p :hp)) (lp (second (getf d :low))) (span (getf d :span))
-         (factors (transfer p)) (best p)
-         (limits
-           (loop for site in (getf room :train)
-                 for v = (combine site factors)
-                 for k = (time-peak (envelope (getf site :sum) top))
-                 collect (list site (squared-error v target top)
-                               (extremes v target top) k (tail-level (envelope v top) k)
-                               (getf (cancellation-at site factors top) :mean-db))))
+         (best p) (count (length (legs p)))
+         (limits (summation-limits room p))
          (score (loop for row in limits maximize (or (sixth row) 0d0))))
     (when (zerop score) (return-from summation-step p))
     (labels
         ((consider (q)
+           (unless q (return-from consider))
            (let ((xf (transfer q)) (cost 0d0))
-             (loop for (site error bounds k tail before) in limits
+             (loop for (site error bounds k tail before band) in limits
                    for v = (combine site xf) do
-               (when (> (squared-error v target top) error) (return-from consider))
+               (when (or (> (squared-error v target top) error)
+                         (and band (> (crossover-cost v target hp top) band)))
+                 (return-from consider))
                (let ((range (extremes v target top)))
                  (when (or (< (first range) (- (first bounds) .15d0))
                            (> (second range) (+ (second bounds) .15d0)))
@@ -219,26 +295,43 @@
                  (setf cost (max cost loss)))
                (when (> (tail-level (envelope v top) k) tail) (return-from consider)))
              (setf best q score cost)))
-         (changes (q da db ga gb)
-           (let* ((a (getf q :a)) (b (getf q :b))
-                  (u (+ (first a) da)) (v (+ (first b) db))
-                  (x (+ (second a) ga)) (y (+ (second b) gb)))
-             (when (and (<= -6 x 0) (<= -6 y 0) (<= -12 u 12) (<= -12 v 12)
-                        (delay-valid d :a u) (delay-valid d :b v))
-               (let ((trial (copy-list q)))
-                 (setf (getf trial :a) (list u x (third a))
-                       (getf trial :b) (list v y (third b)))
-                 (consider trial))))))
+         (scan (q field offsets)
+           ;; Retain the full pair grid. For larger arrays visit the common
+           ;; direction, then each axis. A corner always starts at the fitted
+           ;; trims, whereas a delay pass can build on earlier improvements.
+           (if (= count 2)
+               (loop for x in offsets for a = (shift-output q 0 field x)
+                     when a do (dolist (y offsets) (consider (shift-output a 1 field y))))
+               (progn
+                 (when (> count 2)
+                   (dolist (x offsets) (consider (shift-output q nil field x))))
+                 (dotimes (i count)
+                   (let ((base (if (eq field :trim) q best)))
+                     (dolist (x offsets)
+                       (when (or (= count 1) (not (zerop x)))
+                         (consider (shift-output base i field x))))))))))
       (dolist (corner (if lp
                           (loop for f from (- lp span) to (+ lp span)
                                 when (admissible d hp f) collect f)
                           '(nil)))
-        (let ((q (retune p d :high hp :low corner)))
-          (dolist (x '(-1 0 1)) (dolist (y '(-1 0 1)) (changes q 0 0 x y)))))
+        (scan (retune p d :high hp :low corner) :trim '(-1 0 1)))
       (dolist (step '(1/5 1/25))
-        (let ((q best))
-          (loop for i from -5 to 5 do
-            (loop for j from -5 to 5 do (changes q (* step i) (* step j) 0 0)))))
+        (scan best :delay (loop for i from -5 to 5 collect (* step i))))
+      ;; Keep the best alignment as a fallback. Local sections may only
+      ;; improve it, with no extra electrical gain. Each new section has
+      ;; to recover at least 0.05 dB of mean pressure loss on the worst row.
+      (when (and independent (= count 2))
+        (dolist (phase-p '(t nil))
+          ;; Compare the two outputs against the same starting point.
+          (loop with available = '(0 1) while (and available (>= score .05d0)) do
+            (let ((base best) (start score) chosen)
+              (setf limits (summation-limits room base limits))
+              (dolist (index available)
+                (let ((previous best))
+                  (filter-trials room base index phase-p (second (first limits)) #'consider)
+                  (unless (eq previous best) (setf chosen index))))
+              (when (< (- start score) .05d0) (setf best base score start) (return))
+              (setf available (remove chosen available))))))
       best)))
 
 (defun time-view (site p upper)
@@ -407,8 +500,8 @@
   (let ((file (concatenate 'string (string-right-trim "/\\" (namestring (pathname folder))) "/room.txt")))
     (when (probe-file file)
       (with-open-file (in file :direction :input)
-        (when (equal (read-line in nil nil) "T80 ROOM 3")
-          (parse-design (loop repeat 11 collect (read-line in))))))))
+        (when (equal (project-line in) "T80 ROOM 3")
+          (parse-design (loop repeat 11 collect (project-line in))))))))
 
 (defun filter-sheet (p)
   (let ((r (crossover-settings p)))

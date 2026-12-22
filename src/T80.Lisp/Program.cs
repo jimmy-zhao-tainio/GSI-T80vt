@@ -68,6 +68,8 @@ internal static class Program
         try
         {
             int nextQuery = 0;
+            void Sweep(SweepFrame frame) => wire.WriteLine(JsonSerializer.Serialize(new Reply(Sweep: frame)));
+
             string Search(SearchCall call)
             {
                 var query = new SearchQuery(++nextQuery, call);
@@ -93,7 +95,11 @@ internal static class Program
                     active = interrupt;
                 }
                 Reply reply;
-                try { reply = evaluating ? host.Run(request, interrupt.Token) : new Reply(Error: "Interrupted before evaluation."); }
+                try
+                {
+                    reply = evaluating ? host.Run(request, interrupt.Token, sweep: Sweep)
+                                       : new Reply(Error: "Interrupted before evaluation.");
+                }
                 finally
                 {
                     lock (gate)
@@ -149,6 +155,7 @@ internal sealed class Image
     private readonly Func<SearchCall, string>? search;
 
     private Action<string>? emit;
+    private Action<SweepFrame>? monitor;
 
     public Image(Output writer, Func<SearchCall, string>? search = null, bool batch = false)
     {
@@ -188,7 +195,7 @@ internal sealed class Image
         Numerics.Install();
         Interpolation.Install();
         Calculus.Install(() => cancellation);
-        SurveyAudio.Install(() => cancellation);
+        SurveyAudio.Install(() => cancellation, () => monitor);
         LispLibrary.Load("interpolation");
         LispLibrary.Load("calculus");
         LispLibrary.Load("numerics");
@@ -222,9 +229,11 @@ internal sealed class Image
         SetSpecial("*default-pathname-defaults*", Call("pathname", Environment.CurrentDirectory + Path.DirectorySeparatorChar));
     }
 
-    public Reply Run(Request r, CancellationToken token = default, Action<string>? observe = null)
+    public Reply Run(Request r, CancellationToken token = default, Action<string>? observe = null,
+                     Action<SweepFrame>? sweep = null)
     {
         emit = observe;
+        monitor = r is { Op: "event", Monitor: true } ? sweep : null;
         cancellation = token;
         start = end = 0;
         output.Take();
@@ -253,7 +262,7 @@ internal sealed class Image
             answer = new Reply(Value: output.Take(), Error: reason[..Math.Min(1024, reason.Length)],
                 Offset: start, End: end);
         }
-        finally { editor = null; cancellation = default; emit = null; }
+        finally { editor = null; cancellation = default; emit = null; monitor = null; }
         return answer with { Bindings = [.. bindings], Vi = vi.TakeChanges() };
     }
 

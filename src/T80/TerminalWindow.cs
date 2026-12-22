@@ -272,6 +272,17 @@ internal sealed partial class TerminalWindow : Form
         {
             if (lisp == null || lisp.Busy || vi?.Visible == true) return false;
             canvas.Deselect();
+            if (request.ReplaySubs is { } subs)
+            {
+                string samples = Path.GetDirectoryName(request.Paths[0])!.Replace('\\', '/');
+                string recipe = $"""
+                    (in-package :cl-user)
+                    (let ((*source-directory* "{samples}/") (*arguments* '(:load-only)))
+                      (load (beside-source "room-replay.lisp")))
+                    (room-replay:display (room-replay:experiment nil {subs}))
+                    """;
+                return lisp.Open(null, recipe) && await lisp.Evaluate(fromShell: true);
+            }
             return lisp.Open(request.Paths[0]) && await lisp.Evaluate(fromShell: true);
         }
         if (request.Edit)

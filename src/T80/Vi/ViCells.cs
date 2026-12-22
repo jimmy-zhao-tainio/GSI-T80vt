@@ -168,12 +168,12 @@ internal sealed partial class ViDesk
 
     private void SendCell(Result result, string key, Point? at = null)
     {
-        if (cellEvents < 8) Pending = Send();
+        if (cellEvents < 8 && (!result.RoomSetup || cellEvents == 0)) Pending = Send();
 
         async Task Send()
         {
             cellEvents++;
-            try { await result.Send(key, at); }
+            try { await result.Send(key, at, redraw); }
             finally
             {
                 cellEvents--;

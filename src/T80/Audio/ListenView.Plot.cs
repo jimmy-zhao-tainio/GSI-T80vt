@@ -89,7 +89,7 @@ internal sealed partial class ListenView
     {
         int w = field.Width, h = field.Height;
         double hop = Span / (w - 1d);
-        if (focused && history.Length == 0 && (long)w * bins.Length <= 16 * 1024 * 1024)
+        if (focused && !Sweeping && history.Length == 0 && (long)w * bins.Length <= 16 * 1024 * 1024)
         {
             history = new float[w * bins.Length];
             historyFrames = new long[w];
@@ -105,6 +105,9 @@ internal sealed partial class ListenView
             int slot = (int)((stamp % w + w) % w);
             if (stamps[slot] == stamp) continue;
             long center = (long)Math.Round(stamp * hop);
+            // A sweep fills a fixed time axis from left to right. Never
+            // cache an incomplete FFT window as silence ahead of the mic.
+            if (Sweeping && end < to && center + Plan.Size / 2 > end) continue;
             if (center < first || center > end)
             {
                 levels.AsSpan(slot * h, h).Clear();
@@ -158,7 +161,7 @@ internal sealed partial class ListenView
         for (int i = 0; i < curve.Length; i++)
         {
             curve[i] = Level(i);
-            peaks[i] = listening ? Math.Max(curve[i], peaks[i] - fall) : curve[i];
+            peaks[i] = listening || Sweeping ? Math.Max(curve[i], peaks[i] - fall) : curve[i];
         }
         if (spectrum.Width == 0) return;
         using var g = font.DrawingContext();
@@ -176,7 +179,7 @@ internal sealed partial class ListenView
         line[^1] = new(spectrum.Left, spectrum.Top);
         using var shade = new LinearGradientBrush(spectrum, Color.FromArgb(8,8,8), Color.FromArgb(72,72,72), 0f);
         g.FillPolygon(shade, line);
-        if (listening)
+        if (listening || Sweeping)
         {
             using var memory = new Pen(Color.FromArgb(100,100,100), scale);
             g.DrawLines(memory, hold);
@@ -193,7 +196,8 @@ internal sealed partial class ListenView
         if (Span == 0) Fit(12);
         int gutter = 6 * cell;
         int side = area.Width >= 56 * cell ? area.Width * 23 / 100 : 0;
-        field = new(area.Left, area.Top, area.Width - side - gutter, area.Height - row * 2);
+        int wave = Sweeping && area.Height >= 10 * row ? area.Height / 5 : 0;
+        field = new(area.Left, area.Top, area.Width - side - gutter, area.Height - row * 2 - wave);
         spectrum = new(area.Right - side, field.Top, side, field.Height);
         if (listening)
         {
@@ -203,6 +207,13 @@ internal sealed partial class ListenView
         }
         PreparePlot();
         Waterfall(font);
+        if (Sweeping)
+        {
+            Trace(font, Math.Max(0, tape.End - Plan.Size / 2));
+            Scales(font);
+            SweepReadout(font, area, wave);
+            return;
+        }
         long playhead = Math.Min(sounding.End, sounding.Start + (long)(playClock.Elapsed.TotalSeconds * Rate * Plan.Speed));
         long point = playing ? playhead : probe is { } p && field.Contains(p) ? FrameAt(p.X) :
             listening ? to : Selection is { } s ? (s.Start + s.End) / 2 : (from + to) / 2;

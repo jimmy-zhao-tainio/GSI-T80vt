@@ -19,9 +19,8 @@ Measure one input at one seat per set. Check the predicted sum against the measu
 | WAV file | Outputs reproducing the sweep |
 | --- | --- |
 | `main.wav` | Left main |
-| `sub1.wav` | First sub |
-| `sub2.wav` | Second sub |
-| `sum.wav` | Left main and both subs together |
+| `sub1.wav` through `subN.wav` | Each sub alone, in the same order for every set |
+| `sum.wav` | Left main and all subs together |
 
 Measure the sum twice. Keep both in the REW session. Export the second take as `repeat.wav` alongside `sum.wav` for a repeatability reading in [ROOM](ROOM.md). Repeat with the **right** input and right main before moving the mic. Give each set a directory, e.g. `fit-centre-L`, `fit-centre-R`, `check-side-L`, `check-side-R`.
 

@@ -17,6 +17,7 @@ Click a speaker or a microphone to find its row. Click **IN** or **OUT** to chan
 | Control | Operation |
 | --- | --- |
 | Up, Down, wheel | Select a row |
+| Page Up, Page Down | Move through long lists of outputs and microphone positions |
 | Left, Right | Change its setting, output or position role |
 | I | Cycle a selected main's playback input |
 | N | Replace a name. Type letters and digits, then Down to accept or Delete to cancel |
@@ -24,7 +25,19 @@ Click a speaker or a microphone to find its row. Click **IN** or **OUT** to chan
 
 Assigning an occupied channel swaps the two assignments. Check all channels again after changing the layout. **IN** is the one-based channel in the Windows playback stream. **OUT** is a physical processor output with its own mute control. Compare the numbers with the actual routing in the [Flex HT output panel](https://docs.minidsp.com/product-manuals/flex-ht/signal-flow/output-channels.html). T80 cannot read back the processor's settings.
 
-Select two, three or five programme speakers, zero to two subs and one to nine microphone positions. A new plan starts with two pi60s, two independently driven LaVoce 18s and **one listening position**. Leave the microphone there. ROOM measures five takes for L and five for R. It fits one pair of sub settings to both inputs. A second position is optional. Mark it TEST to inspect a location excluded from the fit. Saved projects retain their layout. Other layouts can collect individual responses and paired sums for [PULSE](LISP.md#pulse) and [A/B](AUDITION.md).
+The processor has eight independently assignable outputs. Each main loudspeaker uses one. The remaining outputs can each drive a subwoofer.
+
+| Programme speakers | Subwoofers |
+| --- | --- |
+| Stereo | 0–6 |
+| Left, centre, right | 0–5 |
+| Five channels | 0–3 |
+
+A new plan starts with two pi60s, two independently driven LaVoce 18s and **one listening position**. Set the subwoofer count to match the available bass channels. Adding a loudspeaker keeps the assignments of the active speakers. Check the output assigned to each new one.
+
+For each input, ROOM measures its main, each subwoofer separately, then the combined response twice. Four subs and two mains require fourteen takes per position. ROOM fits one set of subwoofer settings across the inputs. Keep the microphone fixed throughout each position. Up to nine positions are available. Mark a position **Test** to reserve it for verification.
+
+With no subs, or with **Combined only** selected, ROOM records the sum and repeat for each input. Compare two such recordings with [A/B](AUDITION.md).
 
 ### Crossover
 
@@ -45,13 +58,15 @@ Click the playback and microphone rows to select devices. T80 suggests a single 
 
 **Rehearse** or **D** runs the selected take in memory. Fixed synthetic gains and delays feed the same recovery code used for a recording. The simulation omits the microphone correction. The SIM curve is a signal path check. It cannot predict bass response in the room. **D** again returns to the list.
 
-Select a take with the arrows, wheel or a square in the progress strip. Check the programme input, reference input and microphone position. The reference is R for measurements of L and L for all others. It must reproduce the timing chirps independently. Keep the programme input and reference fixed across each set. Confirm that bass management sends the programme to both subs and that the reference speaker does not reproduce the bass sweep.
+During a take the LISTEN display follows the selected microphone channel before calibration. **MIC** marks a recording and **SIM** a silent rehearsal. The two timing chirps bracket the rising sweep in the spectrogram. The waveform below shares its time axis. Its scale follows the largest sample so far, with a minimum full height of -48 dBFS. **PEAK** reads the actual sample peak in dBFS. The response graph returns automatically after recovery.
+
+Select a take with the arrows, wheel or a square in the progress strip. Check the programme input, reference input and microphone position. The reference is R for measurements of L and L for all others. It must reproduce the timing chirps independently. Keep the programme input and reference fixed across each set. Confirm that bass management sends the programme to every selected subwoofer and that the reference speaker does not reproduce the bass sweep.
 
 | Reading | Processor operation |
 | --- | --- |
-| PLAY OUT | Enable the listed sweep outputs |
-| REF OUT | Keep this full-range output enabled for the reference |
-| MUTE OUT | Mute these other modeled outputs |
+| Enable outputs | Enable the listed sweep outputs |
+| Reference output | Keep this full-range output enabled for the reference |
+| Mute outputs | Mute these other modeled outputs |
 
 Set the mutes manually. Silence any unmodeled paths. Hold position, level and routing fixed throughout the series. Back up the processor preset before changing it.
 
@@ -66,10 +81,10 @@ The signal checks reject weak references, a drift estimate beyond ±500 ppm, nea
 
 ## Read the results
 
-After completing a two-sub design set, click **Results** or press **R** to open ROOM. Backspace returns to the sequence. To reopen the results directly, enter
+After completing **Individual + combined** with at least one subwoofer, click **Results** or press **R** to open ROOM. Backspace returns to the sequence. To reopen the results directly, enter
 
 ```powershell
 room .\living-room
 ```
 
-Inspect **RES** against **REP** on both inputs before fitting with **A**. A large residual relative to repeat variation calls for checking mutes, timing and noise. The [ROOM manual](ROOM.md) covers the fit and the [comparison manual](AUDITION.md) covers measurements of two independent presets. For captures made in other software see [REW import](CAPTURE.md).
+Inspect **RES** against **REP** on each input before fitting with **A**. A large residual relative to repeat variation calls for checking mutes, timing and noise. The [ROOM manual](ROOM.md) covers the fit and the [comparison manual](AUDITION.md) covers measurements of two independent presets. For captures made in other software see [REW import](CAPTURE.md).

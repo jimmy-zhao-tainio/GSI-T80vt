@@ -186,9 +186,9 @@ internal sealed class LispDesk(Transcript transcript, Action redraw) : IDisposab
     internal async Task Event(Result result, string key, Point? at = null)
     {
         // Never queue another arm or trigger behind an acquisition.
-        if (inFlight >= 8 || (result.RoomSetup && Busy && key is "A" or "SPACE" or "K" or "CLICK")) return;
+        if (inFlight >= 8 || (result.RoomSetup && Busy && key is "A" or "SPACE" or "K" or "CLICK" or "D")) return;
         inFlight++;
-        try { await result.Send(key, at); }
+        try { await result.Send(key, at, redraw); }
         finally { inFlight--; if (!closed) redraw(); }
     }
 

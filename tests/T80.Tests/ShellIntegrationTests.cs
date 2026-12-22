@@ -25,15 +25,23 @@ public sealed class ShellIntegrationTests
                 room -Setup
                 room -Setup '.\B [2] $(3)'
                 room -Simulate
-                exit 17
+                room -Simulate -Subs 1
+                room -Simulate -Subs 4
+                room -Simulate -Subs 6
+                try { room -Simulate -Subs 7; exit 1 } catch {}
+                try { room -Subs 3 } catch { exit 17 }
+                exit 1
                 """);
             Assert.Equal(["demo", path, Path.Combine(temp.FullName, "living-room"), Path.Combine(temp.FullName, "B [2] $(3)")],
                 requests.Take(4).Select(r => r.Room));
             Assert.Equal([false, false, true, true], requests.Take(4).Select(r => r.Setup));
-            var simulation = Assert.Single(requests.Skip(4));
-            Assert.True(simulation.RunLisp);
-            Assert.Equal(Path.Combine(AppContext.BaseDirectory, "samples", "room-replay.lisp"),
-                         Assert.Single(simulation.Paths));
+            Assert.Equal(new int?[] { null, 1, 4, 6 }, requests.Skip(4).Select(r => r.ReplaySubs));
+            Assert.All(requests.Skip(4), simulation =>
+            {
+                Assert.True(simulation.RunLisp);
+                Assert.Equal(Path.Combine(AppContext.BaseDirectory, "samples", "room-replay.lisp"),
+                             Assert.Single(simulation.Paths));
+            });
             Assert.False(Directory.Exists(Path.Combine(temp.FullName, "living-room")));
         }
         finally { temp.Delete(true); }

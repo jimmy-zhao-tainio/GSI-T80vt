@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using DotCL;
@@ -11,17 +12,91 @@ namespace T80.Lisp;
 // output streams on a single render clock, leaving the mic clock independent.
 internal static class SurveyAudio
 {
-    private const int Rate = 48000, Margin = Rate * 2 / 5;
+    private const int Rate = 48000, Margin = Rate * 2 / 5, Packet = Rate / 30;
 
-    internal static void Install(Func<CancellationToken> cancellation)
+    internal static void Install(Func<CancellationToken> cancellation, Func<Action<SweepFrame>?> monitor)
     {
         Register("%survey-devices", args => args.Length == 0 ? Devices() :
             throw new ArgumentException("Expected no arguments."));
-        Register("%survey-take", args => args is [string output, string input, var test, var reference,
-            var mic, LispVector probe, LispVector markers]
-            ? Take(output, input, ViSearch.Index(test), ViSearch.Index(reference), ViSearch.Index(mic),
-                   Numerics.Samples(probe), Numerics.Samples(markers), cancellation())
-            : throw new ArgumentException("Expected two device IDs, three channels and two sample vectors."));
+        Register("%survey-take", args =>
+        {
+            if (args is not [string output, string input, var test, var reference, var mic,
+                             LispVector probe, LispVector markers, .. var tail] ||
+                tail is not ([] or [string]))
+                throw new ArgumentException("Expected two device IDs, three channels, two sample vectors and an optional label.");
+            return Take(output, input, ViSearch.Index(test), ViSearch.Index(reference), ViSearch.Index(mic),
+                        Numerics.Samples(probe), Numerics.Samples(markers), cancellation(),
+                        tail.Length == 0 ? null : monitor(), tail.Length == 0 ? "" : (string)tail[0]!);
+        });
+        Register("%survey-preview", args =>
+        {
+            if (args is not [LispVector mic, string label])
+                throw new ArgumentException("Expected a sample vector and a label.");
+            if (monitor() is not { } send) return null;
+            var token = cancellation();
+            token.ThrowIfCancellationRequested();
+            if (mic.Length > 10 * Rate + 2 * Margin)
+                throw new ArgumentException("Preview exceeds maximum survey duration.");
+            var samples = Numerics.Samples(mic);
+            if (samples.Any(x => !float.IsFinite((float)x)))
+                throw new ArgumentException("Expected finite 32-bit samples.");
+            Stream(samples, label, send, token);
+            return null;
+        });
+    }
+
+    // The Lisp evaluator cannot issue a search query or finish its reply until
+    // this producer has joined. No writes or allocations on the audio thread.
+    private sealed class CaptureMonitor : IDisposable
+    {
+        private readonly Task pump;
+        private readonly int total;
+        private volatile int available;
+
+        internal CaptureMonitor(double[] samples, string label, Action<SweepFrame> send, CancellationToken token)
+        {
+            total = samples.Length;
+            pump = Task.Run(() => Stream(samples, label, send, token, this));
+        }
+
+        internal void Publish(int count) => available = count;
+        internal int Available => available;
+
+        public void Dispose()
+        {
+            if (available < total) available = -1; // abort without waiting for missing samples
+            pump.GetAwaiter().GetResult();
+        }
+    }
+
+    private static void Stream(double[] samples, string label, Action<SweepFrame> send,
+                               CancellationToken token, CaptureMonitor? capture = null)
+    {
+        var clock = Stopwatch.StartNew();
+        for (int offset = 0; offset < samples.Length; offset += Packet)
+        {
+            int count = Math.Min(Packet, samples.Length - offset), end = offset + count;
+            if (capture != null)
+            {
+                // Only the published prefix is immutable. A slow reader can catch
+                // up from that same recording without any audio queue or drops.
+                while (capture.Available < end)
+                {
+                    if (capture.Available < 0 || token.IsCancellationRequested) return;
+                    Thread.Sleep(5);
+                }
+            }
+            else
+            {
+                int wait = (int)Math.Ceiling(1000d * end / Rate - clock.Elapsed.TotalMilliseconds);
+                if (wait > 0) token.WaitHandle.WaitOne(wait);
+            }
+            token.ThrowIfCancellationRequested();
+            var bytes = new byte[count * sizeof(float)];
+            for (int i = 0; i < count; i++)
+                BinaryPrimitives.WriteSingleLittleEndian(bytes.AsSpan(i * sizeof(float)), (float)samples[offset + i]);
+            send(new SweepFrame(label, capture == null, offset, samples.Length, bytes));
+        }
     }
 
     private static LispVector Devices()
@@ -60,7 +135,8 @@ internal static class SurveyAudio
     }
 
     private static LispVector Take(string output, string input, int test, int reference, int mic,
-                                   double[] probe, double[] markers, CancellationToken token)
+                                   double[] probe, double[] markers, CancellationToken token,
+                                   Action<SweepFrame>? send, string label)
     {
         if (string.IsNullOrWhiteSpace(output) || string.IsNullOrWhiteSpace(input) || input == output)
             throw new ArgumentException("Select distinct render and capture devices.");
@@ -80,11 +156,13 @@ internal static class SurveyAudio
         using var capture = microphone.AudioClient;
         Open(speaker, render, DataFlow.Render, Math.Max(test, reference));
         Open(microphone, capture, DataFlow.Capture, mic);
-        return Numerics.Vector(Transfer(render, capture, test - 1, reference - 1, mic - 1, probe, markers, token));
+        return Numerics.Vector(Transfer(render, capture, test - 1, reference - 1, mic - 1,
+                                        probe, markers, token, send, label));
     }
 
     private static double[] Transfer(AudioClient render, AudioClient capture, int test, int reference, int mic,
-                                     double[] probe, double[] markers, CancellationToken token)
+                                     double[] probe, double[] markers, CancellationToken token,
+                                     Action<SweepFrame>? send, string label)
     {
         int inputs = capture.MixFormat.Channels, outputs = render.MixFormat.Channels;
         int capacity = render.BufferSize;
@@ -93,6 +171,7 @@ internal static class SurveyAudio
         var packet = new float[capture.BufferSize * inputs];
         var block = new float[capacity * outputs]; // untouched channels remain silent
         var recorded = new double[probe.Length + 2 * Margin];
+        using var monitor = send == null ? null : new CaptureMonitor(recorded, label, send, token);
         int received = 0, sent = 0;
         var elapsed = Stopwatch.StartNew();
         var timeout = TimeSpan.FromSeconds(probe.Length / (double)Rate + 4);
@@ -121,6 +200,7 @@ internal static class SurveyAudio
                         received += count;
                     }
                     finally { source.ReleaseBuffer(frames); }
+                    monitor?.Publish(received);
                 }
                 else Thread.Sleep(2);
 

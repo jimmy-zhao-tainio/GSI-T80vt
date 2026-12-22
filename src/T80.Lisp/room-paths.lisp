@@ -21,11 +21,18 @@
                 collect (list label site))
         (list (list "Main" selected)))))
 
+(defun sub-ink (j)
+  (nth (mod (1- j) 6) '(248 142 201 107 228 174)))
+
+(defun focused-sub (name)
+  (when (and name (eql 0 (search "Sub " name))) (parse-integer name :start 4)))
+
 (defun path-series (room selected p before prediction &optional replay)
   ;; Solo levels are for the unattenuated input. Paired mains share this
   ;; magnitude display only. Each prediction has its own timing reference.
   (let* ((ref (getf room :reference-db)) (mains (seat-mains (getf room :sites) selected))
          (factors (transfer p)))
+    (check-paths selected factors)
     (flet ((relative (v) (map 'vector (lambda (z) (- (db z) ref)) v))
            (change (name v ink)
              (list name (map 'vector #'db v) ink :line v)))
@@ -33,12 +40,13 @@
         (append (loop for (name site) in mains for ink in '(255 145 206 174 114)
                       for kind in '(:line :line :dots :line :dots)
                       collect (list name (relative (getf site :main)) ink kind))
-                (list (list "Sub 1" (relative (getf selected :a)) 240 :marked)
-                      (list "Sub 2" (relative (getf selected :b)) 142 :marked)))
-        (list (change (if (cdr mains) "Mains" "Main")
-                      (or (third factors) (make-array 141 :initial-element 1d0)) 169)
-              (change "Sub 1" (first factors) 255)
-              (change "Sub 2" (second factors) 133))
+                (loop for v in (getf selected :subs) for j from 1
+                      collect (list (format nil "Sub ~D" j) (relative v)
+                                    (sub-ink j) :marked)))
+        (cons (change (if (cdr mains) "Mains" "Main")
+                      (or (first factors) (make-array 141 :initial-element 1d0)) 169)
+              (loop for v in (rest factors) for j from 1
+                    collect (change (format nil "Sub ~D" j) v (sub-ink j))))
         (append (list (list "Before" (relative before) 125 :line)
                       (list "Projected" (relative prediction) 255 :strong))
                 (when replay (list (list "Replay" (relative replay) 235 :rings)))
@@ -56,15 +64,31 @@
                         return d finally (return (ceiling (- hi lo) 4)))))
       (list (* step (floor lo step)) (* step (ceiling hi step)) step))))
 
-(defun path-legend-y (panel count n)
-  (let ((height (nth panel '(156 112 139))))
-    (+ (nth panel '(17 200 343)) (* (+ n 1/2) (/ height count)) 9)))
+(defun path-bands (series)
+  ;; Reserve a full VGA line per correction even on the six-sub layout.
+  (case (length (second series))
+    ((2 3 4) '((17 171) (200 311) (343 475)))
+    (5 '((17 171) (200 326) (355 475)))
+    (6 '((17 150) (178 330) (357 475)))
+    (t '((17 141) (167 344) (370 475)))))
 
-(defun path-pick (series focus y)
-  (loop for curves in series for panel from 0 do
+(defun path-columns (panel count)
+  (if (and (zerop panel) (> count 6)) 2 1))
+
+(defun path-legend-y (band columns count n)
+  (+ (first band) (* (1+ (floor n columns)) (/ (- (second band) (first band)) (ceiling count columns)))))
+
+(defun path-pick (series focus y &optional (x 810))
+  (loop for curves in series for panel from 0 for band in (path-bands series)
+        for cols = (path-columns panel (length curves)) do
     (loop for (name) in curves for n from 0
-          when (< (abs (- y (path-legend-y panel (length curves) n))) 10) do
+          when (and (or (= cols 1) (= (mod n 2) (if (< x 965) 0 1)))
+                    (< (abs (- y (path-legend-y band cols (length curves) n))) 11)) do
             (return-from path-pick (unless (equal name focus) name)))))
+
+(defun compact-source (name)
+  (or (first (find name *main-ids* :key #'second :test #'equal))
+      (let ((n (focused-sub name))) (if n (format nil "S~D" n) name))))
 
 (defun path-focus (name focus)
   ;; A single electrical correction serves all of the mains.
@@ -73,8 +97,8 @@
         (and (equal name "Mains") (main-p focus))
         (and (equal focus "Mains") (main-p name)))))
 
-(defun path-panel (panel curves hz title detail focus)
-  (let* ((top (nth panel '(17 200 343))) (bottom (nth panel '(171 311 475)))
+(defun path-panel (panel curves hz title detail focus band)
+  (let* ((top (first band)) (bottom (second band)) (cols (path-columns panel (length curves)))
          (i (- hz 20)) (x (position-x hz)) (marked (remove-if-not (lambda (c) (path-focus (first c) focus)) curves)))
     (destructuring-bind (lo hi step) (path-range panel curves)
       (labels ((y (v) (- bottom (* (- bottom top) (/ (- v lo) (- hi lo)))))
@@ -92,7 +116,7 @@
                (spacing (kind) (case kind (:dots 6) (:rings 22) (t 0)))
                (trace-one (curve)
                  (destructuring-bind (name values ink kind &optional phases) curve
-                   (declare (ignore phases))
+                   (declare (ignore name phases))
                    (let ((stride (spacing kind)) (last-x -100))
                      (draw (loop for f from 20 for v across values for u = (position-x f)
                                  when (>= (- u last-x) stride) collect (list (setf last-x u) (y v)))
@@ -108,28 +132,33 @@
         (scope-label 1040 top detail :align :right :ink 189)
         (scope-label 1130 top "dB" :align :right :ink 189)
         (loop for curve in curves for (name values ink kind phases) = curve
-              for n from 0 for cy = (path-legend-y panel (length curves) n)
+              for n from 0 for cy = (path-legend-y band cols (length curves) n)
+              for left = (+ 810 (* 169 (mod n cols)))
+              for right = (if (= cols 1) 1130 (+ left 151))
               for tone = (cond ((member curve marked) 255) (marked 114) (t (max ink 156))) do
           (unless (member curve marked) (trace-one curve))
           (draw (case kind
                   (:rings (list (list 814 cy) (list 829 cy) (list 844 cy)))
-                  (:dots (loop for u from 810 to 846 by 6 collect (list u cy)))
-                  (t (list (list 810 cy) (list 846 cy))))
+                  (:dots (loop for u from left to (+ left (if (= cols 1) 36 23)) by 6 collect (list u cy)))
+                  (t (list (list left cy) (list (+ left (if (= cols 1) 36 23)) cy))))
                 kind (if (member curve marked) 255 ink))
-          (when (member curve marked) (scope-line 798 (- cy 7) 798 (+ cy 7) 255))
-          (scope-label 862 cy name :align :left :ink tone)
+          (when (member curve marked) (scope-line (- left 9) (- cy 7) (- left 9) (+ cy 7) 255))
+          (if (= cols 1)
+              (scope-label 862 cy name :align :left :ink tone)
+              (scope-label (+ left 33) cy (compact-source name) :align :left :ink tone))
           (when phases
             (scope-label 1040 cy (round (* (/ 180d0 pi) (phase (aref phases i))))
                          :align :right :ink tone))
           (let ((v (aref values i)))
-            (scope-label 1130 cy (format nil "~,2F" (if (< (abs v) .005d0) 0d0 v))
+            (scope-label right cy (format nil "~,2F" (if (< (abs v) .005d0) 0d0 v))
                          :align :right :ink tone)))
         (mapc #'trace-one marked)))))
 
 (defun path-view (series hz route focus)
-  (path-panel 0 (first series) hz "ISOLATED" (format nil "~D Hz" hz) focus)
-  (path-panel 1 (second series) hz "CORRECTION" "Phase deg" focus)
-  (path-panel 2 (third series) hz "SUM" route focus)
+  (let ((bands (path-bands series)))
+    (path-panel 0 (first series) hz "ISOLATED" (format nil "~D Hz" hz) focus (first bands))
+    (path-panel 1 (second series) hz "CORRECTION" "Phase deg" focus (second bands))
+    (path-panel 2 (third series) hz "SUM" route focus (third bands)))
   (scope-label 31 498 "Hz" :align :right)
   (dolist (f '(20 25 32 40 50 63 80 100 125 160))
     (scope-line (position-x f) 475 (position-x f) 481 133)

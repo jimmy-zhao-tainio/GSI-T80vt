@@ -111,7 +111,7 @@ internal sealed record ListenInput(int Rate, double LowHz, double HighHz, string
 
 internal sealed record Request(string Op, string Source = "", int Handle = 0, string Key = "",
     int X = 0, int Y = 0, string Part = "", string Directory = "", ViContext? Editor = null,
-    SearchAnswer? Answer = null, ViHistoryData? History = null, ListenInput? Audio = null);
+    SearchAnswer? Answer = null, ViHistoryData? History = null, ListenInput? Audio = null, bool Monitor = false);
 
 // Offsets are measured in the LF-normalized source. Each splice addresses
 // the result of earlier splices in the same invocation.
@@ -130,6 +130,10 @@ internal sealed record BoundaryAction(string Reading, BoundaryRef X, BoundaryRef
 
 internal sealed record ViBinding(bool Command, string Key, string? Action);
 
+// A transient progress message for a single ROOM event. Offsets and totals
+// count mono 48 kHz samples. Only the terminal reply owns a view or handle.
+internal sealed record SweepFrame(string Label, bool Simulated, int Offset, int Total, byte[] Samples);
+
 internal sealed record Reply(string Value = "", Panel? View = null, int Handle = 0, string? Error = null,
     int Offset = 0, int End = 0, string[]? Bindings = null, string? Replacement = null,
-    ViBinding[]? Vi = null, ViUpdate? Editor = null, SearchQuery? Query = null);
+    ViBinding[]? Vi = null, ViUpdate? Editor = null, SearchQuery? Query = null, SweepFrame? Sweep = null);

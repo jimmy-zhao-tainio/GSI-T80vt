@@ -212,7 +212,7 @@ lisp .\samples\network.lisp
 
 ### Room correction
 
-ROOM calculates correction settings for two independently driven subwoofers from measurements at the listening position.
+ROOM calculates correction settings for independently driven subwoofers from measurements at the listening position.
 
 ![ROOM showing the individual loudspeaker responses, proposed corrections and combined response in a simulated room.](docs/images/room-paths.png)
 
