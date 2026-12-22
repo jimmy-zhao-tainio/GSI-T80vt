@@ -58,6 +58,40 @@ Individual traces can be selected, superimposed and measured against a common re
 
 [Common Lisp](LISP.md) · [Numerical methods](MATH.md) · [Graphs](GRAPH.md)
 
+## Room correction
+
+ROOM uses measurements taken at the listening position to calculate crossover, delay, polarity, level and equalization settings for two independently driven subwoofers.
+
+![ROOM showing the response of four loudspeakers, the corrections and their combined effect at 106 Hz.](docs/images/room-paths.png)
+
+The upper graph shows the individual responses of two main loudspeakers and two subwoofers in a simulated room. The centre graph shows the proposed corrections.
+
+At 106 Hz the correction reduces the level of the first subwoofer by 1.95 dB and increases that of the second by 1.05 dB. Both main loudspeakers retain their original settings.
+
+The change in relative phase reduces cancellation at the listening position. The combined level rises by 9.50 dB.
+
+The white line in the lower graph is the predicted response. The circles represent a second measurement with all four loudspeakers operating together.
+
+The example above is the **Paths** view of `room -Simulate`.
+
+[Room correction](ROOM.md) · [Measurement setup](SETUP.md) · [Simulation](samples/room-replay.lisp)
+
+## Weather
+
+The `weather` command displays wind, temperature and atmospheric pressure on an interactive globe. The graphs on the right show the hourly forecast for the selected location.
+
+![Sea-level pressure over the North Atlantic, with the maximum wind speed selected in the forecast for Reykjavík.](docs/images/weather.png)
+
+The contours above show sea-level pressure over the North Atlantic at intervals of 4 hPa. A single cursor selects the hour on all four graphs.
+
+In the forecast for Reykjavík, wind speed reaches a maximum of 12.1 m/s at 11:00 on 24 December. Pressure continues to fall for another eight hours, reaching 959.1 hPa at 19:00.
+
+As magnification increases, the globe flattens into a local map. Selecting another location keeps the cursor at the same instant, expressed in local time.
+
+The Common Lisp program defining the graphs and keyboard controls can be edited in Vi while the instrument is running.
+
+[Weather manual](TERMINAL.md#weather) · [Common Lisp program](src/T80.Lisp/weather.lisp) · [NOAA GFS](https://registry.opendata.aws/noaa-gfs-bdp-pds/) · [Open-Meteo](https://open-meteo.com/)
+
 ## Static code analysis
 
 T80vt includes a collection of instruments for examining the structure, relationships and evolution of source code.
