@@ -18,7 +18,7 @@
           (when (or failure (null output))
             (error "Failed to compile ~A" source))
           ;; SCOPE expands through helpers defined alongside the macro.
-          (when (member source '("instrument.lisp" "weather-api.lisp") :test #'string=)
+          (when (member source '("instrument.lisp" "weather-api.lisp" "pulse.lisp" "room.lisp") :test #'string=)
             (load output)))))
     ;; The window can open the same weather program without starting a worker.
     (let ((plan nil))

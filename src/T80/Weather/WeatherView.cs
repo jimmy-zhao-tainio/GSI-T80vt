@@ -6,7 +6,7 @@ internal enum WeatherLayer { Wind, Temperature, Pressure, Radar }
 
 // The station forecast and the world map have independent clocks. Expose
 // the actual valid time of each source, including while loading a new frame.
-internal sealed class WeatherView(string place, Action redraw) : IDisposable
+internal sealed class WeatherView(string place, Action redraw) : LiveView("weather", WeatherProgram.Source)
 {
     private readonly WeatherMap map = new(0, 0);
     private readonly WeatherField field = new();
@@ -17,8 +17,8 @@ internal sealed class WeatherView(string place, Action redraw) : IDisposable
     private DateTimeOffset[] frames = [];
     private int frame, now, index;
     internal WeatherProgram Program { get; private set; } = WeatherProgram.Default;
-    internal string Source { get; private set; } = WeatherProgram.Source;
-    internal bool IsDisposed => disposed;
+    internal override void ApplySource(string source, string value) => Apply(WeatherProgram.Parse(value), source);
+    internal override bool IsDisposed => disposed;
     private WeatherLayer layer = WeatherProgram.Default.Layers[0];
     private bool disposed, paused, scrub, focused = true;
     private Point? probe, pick;
@@ -31,7 +31,7 @@ internal sealed class WeatherView(string place, Action redraw) : IDisposable
     private GfsGrid? wind;
     private RadarFrame? echo;
     private readonly Dictionary<DateTimeOffset, GfsGrid> cache = new();
-    internal bool Animating => focused && (!paused || field.Transitioning) && layer == WeatherLayer.Wind && wind != null;
+    internal override bool Animating => focused && (!paused || field.Transitioning) && layer == WeatherLayer.Wind && wind != null;
     internal WeatherLayer Layer => layer;
     internal Hour? Selected => forecast?.Hours[index];
     internal bool Local => map.Local;
@@ -228,7 +228,7 @@ internal sealed class WeatherView(string place, Action redraw) : IDisposable
         UpdateMap();
     }
 
-    internal void SetFocus(bool active)
+    internal override void SetFocus(bool active)
     {
         focused = active;
         if (active) return;
@@ -239,7 +239,7 @@ internal sealed class WeatherView(string place, Action redraw) : IDisposable
         if (wind != null) cache[wind.Valid] = wind;
     }
 
-    internal void Key(Keys key)
+    internal override void Key(Keys key)
     {
         if (key is >= Keys.D1 and <= Keys.D4)
         {
@@ -365,7 +365,7 @@ internal sealed class WeatherView(string place, Action redraw) : IDisposable
         return position + $"   {temp:0.0} C   {from:000} {speed:0.0} m/s   {pressure:0.0} hPa";
     }
 
-    internal void Draw(VgaSurface font, Rectangle area)
+    internal override void Draw(VgaSurface font, Rectangle area)
     {
         int w = font.CellWidth, h = font.CellHeight;
         if (area.Width < 8 * w || area.Height < h) return;
@@ -426,7 +426,7 @@ internal sealed class WeatherView(string place, Action redraw) : IDisposable
         if (right > 0) font.Print(source, area.Right - right, footer, right, Black, White);
     }
 
-    public void Dispose()
+    public override void Dispose()
     {
         StopPlayback();
         disposed = true;

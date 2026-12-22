@@ -96,6 +96,88 @@ The command uses the public [Open-Meteo](https://open-meteo.com/en/terms) and [R
 
 Local place names and coordinates come from [GeoNames](https://www.geonames.org/) ([cities500](https://download.geonames.org/export/dump/cities500.zip), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)). The [settlement index](tools/weather-places.py) filters and ranks the entries, rounds coordinates and uses alternate spellings for names outside the VGA character set. Zooming and panning use the embedded index.
 
+## Listen
+
+```powershell
+listen
+listen -Mic
+listen -Demo
+```
+
+`listen` reads the default Windows multimedia **playback** device through WASAPI loopback. It mixes the channels to mono and keeps the last 60 seconds in memory. All programs playing on that device contribute to the signal. If the shell already defines `listen`, use `Start-T80Listen`.
+
+`listen -Mic` selects the default Windows multimedia input device. `MIC LIVE` indicates active capture. Press Space for `MIC HOLD` or Q to return to the prompt. The source stays with that block. Starting `listen` again uses playback audio. T80 keeps the record in memory and writes no audio file.
+
+`listen -Demo` opens a twelve-second calibration recording generated in memory. Two sweeps cross a sequence of notes and short broadband pulses. It uses no input device. Draw a rectangle around part of the upper sweep, press **P**, then compare with **A** over the same time interval.
+
+Time runs to the right, with zero at the end of the record. Frequency increases upwards in Hz. The two displays share the frequency scale. Brightness on the left and distance to the right measure the level of a Fourier component. The right trace follows the pointer, playback cursor or live input. A fading contour retains recent peaks during capture. At 48 kHz a 4,096-sample Hann window spans about 85 ms, with 11.72 Hz between bins.
+
+| Control | Operation |
+| --- | --- |
+| Space | Hold the record or resume capture. In the demo, play or stop. |
+| Drag on the spectrogram | Hold and select a time and frequency interval. Draw horizontally for time alone or vertically for a band across the visible interval. |
+| **P**, **A** | Play the selected band, or the same passage at full bandwidth. With no selection, play the visible interval. Press either key during playback to stop. |
+| `,`, `.` | Halve or double playback speed between 0.5x and 2x. A phase vocoder preserves pitch. |
+| **H** | Mark the estimated fundamental and its harmonics. Click the spectrum at the right to supply a fundamental. |
+| `[`, `]`, **G** | Change display gain in 3 dB steps or restore zero gain. Minus and plus also adjust gain. Playback level is independent of gain. |
+| Drag vertically on the right spectrum | Expand that band to fill both displays. The status line reads the limits during the drag. |
+| **B** | Enter a band in Hz, for example `300-3400` or `300 3.4k`. Press Enter to apply. **B** then Enter restores the full frequency scale. Esc cancels. |
+| Wheel over the right spectrum, Shift+wheel over the spectrogram | Zoom frequency about the pointer. Up and Down pan in frequency. |
+| Wheel over the spectrogram | Hold and zoom both axes. Ctrl limits zoom to time. |
+| Right drag, arrows | Pan the held record. |
+| **Z**, **0**, Delete | Magnify the selection, fit the record, clear the selection. |
+| **F6** | Hold and open [listen.lisp](LISP.md#listen) in Vi. **F5** sends the selected samples to Lisp and applies the program. |
+| Enter, **Q** or Esc | Enter toggles the full window. Q or Esc stops capture and playback and returns to the prompt. |
+
+Wheel up magnifies and wheel down zooms out. When the scale starts at 0 Hz, zoom anywhere in the first 100 Hz to keep zero at the bottom. Frequency adjustments keep live capture running and preserve the time window and any playback selection. Zoom changes the scale. For finer frequency resolution, press F6, increase the FFT `:size` and press F5. The status line shows Hz per bin at high magnification.
+
+A held block remains available in scrollback. Click it to resume inspection. Space appends new samples to the held record, omitting the time spent on hold. Changing sample rate starts a new record. The selected band is resolved to the nearest FFT bins. Short events can extend past a drawn boundary by part of a window.
+
+## Pulse
+
+```powershell
+pulse
+pulse '.\left sub.wav'
+```
+
+`pulse` opens a silent experiment. `SIM` runs a synthetic box and crossover with two resonances and a reflection. For `IR`, supply a mono impulse response exported as a WAV file. File trials open with zero cut. The experiment runs in the local Lisp image. It leaves the audio devices and processor settings alone.
+
+Press **A** at 42 Hz, then **D**. The first resonance changes considerably. Move to 73 Hz with the cursor and read the second one with the same filter.
+
+| Control | Operation |
+| --- | --- |
+| Left, Right, wheel | Move the burst in 1 Hz steps |
+| Click the lower plot | Select a burst frequency on the logarithmic axis |
+| F | Move the filter centre to the burst |
+| Up, Down | Raise or lower the filter gain in 1 dB steps from −12 to 0 dB |
+| Page Up, Page Down | Increase or decrease Q |
+| A | Compare bypass and twenty cuts at the current burst frequency |
+| B | Bypass or restore the cut |
+| D | Exchange the magnitude plot for a series of burst tests with the cut held fixed |
+| F6, F5 | Edit the Lisp experiment, run it again |
+| Q, Esc | Return to the prompt |
+
+`DRIVE` is the input burst. `RAW` and `EQ` predict acoustic output before and after the trial filter on one vertical scale. The vertical line marks the end of the burst. `TAIL` compares the energy after that line to the energy during the burst for each trace. `ACTIVE` reports the change in energy during the burst itself.
+
+In `MAG`, the dim line shows the original response relative to its highest plotted bin. White shows the prediction on the same scale. In `TAIL`, each dim point and white point show the two energy ratios at a single test frequency. Editing the filter returns to `MAG`. The short horizontal mark above the plot indicates filter centre.
+
+For gate timing, file formats and repeatable batch experiments see [Pulse in Lisp](LISP.md#pulse).
+
+## Room
+
+```powershell
+room
+room -Simulate
+room -Setup .\living-room
+room .\living-room
+```
+
+[Setup](SETUP.md) draws the speaker layout, assigns channels and prepares a sequence of measurements. On the Measure page, **Rehearse** tests one path silently. **Arm** followed by **Play sweep** plays and records a real sweep.
+
+`room` opens a silent five-position model. `room -Simulate` runs a [one-seat virtual playback experiment](ROOM.md#virtual-playback) through the sweep recorder and compares five proposed presets. The same [Lisp instrument](ROOM.md) accepts [measured responses](CAPTURE.md) from both mains and two independently driven subs. Measurement folders open in **SUM**, which compares the measured sum with the three paths added using their measured phase and magnitude. **C** switches between SUM and PLAN. **X** opens the [crossover controls](CROSSOVER.md). **A** fits a common plan for both inputs, **D** shows settling, **V** shows cancellation, **P** reads the settings and **Q** leaves the display. The processor remains under manual control.
+
+Run `lisp .\samples\compare-room.lisp` from the output directory to examine a [paired A/B experiment](AUDITION.md). **M** exchanges the recorded levels and a common level match.
+
 ## Data inspector
 
 At the T80 PowerShell prompt, measure the files below the current directory.

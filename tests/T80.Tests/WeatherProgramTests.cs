@@ -45,27 +45,27 @@ public sealed class WeatherProgramTests
     {
         using var image = new LispSession();
         using var transcript = new Transcript(new TerminalScreen(120, 35));
-        using var vi = new ViDesk(image, () => { }) { FocusWeather = transcript.FocusWeather };
+        using var vi = new ViDesk(image, () => { }) { FocusLive = transcript.FocusLive };
         var first = new WeatherView("Stockholm", () => { });
         var reading = Reading();
         first.SetForecast(reading, Noon);
-        transcript.InsertWeather(first);
+        transcript.InsertLive(first);
         first.Key(Keys.L);
         first.Key(Keys.Oemplus);
         first.Key(Keys.Right);
         var zoom = first.Magnification;
         Assert.True(zoom > 28);
         Assert.Equal(Noon.AddHours(1), first.Selected!.Time);
-        vi.Open(weather: first);
+        vi.Open(live: first);
         var doc = vi.Panes.Current.Document;
         Assert.False(doc.Dirty);
         Assert.Equal(first.Source, doc.Text.ToString());
 
         var second = new WeatherView("Oslo", () => { });
-        transcript.InsertWeather(second);
-        vi.Open(weather: second);
+        transcript.InsertLive(second);
+        vi.Open(live: second);
         Assert.NotSame(doc, vi.Panes.Current.Document);
-        vi.Open(weather: first);
+        vi.Open(live: first);
         Assert.Same(doc, vi.Panes.Current.Document);
         var source = "(let ((n (+ 1 2)))\n" + first.Source
             .Replace("trace :pressure", "trace (wx:change :pressure n)")
@@ -87,7 +87,7 @@ public sealed class WeatherProgramTests
         first.Key(Keys.K);
         Assert.Equal(Noon, first.Selected.Time);
 
-        vi.Open(weather: first);
+        vi.Open(live: first);
         Assert.Same(doc, vi.Panes.Current.Document);
         var installed = first.Program;
         await Run(vi, source.Replace(":pressure n", ":wind-direction n"));

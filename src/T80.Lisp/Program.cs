@@ -140,6 +140,7 @@ internal sealed class Image
     private readonly Dictionary<int, object> views = [];
     private readonly HashSet<string> bindings = [];
     private readonly ViBindings vi = new();
+    private readonly Listening listening = new();
     private ViInvocation? editor;
     private ViHistoryData history = new([], []);
     private CancellationToken cancellation;
@@ -187,9 +188,15 @@ internal sealed class Image
         Numerics.Install();
         Interpolation.Install();
         Calculus.Install(() => cancellation);
+        SurveyAudio.Install(() => cancellation);
         LispLibrary.Load("interpolation");
         LispLibrary.Load("calculus");
         LispLibrary.Load("numerics");
+        LispLibrary.Load("pulse");
+        LispLibrary.Load("room");
+        LispLibrary.Load("room-design");
+        LispLibrary.Load("room-paths");
+        LispLibrary.Load("audition");
         Register("%bi-load", args =>
         {
             if (args is not [string module] ||
@@ -205,6 +212,8 @@ internal sealed class Image
         LispLibrary.Load("vi-history");
         vi.Install();
         LispLibrary.Load("weather-api");
+        listening.Install();
+        LispLibrary.Load("listen-api");
     }
 
     internal void BeginBatch(string[] arguments)
@@ -226,7 +235,7 @@ internal sealed class Image
             if (r.Editor != null) editor = new ViInvocation(r.Editor, r.Source, search);
             answer = r.Op switch
             {
-                "eval" or "prompt" or "weather" => Evaluate(r),
+                "eval" or "prompt" or "weather" or "listen" => Evaluate(r),
                 "inspect" => Retain(ToClr(Call("cl-user::%inspect-last"))!),
                 "event" => Event(r),
                 "drop" => new Reply(views.Remove(r.Handle) ? "released" : "absent"),
@@ -272,14 +281,15 @@ internal sealed class Image
 
     private Reply Evaluate(Request r)
     {
+        if (r.Op == "listen" && r.Audio != null) listening.Select(r.Audio);
         var result = Call(r.Op == "prompt" ? "cl-user::%run-prompt" : "cl-user::%run-source",
             r.Source, r.Directory);
         if (emit != null) return new Reply();
         var values = ToClrArray<object>(result);
-        if (r.Op == "weather")
+        if (r.Op is "weather" or "listen")
         {
             if (values.Length == 0 || values[0] is not string plan)
-                throw new ArgumentException("Expected a WX:WEATHER program");
+                throw new ArgumentException(r.Op == "listen" ? "Expected an EAR:LISTEN program" : "Expected a WX:WEATHER program");
             return new Reply(plan);
         }
         if (values.Length > 0 && Instruments.IsView(values[0])) return Retain(values[0]);

@@ -147,7 +147,7 @@ internal sealed partial class TerminalWindow : Form
             canvas.Transcript.ReturnToCaret();
             canvas.Reflow();
         };
-        vi.FocusWeather = canvas.Transcript.FocusWeather;
+        vi.FocusLive = canvas.Transcript.FocusLive;
         vi.DisplayResult = result =>
         {
             if (canvas.Transcript.Suspended) result.Dispose();
@@ -212,12 +212,41 @@ internal sealed partial class TerminalWindow : Form
             return true;
         }
         if (canvas == null || canvas.Screen.AlternateScreen) return false;
+        if (request.Listen is { } source)
+        {
+            if (lisp?.Visible == true || vi?.Visible == true) return false;
+            canvas.Deselect();
+            var listener = new Audio.ListenView(Invalidate);
+            canvas.Transcript.InsertLive(listener);
+            listener.Open(source);
+            Redraw();
+            return true;
+        }
+        if ((request.Room ?? request.Pulse) is { } impulse)
+        {
+            if (lisp == null || lisp.Busy || vi?.Visible == true) return false;
+            canvas.Deselect();
+            // The pipe accepts only a literal Windows path or the demo sentinel.
+            string argument = impulse == "demo" ? "" : $" \"{impulse.Replace('\\', '/')}\"";
+            string option = argument == "" ? "" : (request.Room != null ? " :directory" : " :file") + argument;
+            if (request.Setup)
+            {
+                string samples = Path.Combine(AppContext.BaseDirectory, "samples").Replace('\\', '/');
+                string[] modules = ["measure", "room-cal", "room-signal", "room-setup"];
+                string body = string.Concat(modules.Select(name => $"(load \"{samples}/{name}.lisp\")\n"));
+                return lisp.Open(null, body + $"(studio:setup{argument})") && await lisp.Evaluate(fromShell: true);
+            }
+            string recipe = request.Room != null
+                ? $"(cl-user::bass-room{option}\n    :sections 3)"
+                : $"(cl-user::pulse{option}\n    :hz 42 :cycles 4 :tail-ms 200 :origin nil\n    :q 4)";
+            return lisp.Open(null, recipe) && await lisp.Evaluate(fromShell: true);
+        }
         if (request.Weather is { } place)
         {
             if (lisp?.Visible == true || vi?.Visible == true) return false;
             canvas.Deselect();
             var weather = new Weather.WeatherView(place, Redraw);
-            canvas.Transcript.InsertWeather(weather);
+            canvas.Transcript.InsertLive(weather);
             _ = weather.Load();
             Redraw();
             return true;
@@ -460,13 +489,13 @@ internal sealed partial class TerminalWindow : Form
         }
         if (lisp != null && (lisp.Visible || vi?.Visible == true || !canvas.Screen.AlternateScreen))
         {
-            if (!lisp.Visible && keys == Keys.F6 && flow.Focus?.Weather is { } station &&
-                (!Editor.Visible || Editor.EditingWeather(station)))
+            if (!lisp.Visible && keys == Keys.F6 && flow.Focus?.Live is { } instrument &&
+                (!Editor.Visible || Editor.EditingLive(instrument)))
             {
                 if ((msg.LParam.ToInt64() & (1L << 30)) == 0)
                 {
                     if (Editor.Visible) Editor.Toggle();
-                    else Editor.Open(directory: pipe?.PromptDirectory, weather: station);
+                    else Editor.Open(directory: pipe?.PromptDirectory, live: instrument);
                 }
                 return true;
             }
@@ -476,6 +505,7 @@ internal sealed partial class TerminalWindow : Form
             {
                 if ((msg.LParam.ToInt64() & (1L << 30)) == 0)
                 {
+                    flow.Focus?.Listen?.BeforeEdit();
                     Editor.Toggle();
                     if (!Editor.Visible && viSource) _ = lisp.Event(viResult!, "");
                 }
@@ -484,6 +514,7 @@ internal sealed partial class TerminalWindow : Form
             if (keys == (Keys.Control | Keys.Shift | Keys.L) ||
                 (keys == Keys.F6 && (lisp.Visible || (vi?.Visible != true && flow.Focus?.Result != null))))
             {
+                flow.Focus?.Listen?.BeforeEdit();
                 lisp.Toggle();
                 return true;
             }
@@ -520,6 +551,13 @@ internal sealed partial class TerminalWindow : Form
                 }
             }
         }
+        if (flow.Focus?.Listen is { EnteringBand: true } band)
+        {
+            if (key is not (Keys.Back or Keys.Delete or Keys.Escape or Keys.Enter)) return base.ProcessCmdKey(ref msg, keys);
+            band.Key(key);
+            Invalidate();
+            return true;
+        }
         if (flow.Focus?.Result is { Inspector: { } inspector } inspected)
         {
             if (inspector.Filtering)
@@ -544,13 +582,24 @@ internal sealed partial class TerminalWindow : Form
                 return true;
             }
         }
+        if (flow.Focus?.Result is { RoomSetup: true } setup)
+        {
+            if (key is Keys.Escape or Keys.Q)
+            {
+                if (lisp!.Busy) _ = lisp.Interrupt();
+                _ = lisp!.Event(setup, "DISARM");
+            }
+            if (key is Keys.Space or Keys.A && (msg.LParam.ToInt64() & (1L << 30)) != 0) return true;
+        }
         if (flow.TryLeaveViewer(key)) { caret = true; Redraw(); return true; }
         if (finished && key == Keys.Enter) { Close(); return true; }
         if (flow.Focus is { } tile)
         {
-            if (tile.Weather is { } weather && key is not (Keys.Enter or Keys.Tab))
+            if (tile.Live is { } live && key is not (Keys.Enter or Keys.Tab))
             {
-                weather.Key(key);
+                if (live is Audio.ListenView && key is Keys.Space or Keys.P or Keys.A or Keys.H &&
+                    (msg.LParam.ToInt64() & (1L << 30)) != 0) return true;
+                live.Key(key);
                 Invalidate();
                 return true;
             }
@@ -632,6 +681,12 @@ internal sealed partial class TerminalWindow : Form
         e.Handled = true;
         if (lisp?.Visible == true) { lisp.Type(e.KeyChar); return; }
         if (vi?.Visible == true) { vi.Type(e.KeyChar); return; }
+        if (canvas?.Transcript.Focus?.Listen is { EnteringBand: true } band)
+        {
+            band.TypeBand(e.KeyChar);
+            Invalidate();
+            return;
+        }
         if (canvas?.Transcript.Focus?.Result?.Inspector is { Filtering: true } filter)
         {
             filter.Type(e.KeyChar);
@@ -676,16 +731,25 @@ internal sealed partial class TerminalWindow : Form
                 matrix.Gain(raw / 40d);
                 Invalidate();
             }
-            else if (raw != 0) ScrollAt(point, sideways || (m.WParam.ToInt64() & MK_SHIFT) != 0, sideways ? raw : -raw);
+            else if (raw != 0)
+            {
+                Keys modifiers = Keys.None;
+                if ((m.WParam.ToInt64() & MK_SHIFT) != 0) modifiers |= Keys.Shift;
+                if ((m.WParam.ToInt64() & MK_CONTROL) != 0) modifiers |= Keys.Control;
+                ScrollAt(point, sideways, sideways ? raw : -raw, modifiers);
+            }
             m.Result = 0;
             return;
         }
         base.WndProc(ref m);
     }
 
-    private void ScrollAt(Point point, bool horizontal, int delta)
+    private void ScrollAt(Point point, bool sideways, int delta, Keys modifiers)
     {
         if (canvas == null) return;
+        // Text uses Shift to scroll sideways. Keep the actual axis and
+        // packet modifiers separate for instruments with their own gestures.
+        bool horizontal = sideways || (modifiers & Keys.Shift) != 0;
         if (lisp?.Visible == true)
         {
             int amount = wheel.Take(lisp.Editor, horizontal, delta, 3);
@@ -725,7 +789,9 @@ internal sealed partial class TerminalWindow : Form
                 Invalidate(Rectangle.Intersect(canvas.Area, placement.Body));
                 return;
             }
-            if (tile.Weather is { } weather)
+            if (tile.Listen is { } listener)
+                listener.Wheel(point, zoomSteps, sideways, modifiers);
+            else if (tile.Weather is { } weather)
             {
                 if (!horizontal) weather.Wheel(point, zoomSteps);
             }
@@ -816,7 +882,9 @@ internal sealed partial class TerminalWindow : Form
             canvas.Deselect();
             bool network = placement.Tile.Result?.NetworkPress(e.Location, e.Button == MouseButtons.Right, e.Clicks >= 2) == true;
             bool weather = placement.Tile.Weather?.Press(e.Location, e.Button == MouseButtons.Right, e.Clicks >= 2) == true;
-            flow.Press(placement.Tile, e.Button, network || weather ? 1 : e.Clicks);
+            var listener = placement.Tile.Listen;
+            flow.Press(placement.Tile, e.Button, network || weather || listener != null ? 1 : e.Clicks);
+            listener?.Press(e.Location, e.Button == MouseButtons.Right, e.Clicks >= 2);
             if (placement.Tile.Result?.Inspector is { } inspector && e.Button == MouseButtons.Left)
                 inspector.Key(e.Clicks > 1 ? "DOUBLE" : "CLICK", e.Location);
             else if (!network && placement.Tile.Result is { } r && e.Button == MouseButtons.Left && e.Clicks == 1)
@@ -917,7 +985,8 @@ internal sealed partial class TerminalWindow : Form
             Invalidate();
             return;
         }
-        if (canvas.Transcript.Focus?.Weather?.Probe(e.Location) == true) Invalidate();
+        if (canvas.Transcript.Focus?.Weather?.Probe(e.Location) == true ||
+            canvas.Transcript.Focus?.Listen?.Probe(e.Location) == true) Invalidate();
         if (pressedEntry != null && canvas.Transcript.CellAt(e.Location) != canvas.SelectionStart)
             pressedEntry = null;
         if (draggingScroll) { DragScrollbar(e.Y); Redraw(); }
@@ -925,6 +994,7 @@ internal sealed partial class TerminalWindow : Form
         {
             var placement = canvas.Transcript.Placements.FirstOrDefault(p => p.Tile == dragging);
             if (placement.Body.IsEmpty) return;
+            dragging.Listen?.Drag(e.Location, lastPointer, rightButton);
             dragging.Weather?.Drag(e.Location, lastPointer, rightButton);
             dragging.Result?.NetworkDrag(e.Location);
             dragging.Drag(placement.Body.Size, e.X - lastPointer.X, e.Y - lastPointer.Y, rightButton);
@@ -959,6 +1029,7 @@ internal sealed partial class TerminalWindow : Form
         }
         pressedEntry = null;
         dragging?.Result?.NetworkDrag(e.Location);
+        dragging?.Listen?.Release(e.Location, rightButton);
         dragging?.Result?.NetworkRelease();
         if (dragging?.Weather is { } weather && e.Button is MouseButtons.Left or MouseButtons.Right)
             _ = weather.Release(e.Location, rightButton);
@@ -981,6 +1052,7 @@ internal sealed partial class TerminalWindow : Form
             pressedEntry = null;
             draggingScroll = false;
             dragging?.Result?.NetworkRelease();
+            dragging?.Listen?.CancelGesture();
             dragging = null;
         }
         base.OnMouseCaptureChanged(e);

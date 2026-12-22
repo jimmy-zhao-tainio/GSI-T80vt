@@ -10,6 +10,7 @@
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="DotCL.Runtime" Version="$(DotCLVersion)" />
+    <PackageReference Include="NAudio.Wasapi" Version="2.2.1" />
     <PackageReference Include="MathNet.Numerics" Version="5.0.0" />
     <Compile Include="../T80/Lisp/Protocol.cs" Link="Protocol.cs" />
     <ProjectReference Include="../T80.Analysis/T80.Analysis.csproj" />
@@ -17,9 +18,9 @@
              Exclude="../T80/Correlation/CorrelationRenderer.cs;../T80/Correlation/CorrelationView.cs;../T80/Correlation/CouplingView.cs;../T80/Correlation/MatrixCamera.cs;../T80/Correlation/ObservationField*.cs;../T80/Correlation/PlotFade.cs"
              Link="Correlation/%(Filename)%(Extension)" />
     <Compile Include="../T80/Vi/Rope.cs" Link="Rope.cs" />
-    <LispLibrary Include="instrument.lisp;inspection.lisp;graph.lisp;interpolation.lisp;calculus.lisp;numerics.lisp" />
+    <LispLibrary Include="instrument.lisp;inspection.lisp;graph.lisp;interpolation.lisp;calculus.lisp;numerics.lisp;pulse.lisp;room.lisp;room-design.lisp;room-paths.lisp;audition.lisp" />
     <LispLibrary Include="bi.lisp;bi-common.lisp;bi-profiles.lisp;bi-bands.lisp;bi-special.lisp;bi-measures.lisp" />
-    <LispLibrary Include="observations.lisp;expect.lisp;vi-history.lisp;vi.lisp;weather-api.lisp" />
+    <LispLibrary Include="observations.lisp;expect.lisp;vi-history.lisp;vi.lisp;weather-api.lisp;listen-api.lisp" />
     <None Update="vi.lisp" CopyToOutputDirectory="PreserveNewest" />
     <None Update="MathNet.Numerics.LICENSE.md" CopyToOutputDirectory="PreserveNewest" />
     <None Update="DotCL.LICENSE.txt" CopyToOutputDirectory="PreserveNewest" />

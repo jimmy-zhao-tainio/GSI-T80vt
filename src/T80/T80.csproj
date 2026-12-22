@@ -21,7 +21,11 @@
     <Compile Include="../T80.Analysis/Report.cs" Link="Correlation/Report.cs" />
     <Compile Include="../T80.Analysis/BoundaryReport.cs" Link="Correlation/BoundaryReport.cs" />
     <PackageReference Include="Microsoft.Windows.CsWin32" Version="0.3.382" PrivateAssets="all" />
+    <PackageReference Include="NAudio.Wasapi" Version="2.2.1" />
+    <EmbeddedResource Include="../T80.Lisp/listen.lisp" LogicalName="listen.lisp" />
     <PackageReference Include="Markdig" Version="1.3.2" />
+    <None Update="Audio/NAudio.LICENSE.txt" TargetPath="NAudio.LICENSE.txt"
+          CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
     <None Update="Markdown/Markdig.LICENSE.txt" TargetPath="Markdig.LICENSE.txt"
           CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
     <ProjectReference Include="../Box.Layout/Box.Layout.csproj" />

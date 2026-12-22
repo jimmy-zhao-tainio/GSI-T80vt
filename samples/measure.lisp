@@ -1,0 +1,140 @@
+;;; A common-clock alternative to importing measured impulse responses.
+;;; The only outputs are files. No device discovery, playback or capture.
+(defpackage :t80-measure
+  (:nicknames :measure)
+  (:use :cl)
+  (:import-from :cl-user :read-wave :fft :ifft :signal-stats)
+  (:export :excitation :extract :write-wave :pilot :timing))
+
+(in-package :t80-measure)
+
+(defconstant +rate+ 48000)
+(defconstant +samples+ 192000)
+
+(defun excitation ()
+  "Four seconds from 8 Hz to 21.6 kHz at -30 dBFS peak. No leading silence."
+  (let* ((v (make-array +samples+))
+         (gain (expt 10d0 -1.5d0))
+         (k (/ (log (/ 21600d0 8)) +samples+))
+         (a (/ (* 2d0 pi 8) (* +rate+ k))))
+    (dotimes (i +samples+ v)
+      (let* ((edge (min 1d0 (/ i 2400d0) (/ (- +samples+ i 1) 480d0)))
+             (fade (* .5d0 (- 1d0 (cos (* pi edge))))))
+        (setf (aref v i) (* gain fade (sin (* a (- (exp (* k i)) 1d0)))))))))
+
+(defun float-bits (x)
+  ;; IEEE binary32. Preserve gain and polarity, including results above unity.
+  (multiple-value-bind (m e sign) (integer-decode-float (coerce x 'single-float))
+    (cond ((zerop m) 0)
+          (t (logior (if (minusp sign) #x80000000 0)
+                     (ash (if (< m #x800000) 0 (+ e 150)) 23)
+                     (logand m #x7fffff))))))
+
+(defun write-wave (path samples)
+  "New mono float32 WAV. Existing files are never replaced."
+  (when (> (nth-value 1 (signal-stats samples)) most-positive-single-float)
+    (error "Outside float32 range"))
+  (with-open-file (out path :direction :output :element-type '(unsigned-byte 8)
+                            :if-exists :error :if-does-not-exist :create)
+    (flet ((tag (s) (loop for c across s do (write-byte (char-code c) out)))
+           (uint (v &optional (n 4))
+             (dotimes (j n) (write-byte (ldb (byte 8 (* j 8)) v) out))))
+      (let ((size (* 4 (length samples))))
+        (tag "RIFF") (uint (+ 50 size)) (tag "WAVE")
+        (tag "fmt ") (uint 18) (uint 3 2) (uint 1 2)
+        (uint +rate+) (uint (* 4 +rate+)) (uint 4 2) (uint 32 2) (uint 0 2)
+        (tag "fact") (uint 4) (uint (length samples))
+        (tag "data") (uint size)
+        (loop for sample across samples do (uint (float-bits sample))))))
+  (list :samples (length samples) :rate +rate+ :path path))
+
+(defun passband (hz)
+  ;; Half-cosine skirts suppress unstable inversion beyond the sweep.
+  (cond ((or (<= hz 8) (>= hz 21600)) 0d0)
+        ((< hz 15) (* .5d0 (- 1d0 (cos (* pi (/ (- hz 8) 7))))))
+        ((> hz 20000) (* .5d0 (+ 1d0 (cos (* pi (/ (- hz 20000) 1600))))))
+        (t 1d0)))
+
+(defun extract (drive recording rate start)
+  "Retain 250 ms before START and one second after. No peak alignment or scaling."
+  (unless (and (= rate +rate+) (= (length drive) +samples+))
+    (error "Expected a four-second reference and 48 kHz files"))
+  (let* ((end (+ start +samples+ +rate+)) (n (ash 1 (integer-length (+ +samples+ +rate+)))))
+    (unless (and (integerp start) (<= 0 start) (<= end (length recording)))
+      (error "Need five seconds from the reference sample, including one second of decay"))
+    (unless (every (lambda (a b) (< (abs (- a b)) 1d-7)) drive (excitation))
+      (error "Expected the original -30 dBFS sweep"))
+    (unless (< 0d0 (nth-value 1 (signal-stats recording :start start :end end)) .99d0)
+      (error "Silent or near full scale capture"))
+    (let* ((x (fft (adjust-array (copy-seq drive) n :initial-element 0d0)))
+           (y (fft (adjust-array (subseq recording start end) n :initial-element 0d0)))
+           (peak (reduce #'max x :key #'abs))
+           (lambda2 (* 1d-9 peak peak)))
+      (loop for i from 0 to (/ n 2)
+            for hz = (/ (* i (float +rate+ 1d0)) n)
+            for z = (aref x i)
+            for gain = (/ (passband hz) (+ (expt (abs z) 2) lambda2))
+            for value = (* (aref y i) (conjugate z) gain)
+            do (setf (aref y i) value)
+               (when (plusp i) (setf (aref y (- n i)) (conjugate value))))
+      ;; Keep the negative-time skirt of the zero-phase analysis bandpass.
+      ;; The same pre-roll on every channel preserves differences in arrival.
+      (let ((ir (ifft y)))
+        (map 'vector #'realpart
+             (concatenate 'vector (subseq ir (- n 12000)) (subseq ir 0 +rate+)))))))
+
+;; Full-range timing pilot. Locate the up and down chirps independently.
+(defun chirp ()
+  (let ((v (make-array 9600)))
+    (dotimes (i 9600 v)
+      (let ((x (/ i 9600d0)))
+        (setf (aref v i)
+              (/ (round (* 516 (sin (* 2 pi (+ (* 90 x) (* 170 x x))))
+                           (expt (sin (* pi x)) 2))) 32768d0))))))
+
+(defun pilot ()
+  (let ((up (chirp)) (v (make-array 30000 :initial-element 0d0)))
+    (replace v up)
+    (replace v (reverse up) :start1 19200)))
+
+(defun locate (x reference)
+  (let* ((m (cl-user::convolve x (reverse reference))) (n (length reference)))
+    (multiple-value-bind (energy peak k) (signal-stats m :start (1- n) :end (length x))
+      (unless (plusp peak) (error "No pilot correlation"))
+      (let* ((at (- k (1- n))) (yy (signal-stats x :start at :end (+ at n))))
+        (list :at at :correlation (/ peak (sqrt (* (signal-stats reference) yy)))
+              :crest-db (* 10 (log (/ (* (+ 1 (- (length x) n)) peak peak) energy) 10d0)))))))
+
+(defun timing (samples rate &key (tolerance 24) (min-match .15d0))
+  "Return both detections even when the interval or signal needs inspection."
+  (unless (and (integerp tolerance) (>= tolerance 0) (<= 0 min-match 1))
+    (error "Expected a nonnegative sample tolerance and a match from 0 to 1"))
+  (unless (and (= rate +rate+) (<= 28800 (length samples) 1038977))
+    (error "Expected a 48 kHz pilot capture with 28800..1038977 samples"))
+  (let* ((up (chirp)) (a (locate samples up)) (b (locate samples (reverse up)))
+         (span (- (getf b :at) (getf a :at)))
+         (delta (- span 19200))
+         (peak (nth-value 1 (signal-stats samples)))
+         (warnings (remove nil
+                    (list (when (> (abs delta) tolerance) :interval)
+                          (when (< (min (getf a :correlation) (getf b :correlation)) min-match)
+                            :weak-match)
+                          (when (>= peak .99d0) :near-full-scale)))))
+    (list :warnings warnings :up a :down b :interval span :error-samples delta :peak peak)))
+
+(defun run (args)
+  (cond ((and (= 2 (length args)) (string= "pilot" (first args)))
+         (write-wave (second args) (pilot)))
+        ((and (= 2 (length args)) (string= "timing" (first args)))
+         (multiple-value-call #'timing (read-wave (second args))))
+        ((and (= 2 (length args)) (string= "sweep" (first args)))
+         (write-wave (second args) (excitation)))
+        ((and (= 5 (length args)) (string= "extract" (first args)))
+         (multiple-value-bind (drive sr) (read-wave (second args))
+           (multiple-value-bind (recording rate) (read-wave (third args))
+             (unless (= sr rate) (error "Sample rates differ"))
+             (write-wave (fifth args) (extract drive recording rate (parse-integer (fourth args)))))))
+        (t (error "Use pilot OUT.wav, timing IN.wav, sweep DRIVE.wav or extract DRIVE.wav CAPTURE.wav START IR.wav"))))
+
+(in-package :cl-user)
+(when *arguments* (measure::run *arguments*))

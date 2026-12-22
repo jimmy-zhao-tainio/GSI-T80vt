@@ -107,9 +107,11 @@ internal sealed record SearchAnswer(int Id, string? Json = null, string? Error =
 
 internal sealed record ViHistoryData(string[] Commands, string[] Searches);
 
+internal sealed record ListenInput(int Rate, double LowHz, double HighHz, string Samples);
+
 internal sealed record Request(string Op, string Source = "", int Handle = 0, string Key = "",
     int X = 0, int Y = 0, string Part = "", string Directory = "", ViContext? Editor = null,
-    SearchAnswer? Answer = null, ViHistoryData? History = null);
+    SearchAnswer? Answer = null, ViHistoryData? History = null, ListenInput? Audio = null);
 
 // Offsets are measured in the LF-normalized source. Each splice addresses
 // the result of earlier splices in the same invocation.

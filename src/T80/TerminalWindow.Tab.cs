@@ -170,8 +170,8 @@ internal sealed partial class TerminalWindow
                         matrix.Gain(-dy / 40d);
                         RequestFrame();
                     }
-                    else if (dy != 0) window.ScrollAt(point, Modifiers.HasFlag(Keys.Shift), dy);
-                    if (dx != 0) window.ScrollAt(point, true, dx);
+                    else if (dy != 0) window.ScrollAt(point, false, dy, Modifiers);
+                    if (dx != 0) window.ScrollAt(point, true, dx, Modifiers);
                     break;
             }
         }

@@ -22,8 +22,8 @@ internal sealed class Gallery(long beforeLine, string[] paths) : IDisposable
     internal Tile[] Tiles { get; } = paths.Select(path => new Tile(path)).ToArray();
     internal Gallery(long beforeLine, Lisp.Result result) : this(beforeLine, Array.Empty<string>()) =>
         Tiles = [new Tile("") { Result = result }];
-    internal Gallery(long beforeLine, Weather.WeatherView weather) : this(beforeLine, Array.Empty<string>()) =>
-        Tiles = [new Tile("") { Weather = weather }];
+    internal Gallery(long beforeLine, LiveView live) : this(beforeLine, Array.Empty<string>()) =>
+        Tiles = [new Tile("") { Live = live }];
     internal int Height { get; private set; }
     internal Placement[] Children { get; private set; } = [];
     private (int, int, int, int?)? previous;

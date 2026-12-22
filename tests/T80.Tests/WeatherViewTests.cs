@@ -21,7 +21,7 @@ public sealed class WeatherViewTests
         var weather = new WeatherView("Stockholm", () => { });
         var reading = Reading();
         weather.SetForecast(reading, Noon.AddMinutes(47));
-        transcript.InsertWeather(weather);
+        transcript.InsertLive(weather);
         Assert.Same(weather, transcript.Focus!.Weather);
         Assert.Equal(Noon, weather.Selected!.Time);
         Assert.False(transcript.Inspecting);

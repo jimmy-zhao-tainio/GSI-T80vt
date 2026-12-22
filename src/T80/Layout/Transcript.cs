@@ -77,16 +77,16 @@ internal sealed partial class Transcript(TerminalScreen screen) : IDisposable
         return Insert(new Gallery(before, request.Paths), request.Inspect);
     }
 
-    internal void InsertWeather(Weather.WeatherView weather)
+    internal void InsertLive(LiveView live)
     {
-        var gallery = Insert(new Gallery(screen.TopLine + screen.CursorY, weather), false);
+        var gallery = Insert(new Gallery(screen.TopLine + screen.CursorY, live), false);
         Select(gallery.Tiles[0]);
     }
 
-    internal bool FocusWeather(Weather.WeatherView view)
+    internal bool FocusLive(LiveView view)
     {
-        if (Focus?.Weather == view) return true;
-        var tile = galleries.SelectMany(g => g.Tiles).FirstOrDefault(t => t.Weather == view);
+        if (Focus?.Live == view) return true;
+        var tile = galleries.SelectMany(g => g.Tiles).FirstOrDefault(t => t.Live == view);
         if (tile == null) return false;
         Select(tile, inspect: true);
         return true;
@@ -155,9 +155,9 @@ internal sealed partial class Transcript(TerminalScreen screen) : IDisposable
     {
         if (Focus != tile)
         {
-            Focus?.Weather?.SetFocus(false);
+            Focus?.Live?.SetFocus(false);
             Focus = tile;
-            tile?.Weather?.SetFocus(true);
+            tile?.Live?.SetFocus(true);
         }
         Inspecting = inspect && tile != null;
     }

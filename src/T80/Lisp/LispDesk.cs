@@ -47,14 +47,14 @@ internal sealed class LispDesk(Transcript transcript, Action redraw) : IDisposab
         return File.ReadAllText(path, new UTF8Encoding(false, true));
     }
 
-    internal bool Open(string? path)
+    internal bool Open(string? path, string? example = null)
     {
         if (!Visible) Toggle();
         try
         {
-            if (path == null) return true;
-            var full = Path.GetFullPath(path);
-            var contents = ReadSource(full);
+            if (path == null && example == null) return true;
+            var full = path == null ? null : Path.GetFullPath(path);
+            var contents = full == null ? example! : ReadSource(full);
             if (Dirty)
                 throw new IOException("Current buffer has unsaved changes.");
             file = full;
@@ -185,7 +185,8 @@ internal sealed class LispDesk(Transcript transcript, Action redraw) : IDisposab
 
     internal async Task Event(Result result, string key, Point? at = null)
     {
-        if (inFlight >= 8) return;
+        // Never queue another arm or trigger behind an acquisition.
+        if (inFlight >= 8 || (result.RoomSetup && Busy && key is "A" or "SPACE" or "K" or "CLICK")) return;
         inFlight++;
         try { await result.Send(key, at); }
         finally { inFlight--; if (!closed) redraw(); }

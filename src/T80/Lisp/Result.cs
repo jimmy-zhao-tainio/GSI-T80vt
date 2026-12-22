@@ -32,6 +32,7 @@ internal sealed class Result(LispSession image, int generation, Reply first, str
     }
 
     public bool Active => frame != null;
+    internal bool RoomSetup => frame?.Children is [{ Name: "room-setup" }, ..];
     internal bool Animating => view.Animating;
     public bool Released { get; private set; }
     public int? Rows => frame is null ? text.LineCount + (caption == null ? 0 : 1) : frame.Inspection != null ? null : view.PreferredRows(frame);
@@ -102,6 +103,19 @@ internal sealed class Result(LispSession image, int generation, Reply first, str
         if (at == null && view.NetworkKey(key)) return;
         var (part, x, y) = at is Point p ? view.Hit(p) : ("", 0, 0);
         Reply reply = await image.Ask(new Request("event", Handle: handle, Key: key, X: x, Y: y, Part: part), generation);
+        // A setup gesture may request a calibration file. Pass its path
+        // back as event data, never as Lisp source.
+        if (RoomSetup && key is "C" or "CLICK" && !Released &&
+            reply.View?.Children is [{ Name: "room-calibration" }, ..])
+        {
+            using var picker = new OpenFileDialog
+            {
+                Title = "Microphone calibration", Filter = "Calibration (*.txt)|*.txt",
+                RestoreDirectory = true, CheckFileExists = true
+            };
+            string file = picker.ShowDialog(Form.ActiveForm) == DialogResult.OK ? picker.FileName : "";
+            reply = await image.Ask(new Request("event", Handle: handle, Key: "CALIBRATION", Part: file), generation);
+        }
         if (reply.View != null) frame = reply.View;
         fault = reply.Error;
     }

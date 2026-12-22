@@ -66,7 +66,7 @@ internal sealed partial class ViDesk : IDisposable
         if (Visible) Message = "Lisp image ended";
     }
 
-    internal void Open(string? path = null, string? directory = null, Weather.WeatherView? weather = null)
+    internal void Open(string? path = null, string? directory = null, LiveView? live = null)
     {
         epoch++;
         LeaveCell();
@@ -78,7 +78,7 @@ internal sealed partial class ViDesk : IDisposable
         try
         {
             string root = directory ?? Environment.CurrentDirectory;
-            Document doc = weather != null ? WeatherBuffer(weather, root) :
+            Document doc = live != null ? LiveBuffer(live, root) :
                 path == null ? Add(new Document(), root) : Get(Path.GetFullPath(path, root));
             var previous = Doc;
             Show(doc);

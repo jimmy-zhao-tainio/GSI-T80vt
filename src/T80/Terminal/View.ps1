@@ -73,6 +73,56 @@ function global:Invoke-T80Lisp {
 }
 if (!(Get-Command lisp -ErrorAction Ignore)) { Set-Alias lisp Invoke-T80Lisp -Scope Global }
 
+function global:Start-T80Room {
+    [CmdletBinding()]
+    param([Parameter(Position=0)][ValidateNotNullOrEmpty()][string]$Path, [switch]$Setup, [switch]$Simulate)
+    if ($Simulate) {
+        if ($Setup -or $PSBoundParameters.ContainsKey('Path')) { throw 'Use room -Simulate on its own.' }
+        Send-T80View -Files 'simulate' -Action 79
+        return
+    }
+    if ($Setup) {
+        if (!$Path) { $Path = '.\living-room' }
+        $provider = $drive = $null
+        $literal = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Path, [ref]$provider, [ref]$drive)
+        if ($provider.Name -ne 'FileSystem' -or [IO.File]::Exists($literal)) { throw "Expected a project directory: $Path" }
+        Send-T80View -Files $literal -Action 74
+        return
+    }
+    $source = 'demo'
+    if ($PSBoundParameters.ContainsKey('Path')) {
+        $folder = Get-Item -LiteralPath $Path -Force -ErrorAction Stop
+        if ($folder -isnot [IO.DirectoryInfo]) { throw "Expected a measurement directory: $Path" }
+        $source = $folder.FullName
+    }
+    Send-T80View -Files $source -Action 79
+}
+if (!(Get-Command room -ErrorAction Ignore)) { Set-Alias room Start-T80Room -Scope Global }
+
+function global:Start-T80Pulse {
+    [CmdletBinding()]
+    param([Parameter(Position=0)][ValidateNotNullOrEmpty()][string]$Path)
+    $source = 'demo'
+    if ($PSBoundParameters.ContainsKey('Path')) {
+        $file = Get-Item -LiteralPath $Path -Force -ErrorAction Stop
+        if ($file -isnot [IO.FileInfo]) { throw "Expected a mono impulse file: $Path" }
+        $source = $file.FullName
+    }
+    Send-T80View -Files $source -Action 85
+}
+if (!(Get-Command pulse -ErrorAction Ignore)) { Set-Alias pulse Start-T80Pulse -Scope Global }
+
+function global:Start-T80Listen {
+    [CmdletBinding(DefaultParameterSetName='Playback')]
+    param(
+        [Parameter(ParameterSetName='Demo')][switch]$Demo,
+        [Parameter(ParameterSetName='Mic')][switch]$Mic
+    )
+    $source = if ($Mic) { 'mic' } elseif ($Demo) { 'demo' } else { 'playback' }
+    Send-T80View -Files $source -Action 65
+}
+if (!(Get-Command listen -ErrorAction Ignore)) { Set-Alias listen Start-T80Listen -Scope Global }
+
 function global:Get-T80Weather {
     [CmdletBinding()]
     param([Parameter(Position=0, ValueFromRemainingArguments)][string[]]$Location)

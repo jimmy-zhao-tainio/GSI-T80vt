@@ -1,0 +1,47 @@
+;;; Synthetic gain, timing, phase and input validation, all offline.
+(load (beside-source "../samples/room-cal.lisp"))
+
+(let ((path (beside-source (format nil "cal-~D.txt" (get-universal-time)))))
+  (with-open-file (out path :direction :output :if-exists :error :if-does-not-exist :create)
+    (format out "\"Sens Factor =-3.1dB, SERNO: TEST\"~%\"90-degree calibration\"~%")
+    (format out "10.0~C+6.020599913~%20.0 6.020599913~%80, -6.020599913, 45~%200 -6.020599913~%" #\Tab))
+  (unwind-protect
+      (let* ((cal (room-cal:read-calibration path))
+             (x (make-array 60000 :initial-element 0d0))
+             (at 12097))
+        (setf (aref x at) -.25d0)
+        (let* ((y (room-cal:correct cal x))
+               (s (fft (adjust-array (copy-seq y) 96000 :initial-element 0d0))))
+          (assert (= 60000 (length y)))
+          (assert (= at (nth-value 2 (signal-stats y))))
+          (assert (= -.25d0 (aref x at)))
+          ;; The mic curve from 20 to 80 Hz is -6.0206 dB/octave.
+          ;; Verify every ROOM bin including odd Hz between FIR knots.
+          (loop for f from 20 to 160
+                for factor = (min 2d0 (/ f 40d0))
+                for wanted = (* -.25d0 factor (cis (* -2d0 pi f (/ at 48000d0))))
+                for ratio = (/ (aref s (* f 2)) wanted)
+                do (assert (< (abs (imagpart ratio)) 1d-8))
+                   (assert (< (abs (- 1d0 ratio)) (if (evenp f) 1d-7 .01d0))))
+          (assert (search "4 points" (room-cal:summary cal)))))
+    (delete-file path)))
+
+(flet ((bad (&rest rows)
+         (handler-case
+           (with-input-from-string (stream (format nil "~{~A~%~}" rows))
+             (room-cal::read-rows stream)
+             nil)
+           (error () t))))
+  (assert (not (bad "Sens Factor =-3.1dB, SERNO: TEST" "20.0 0.0000" "160.00 -1.5")))
+  (assert (bad))
+  (assert (bad "10 0"))
+  (assert (bad "21 0" "160 0"))
+  (assert (bad "20 0" "159 0"))
+  (assert (bad "20 0" "20 1" "160 0"))
+  (assert (bad "20 0" "15 1" "160 0"))
+  (assert (bad "20 0" "50 1.0x" "160 0"))
+  (assert (bad "20 0" "50 NaN" "160 0"))
+  (assert (bad "20 0" "50,2 0" "160 0"))
+  (assert (bad "20 0" "50 1 #.(error)" "160 0"))
+  (assert (bad "20 0" "50" "160 0"))
+  :ok)

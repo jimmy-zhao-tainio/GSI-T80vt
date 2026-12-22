@@ -39,7 +39,7 @@ Press **q**, then **Esc** at `CL>` to return to PowerShell. Definitions stay in 
 
 ## Running files
 
-Run these from the project directory after [publishing](README.md#build-and-test).
+Run these from the project directory after [publishing](README.md#build).
 
 ```powershell
 .\out\t80.exe -Lisp
@@ -233,6 +233,68 @@ The cursor reads the same hour on each graph. The wind display continues to run 
 The station supplies `:temperature`, `:wind-speed`, `:wind-direction`, `:pressure`, `:precipitation` and `:cloud`. T80 requests `:humidity`, `:dew-point` and `:gusts` as needed. Direction is a bearing and accepts neither a scalar change nor a mean.
 
 **F6** returns to the map without evaluating. Reopen the buffer to continue editing or undo. On an error Vi stays open and the previous display continues. A successful F5 stores the source in this transcript block. Use `:w forecast.lisp` to keep a file. Subsequent F5 evaluations leave that file alone. A new `weather` command starts with the stock program.
+
+## Listen
+
+Open [Listen](TERMINAL.md#listen), select a passage and press **F6**. Change the [program](src/T80.Lisp/listen.lisp) and press **F5**. For a closer look at low notes, try
+
+```lisp
+(ear:listen :size 8192 :gain 6 :range 84 :speed 1/2 :harmonics t)
+```
+
+The program runs on F5. The native analyser and player operate between evaluations. Choose a power of two from 512 to 16,384 samples, gain from -60 to +60 dB, a display range of 24 to 120 dB, and speed `1/2`, `1` or `2`. F6 alone returns without evaluating.
+
+F5 copies the selected time interval to the window's Lisp image before evaluation. With no selection it copies the entire retained record. The snapshot stays available after leaving Listen until another Listen evaluation replaces it or the image is reset. For example, return to the prompt with **Q**, enter `lisp` and plot the first 8,192 samples of the passage.
+
+```lisp
+(spectrum-plot (ear:samples :end (min 8192 (ear:sample-count)))
+               (ear:rate) :window :hann :db t)
+```
+
+`ear:samples` returns a fresh vector of unfiltered mono amplitudes. Both `:start` and `:end` are zero-based sample offsets. The end is exclusive. Use slices for long records with [FFT and spectrum](MATH.md). To retain only the selected frequencies in a Lisp vector, use
+
+```lisp
+(ear:bandpass (ear:samples) (ear:low-hz) (ear:high-hz))
+```
+
+This form filters the entire vector with one Fourier transform and its inverse. The audition key **P** uses overlapping Hann windows and a short fade at each end of the passage.
+
+## Pulse
+
+At `CL>`, type `(pulse)` to run the [burst experiment](TERMINAL.md#pulse). The [Lisp program](src/T80.Lisp/pulse.lisp) generates the input, designs the filters, places the measurement gates, compares candidates and draws the instrument. A file supplies the impulse response of the system under test.
+
+```lisp
+(pulse :file "left sub.wav" :hz 40 :cycles 4 :tail-ms 200
+       :center 42 :db -6 :q 4 :origin 480)
+```
+
+`(read-wave path)` returns a vector of samples and an integer sample rate in Hz. Use a mono RIFF WAV impulse export in PCM 16, 24 or 32 bit or IEEE float32. Keep its leading samples. The display accepts 8 to 192 kHz and up to 1,048,576 samples, subject to the same limit on convolution output. For a recorded sweep, export its deconvolved impulse response first.
+
+`T0` is a timing convention. For files the display defaults to the first absolute peak of the impulse. Override it with `:origin`, a zero-based sample index, when the measurement has a known time reference. In the example, 480 samples at 48 kHz place time zero 10 ms into the file. Keep a common reference across channels. Changing the origin moves the gates for both traces and leaves the impulse intact.
+
+### Repeating a trial
+
+```lisp
+(multiple-value-bind (ir rate) (pulse:model)
+  (let ((record (pulse:trial ir rate 42)))
+    (multiple-value-bind (db q best) (pulse:fit record)
+      (list db q best
+            (pulse:sweep ir rate '(32 42 55 73 100)
+                         :filter (pulse:bell rate 42 db q))))))
+```
+
+Substitute `(read-wave "left sub.wav")` for `(pulse:model)` to use measured data. `pulse:trial` and `pulse:sweep` default to origin 0, four cycles and a 200 ms tail. Pass the same `:origin`, `:cycles` and `:tail-ms` to both. The sweep returns one row per frequency with the before and after ratios in dB. `pulse:display` takes the same impulse vector and rate for interactive use.
+
+- `(pulse:burst rate hz cycles)` generates a Hann-windowed sine with the duration rounded to the nearest sample.
+- `(convolve x h)` returns the full linear convolution. `(biquad samples coefficients)` starts at rest, uses positive feedback coefficients in the order b0, b1, b2, a1, a2 and returns as many samples as it received. `(signal-stats vector :start i :end j)` returns the sum of squares, absolute peak and first peak index over [i,j).
+- `pulse:trial` returns the sample vectors under `:drive`, `:raw` and `:after`, with gates at `:origin`, `:stop` and `:end`. The tail calculation uses 10 log10 of energy in [stop,end) divided by energy in [origin,stop). The display floor is −160 dB. Absent drive energy yields NIL. An impulse shorter than the observation window is zero-extended.
+- `pulse:fit` compares bypass with cuts of 3, 6, 9 and 12 dB at Q values of 2, 4, 6, 8 and 12. It returns gain, Q and the lowest tail ratio at the selected frequency. Supply `:cuts` and `:widths` for another search. The ratio describes this burst at this microphone position. Check the active level, neighbouring frequencies and other seats before accepting a change.
+- `(pulse:flex-cut 42 -6 4)` returns text for one [Flex HT advanced PEQ section](https://docs.minidsp.com/product-manuals/flex-ht/dsp-reference/peq.html), recalculated at 48 kHz. It writes nothing. Review existing slot assignments before importing coefficients.
+- `(pulse:transform rate from-hz from-q to-hz to-q)` returns a [Linkwitz transform](https://www.minidsp.com/applications/advanced-tools/linkwitz-transform) for a second-order sealed enclosure. Pass it as `:filter` to a trial. Check amplifier headroom and cone excursion independently before considering a boost. The linear simulation does not predict overload.
+
+## Room acoustics
+
+`(bass-room)` opens [ROOM](ROOM.md) on synthetic responses. `(bass-room :directory "living-room")` opens the [four-path measurement sets](CAPTURE.md) with the measured sum selected. Use `room:fit` to calculate one plan for all training positions. `room:report` includes the reserved positions. [A/B](AUDITION.md) compares new measurements of the two systems. The [sweep bench](MEASURE.md) generates test files and derives impulses from synchronous recordings.
 
 ## Graphs
 

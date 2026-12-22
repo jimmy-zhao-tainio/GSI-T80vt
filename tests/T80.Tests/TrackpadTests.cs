@@ -356,6 +356,33 @@ public sealed class TrackpadTests
     });
 
     [Fact]
+    public Task ListenRoutesShiftWheelToFrequencyAndWheelUpMagnifies() => InWindow((window, paint) =>
+    {
+        window.Editor.Toggle();
+        var view = new Audio.ListenView(() => { });
+        var tape = new Audio.SampleTape(48000);
+        tape.Append(new float[96000]);
+        view.Load(tape);
+        window.Display.Transcript.InsertLive(view);
+        window.Display.Reflow();
+        paint();
+        var field = view.Field;
+        Assert.False(field.IsEmpty);
+        double high = view.HzAt(field.Top);
+        var frames = (view.FrameAt(field.Left), view.FrameAt(field.Right - 1));
+        Wheel(window, field, Vertical, 120, shift: true);
+        Assert.True(view.HzAt(field.Top) < high);
+        Assert.Equal(frames, (view.FrameAt(field.Left), view.FrameAt(field.Right - 1)));
+        Wheel(window, field, Vertical, -120, shift: true);
+        Assert.Equal(high, view.HzAt(field.Top), 6);
+        Wheel(window, field, Vertical, 120, control: true);
+        Assert.Equal(high, view.HzAt(field.Top), 6);
+        Assert.True(view.Span < tape.End);
+        Wheel(window, field, Vertical, 120);
+        Assert.True(view.HzAt(field.Top) < high);
+    });
+
+    [Fact]
     public Task WheelUpMagnifiesTheNetworkAndWheelDownRetracesIt() => InWindow((window, paint) =>
     {
         window.Editor.Toggle();

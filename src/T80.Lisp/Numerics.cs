@@ -29,6 +29,10 @@ internal static class Numerics
         Register("%linear-regression", a => Regression(Samples(a[0]), Samples(a[1])));
         Register("%polyfit", a => Polyfit(Samples(a[0]), Samples(a[1]), ViSearch.Index(a[2])));
         Register("%polyval", a => Polyval(Samples(a[0]), a[1]));
+        Register("%read-wave", a => WaveInput.Read((string)a[0]!));
+        Register("%convolve", a => Convolve(Samples(a[0]), Samples(a[1])));
+        Register("%biquad", a => Biquad(Samples(a[0]), Samples(a[1])));
+        Register("%signal-stats", a => Statistics(a[0], ViSearch.Index(a[1]), ViSearch.Index(a[2])));
         Register("%fft", a => FourierTransform(a[0], Convert.ToInt32(a[1]) != 0));
         Register("%spectrum", a => Spectrum(Samples(a[0]), Real(a[1]), (string)a[2]!,
             Convert.ToInt32(a[3]) != 0, Convert.ToInt32(a[4]) != 0));
@@ -271,6 +275,73 @@ internal static class Numerics
         Transform(data, inverse);
         return new LispVector(Array.ConvertAll<Complex, LispObject>(data, z =>
             new DoubleComplex(Finite(z.Real), Finite(z.Imaginary))));
+    }
+
+    // Linear convolution. Keep both ends, including the final overlap sample.
+    private static LispVector Convolve(double[] x, double[] h)
+    {
+        int count = x.Length + h.Length - 1;
+        if (count > Limit) throw new ArgumentException("Convolution exceeds the vector limit.");
+        int n = (int)System.Numerics.BitOperations.RoundUpToPowerOf2((uint)count);
+        Complex[] a = new Complex[n], b = new Complex[n];
+        for (int i = 0; i < x.Length; i++) a[i] = x[i];
+        for (int i = 0; i < h.Length; i++) b[i] = h[i];
+        Transform(a, false);
+        Transform(b, false);
+        for (int i = 0; i < n; i++) a[i] *= b[i];
+        Transform(a, true);
+        var result = new double[count];
+        for (int i = 0; i < count; i++) result[i] = a[i].Real;
+        return Vector(result);
+    }
+
+    // Positive feedback convention. Strict Schur stability for z^2 - a1 z - a2.
+    private static LispVector Biquad(double[] x, double[] c)
+    {
+        if (c.Length != 5 || Math.Abs(c[4]) >= 1 || Math.Abs(c[3]) >= 1 - c[4])
+            throw new ArgumentException("Expected a stable biquad (b0 b1 b2 a1 a2).");
+        double s1 = 0, s2 = 0;
+        for (int i = 0; i < x.Length; i++)
+        {
+            double u = x[i], y = c[0] * u + s1;
+            s1 = c[1] * u + c[3] * y + s2;
+            s2 = c[2] * u + c[4] * y;
+            x[i] = y;
+        }
+        return Vector(x);
+    }
+
+    private static LispVector Statistics(object? input, int start, int end)
+    {
+        if (input is not LispVector v || v.Rank != 1 || v.Length > Limit ||
+            start < 0 || start >= end || end > v.Length)
+            throw new ArgumentException("Expected a nonempty interval in a real vector.");
+        int at = start;
+        double energy = 0, peak = 0;
+        for (int i = start; i < end; i++)
+        {
+            double y = Math.Abs(Real(v[i]));
+            energy += y * y;
+            if (y > peak) { peak = y; at = i; }
+        }
+        return new LispVector([new DoubleFloat(Finite(energy)), new DoubleFloat(peak), Fixnum.Make(at)]);
+    }
+
+    internal static LispVector Bandpass(object? input, int rate, int selectionCount, double low, double high)
+    {
+        if (low < 0 || low > high || high > rate / 2d)
+            throw new ArgumentException("Expected a band from zero to the Nyquist frequency.");
+        var data = Read(input, x => new Complex(Real(x), 0), Math.Max(Limit, selectionCount));
+        Transform(data, false);
+        // A real signal has matching positive and negative frequency bins.
+        // Include DC and the unique Nyquist bin only if they lie in the band.
+        for (int i = 0; i < data.Length; i++)
+        {
+            double hz = Math.Min(i, data.Length - i) * (double)rate / data.Length;
+            if (hz < low || hz > high) data[i] = Complex.Zero;
+        }
+        Transform(data, true);
+        return new LispVector(Array.ConvertAll<Complex, LispObject>(data, z => new DoubleFloat(Finite(z.Real))));
     }
 
     private static LispVector Spectrum(double[] samples, double rate, string window, bool db, bool plot)

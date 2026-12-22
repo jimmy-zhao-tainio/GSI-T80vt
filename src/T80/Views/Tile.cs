@@ -13,12 +13,14 @@ internal sealed class Tile(string path) : IDisposable
     private bool wrap;
     private bool disposed;
     internal int? TriangleCount => model?.TriangleCount;
-    internal Weather.WeatherView? Weather { get; init; }
-    internal bool Animating => image?.Animating == true || Result?.Animating == true || Weather?.Animating == true;
+    internal LiveView? Live { get; init; }
+    internal Weather.WeatherView? Weather => Live as Weather.WeatherView;
+    internal Audio.ListenView? Listen => Live as Audio.ListenView;
+    internal bool Animating => image?.Animating == true || Result?.Animating == true || Live?.Animating == true;
     internal bool IsImage => image != null;
     internal bool IsModel => model != null;
     internal Lisp.Result? Result { get; init; }
-    internal bool Loaded => image != null || model != null || text != null || Result != null || Weather != null;
+    internal bool Loaded => image != null || model != null || text != null || Result != null || Live != null;
     internal int? ImageHeight(int width) => image?.InlineHeight(width);
     internal int? TextRows => markdown?.PreferredRows ?? text?.LineCount ?? Result?.Rows;
     public bool IsText => text != null;
@@ -141,7 +143,7 @@ internal sealed class Tile(string path) : IDisposable
 
     internal void DrawText(VgaSurface surface, Rectangle area)
     {
-        Weather?.Draw(surface, area);
+        Live?.Draw(surface, area);
         Result?.Draw(surface, area);
         if (text == null || area.Width < surface.CellWidth || area.Height < surface.CellHeight) return;
         if (PlaceText(area, surface.CellHeight, 0) is { } layout)
@@ -173,7 +175,7 @@ internal sealed class Tile(string path) : IDisposable
         disposed = true;
         markdown = null;
         text = null;
-        Weather?.Dispose();
+        Live?.Dispose();
         Result?.Dispose();
         model?.Dispose();
         image?.Dispose();

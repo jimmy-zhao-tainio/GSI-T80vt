@@ -17,6 +17,22 @@
     (list :intercept (aref fit 0) :slope (aref fit 1) :r2 (aref fit 2)
           :fitted (aref fit 3) :residuals (aref fit 4))))
 
+(defun read-wave (path)
+  "Read a mono PCM or floating-point WAV. Return samples and rate in Hz."
+  (let ((pair (%read-wave (namestring (merge-pathnames path)))))
+    (values (aref pair 1) (aref pair 0))))
+
+(defun convolve (x h) (%convolve x h))
+
+(defun biquad (samples coefficients)
+  "Filter from rest. Coefficients are b0 b1 b2 a1 a2 with positive feedback."
+  (%biquad samples coefficients))
+
+(defun signal-stats (samples &key (start 0) (end (length samples)))
+  "Energy, absolute peak and its first sample index in [START,END)."
+  (let ((v (%signal-stats samples start end)))
+    (values (aref v 0) (aref v 1) (aref v 2))))
+
 (defun fft (samples) (%fft samples 0))
 (defun ifft (bins) (%fft bins 1))
 

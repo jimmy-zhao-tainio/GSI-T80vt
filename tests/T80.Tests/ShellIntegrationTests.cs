@@ -1,4 +1,4 @@
-﻿using System.Collections.Concurrent;
+using System.Collections.Concurrent;
 using System.Text;
 using T80.ConPty;
 using T80.Screen;
@@ -9,6 +9,76 @@ namespace T80.Tests;
 
 public sealed class ShellIntegrationTests
 {
+    [Fact]
+    public async Task RoomSelectsTheModelOrALiteralFolder()
+    {
+        var requests = new ConcurrentQueue<ViewRequest>();
+        using var pipe = new ViewPipe(requests.Enqueue);
+        var shell = Shell.PowerShell(pipe.Name, noProfile: true);
+        var temp = Directory.CreateTempSubdirectory("Room levels ");
+        try
+        {
+            string path = temp.CreateSubdirectory("A [3] $(1)").FullName;
+            await RunShell(shell, temp.FullName, pipe, new TerminalScreen(100, 30), """
+                room
+                room '.\A [3] $(1)'
+                room -Setup
+                room -Setup '.\B [2] $(3)'
+                room -Simulate
+                exit 17
+                """);
+            Assert.Equal(["demo", path, Path.Combine(temp.FullName, "living-room"), Path.Combine(temp.FullName, "B [2] $(3)")],
+                requests.Take(4).Select(r => r.Room));
+            Assert.Equal([false, false, true, true], requests.Take(4).Select(r => r.Setup));
+            var simulation = Assert.Single(requests.Skip(4));
+            Assert.True(simulation.RunLisp);
+            Assert.Equal(Path.Combine(AppContext.BaseDirectory, "samples", "room-replay.lisp"),
+                         Assert.Single(simulation.Paths));
+            Assert.False(Directory.Exists(Path.Combine(temp.FullName, "living-room")));
+        }
+        finally { temp.Delete(true); }
+    }
+
+    [Fact]
+    public async Task PulseInvokesTheModelOrPassesOneLiteralImpulsePath()
+    {
+        var requests = new ConcurrentQueue<ViewRequest>();
+        using var pipe = new ViewPipe(requests.Enqueue);
+        var shell = Shell.PowerShell(pipe.Name, noProfile: true);
+        var temp = Directory.CreateTempSubdirectory("T80 pulse ");
+        try
+        {
+            string path = Path.Combine(temp.FullName, "sub [2] $(3).wav");
+            File.WriteAllBytes(path, []);
+            await RunShell(shell, temp.FullName, pipe, new TerminalScreen(100, 30), """
+                pulse
+                pulse '.\sub [2] $(3).wav'
+                exit 17
+                """);
+            Assert.Equal(["demo", path], requests.Select(r => r.Pulse));
+        }
+        finally { temp.Delete(true); }
+    }
+
+    [Fact]
+    public async Task ListenExplicitlyChoosesPlaybackMicrophoneOrCalibration()
+    {
+        var requests = new ConcurrentQueue<ViewRequest>();
+        using var pipe = new ViewPipe(requests.Enqueue);
+        var shell = Shell.PowerShell(pipe.Name, noProfile: true);
+        await RunShell(shell, Environment.CurrentDirectory, pipe, new TerminalScreen(100, 30), """
+            listen
+            listen -Demo
+            listen -Mic
+            listen
+            try { listen -Mic -Demo } catch { exit 17 }
+            exit 1
+            """);
+        Assert.Equal([Audio.ListenSource.Playback, Audio.ListenSource.Demo, Audio.ListenSource.Mic, Audio.ListenSource.Playback],
+            requests.Select(r => r.Listen));
+        Assert.All(requests, r => Assert.Empty(r.Paths));
+    }
+
     [Fact]
     public async Task WeatherSendsTownNamesAndCoordinatesWithoutResolvingThemAsFiles()
     {
