@@ -58,40 +58,6 @@ Individual traces can be selected, superimposed and measured against a common re
 
 [Common Lisp](LISP.md) · [Numerical methods](MATH.md) · [Graphs](GRAPH.md)
 
-## Room correction
-
-ROOM uses measurements taken at the listening position to calculate crossover, delay, polarity, level and equalization settings for two independently driven subwoofers.
-
-![ROOM showing the response of four loudspeakers, the corrections and their combined effect at 106 Hz.](docs/images/room-paths.png)
-
-The upper graph shows the individual responses of two main loudspeakers and two subwoofers in a simulated room. The centre graph shows the proposed corrections.
-
-At 106 Hz the correction reduces the level of the first subwoofer by 1.95 dB and increases that of the second by 1.05 dB. Both main loudspeakers retain their original settings.
-
-The change in relative phase reduces cancellation at the listening position. The combined level rises by 9.50 dB.
-
-The white line in the lower graph is the predicted response. The circles represent a second measurement with all four loudspeakers operating together.
-
-The example above is the **Paths** view of `room -Simulate`.
-
-[Room correction](ROOM.md) · [Measurement setup](SETUP.md) · [Simulation](samples/room-replay.lisp)
-
-## Weather
-
-The `weather` command displays wind, temperature and atmospheric pressure on an interactive globe. The graphs on the right show the hourly forecast for the selected location.
-
-![Sea-level pressure over the North Atlantic, with the maximum wind speed selected in the forecast for Reykjavík.](docs/images/weather.png)
-
-The contours above show sea-level pressure over the North Atlantic at intervals of 4 hPa. A single cursor selects the hour on all four graphs.
-
-In the forecast for Reykjavík, wind speed reaches a maximum of 12.1 m/s at 11:00 on 24 December. Pressure continues to fall for another eight hours, reaching 959.1 hPa at 19:00.
-
-As magnification increases, the globe flattens into a local map. Selecting another location keeps the cursor at the same instant, expressed in local time.
-
-The Common Lisp program defining the graphs and keyboard controls can be edited in Vi while the instrument is running.
-
-[Weather manual](TERMINAL.md#weather) · [Common Lisp program](src/T80.Lisp/weather.lisp) · [NOAA GFS](https://registry.opendata.aws/noaa-gfs-bdp-pds/) · [Open-Meteo](https://open-meteo.com/)
-
 ## Static code analysis
 
 T80vt includes a collection of instruments for examining the structure, relationships and evolution of source code.
@@ -210,30 +176,6 @@ All 16 disagreements involved an integer and a string. The highlighted trial com
 
 [Static code analysis manual](OBSERVATIONS.md) · [Structural Correlator](VI.md#structural-correlator)
 
-## Automation
-
-T80vt supports programmatic operation through persistent Lisp sessions, a command-line interface and an external shell interface.
-
-Interactive instruments can receive programmatic input, allowing an investigation developed manually to be repeated automatically.
-
-The Vi editor also integrates with Codex, providing access to editor operations and the running Lisp environment.
-
-[Shell interface](LINK.md) · [Headless operation](LISP.md#operate-without-a-window) · [VS Code](vscode/README.md)
-
-<a name="build-and-test"></a>
-
-## Build
-
-Windows x64, .NET 9 SDK and PowerShell.
-
-```powershell
-dotnet publish src/T80/T80.csproj -c Release -r win-x64 `
-    --self-contained false -p:PublishSingleFile=true `
-    -p:DebugType=none -o out
-
-.\out\t80.exe -NoLink
-```
-
 ## Charts and network visualization
 
 The T80vt charting library contains 36 chart types, including statistical distributions, time series, heatmaps, treemaps, Sankey diagrams and ribbon charts.
@@ -265,3 +207,49 @@ lisp .\samples\network.lisp
     <img src="docs/images/network.png" alt="Selecting station 01.000 reveals its links across the network. HOPS traces a three-hop route from that station to 04.035.">
   </picture>
 </a>
+
+## Applications
+
+### Room correction
+
+ROOM calculates correction settings for two independently driven subwoofers from measurements at the listening position.
+
+![ROOM showing the individual loudspeaker responses, proposed corrections and combined response in a simulated room.](docs/images/room-paths.png)
+
+In the simulation above, the largest gain increase applied to either subwoofer at 106 Hz is 1.05 dB. Reduced cancellation raises the combined level by 9.50 dB.
+
+[Room correction](ROOM.md) · [Measurement setup](SETUP.md) · [Simulation](samples/room-replay.lisp)
+
+### Weather
+
+The `weather` command displays global wind, temperature and atmospheric pressure alongside an hourly forecast for the selected location.
+
+![Sea-level pressure over the North Atlantic and the hourly forecast for Reykjavík.](docs/images/weather.png)
+
+The globe and the local forecast share a time cursor.
+
+[Weather manual](TERMINAL.md#weather) · [Source code](src/T80.Lisp/weather.lisp) · [NOAA GFS](https://registry.opendata.aws/noaa-gfs-bdp-pds/) · [Open-Meteo](https://open-meteo.com/)
+
+## Automation
+
+T80vt supports programmatic operation through persistent Lisp sessions, a command-line interface and an external shell interface.
+
+Interactive instruments can receive programmatic input, allowing an investigation developed manually to be repeated automatically.
+
+The Vi editor also integrates with Codex, providing access to editor operations and the running Lisp environment.
+
+[Shell interface](LINK.md) · [Headless operation](LISP.md#operate-without-a-window) · [VS Code](vscode/README.md)
+
+<a name="build-and-test"></a>
+
+## Build
+
+Windows x64, .NET 9 SDK and PowerShell.
+
+```powershell
+dotnet publish src/T80/T80.csproj -c Release -r win-x64 `
+    --self-contained false -p:PublishSingleFile=true `
+    -p:DebugType=none -o out
+
+.\out\t80.exe -NoLink
+```
