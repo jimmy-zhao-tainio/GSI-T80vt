@@ -18,6 +18,22 @@ public sealed class LispSessionTests
     }
 
     [Fact]
+    public async Task ChartModulesLoadOnDemandWithoutChangingTheCallersPackage()
+    {
+        using var session = new LispSession();
+        Assert.Equal("NIL", (await Eval(session, "*bi-loaded*")).Value);
+        const string chart = """
+            (let ((*package* (find-package :cl)))
+              (bi :line '((:values (3 1 4)) (:values (1 5 9))))
+              (list (package-name *package*) *bi-loaded*))
+            """;
+        const string expected = """("COMMON-LISP" ("bi-profiles" "bi-common"))""";
+        Assert.Equal(expected, (await Eval(session, chart)).Value);
+        Assert.Equal(expected, (await Eval(session, chart)).Value);
+        Assert.Equal("42", (await Eval(session, "(defun answer () 42) (answer)")).Value);
+    }
+
+    [Fact]
     public async Task DefinitionsMacrosInstrumentsAndEditorBindingsSurviveTheirCreatingForm()
     {
         using var session = new LispSession();

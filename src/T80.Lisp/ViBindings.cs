@@ -15,7 +15,7 @@ internal sealed class ViBindings
     private int next;
     private bool loading;
 
-    internal void Install(string defaults)
+    internal void Install()
     {
         Register("%vi-bind", args => Bind(false, args));
         Register("%vi-command", args => Bind(true, args));
@@ -23,7 +23,7 @@ internal sealed class ViBindings
             ? new Interactive(fn) : throw new ArgumentException("Expected a function."));
         Register("%vi-interactive-function", args => args is [Interactive action] ? action.Function : null);
         loading = true;
-        EvalString(defaults);
+        LispLibrary.Load("vi");
         loading = false;
     }
 

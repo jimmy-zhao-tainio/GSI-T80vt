@@ -69,7 +69,8 @@ internal readonly record struct ViStatus(string Mode, char Recorder, bool Busy, 
         int right = strip.Right - Cells(tail) * w;
         font.Print(tail, right, strip.Top, strip.Right - right, VgaSurface.Black, paper);
 
-        string name = doc.Path is string path ? Path.GetFileName(path) : doc.HistoricalName ?? (doc.IsAnswer ? "[ai]" : "[scratch]");
+        string name = doc.Path is string path ? Path.GetFileName(path) : doc.HistoricalName ??
+            (doc.IsWeather ? "weather.lisp" : doc.IsAnswer ? "[ai]" : "[scratch]");
         int available = (right - x) / w - 1;
         if (doc.Dirty && available > 0)
         {

@@ -28,6 +28,7 @@
     <ProjectReference Include="../T80.ConPty/T80.ConPty.csproj" />
     <ProjectReference Include="../T80.Screen/T80.Screen.csproj" />
     <ProjectReference Include="../T80.Stl/T80.Stl.csproj" />
+    <EmbeddedResource Include="../T80.Lisp/weather.lisp" LogicalName="weather.lisp" />
     <EmbeddedResource Include="Assets/Weather.geo.gz" LogicalName="Weather.geo.gz" />
     <EmbeddedResource Include="Assets/Weather.places.gz" LogicalName="Weather.places.gz" />
     <EmbeddedResource Include="Assets/vga-8x16.bmp" LogicalName="Vga.bmp" />
@@ -48,6 +49,15 @@
                       GlobalPropertiesToRemove="RuntimeIdentifier;PublishSingleFile;SelfContained" />
   </ItemGroup>
   <!-- The worker must be executable on its own. Never load the Lisp runtime into the window. -->
+  <Target Name="EmbedWeatherPlan" BeforeTargets="AssignTargetPaths" DependsOnTargets="ResolveProjectReferences">
+    <MSBuild Projects="../T80.Lisp/T80.Lisp.csproj" Targets="WeatherPlanPath"
+             RemoveProperties="RuntimeIdentifier;PublishSingleFile;SelfContained;TargetFramework">
+      <Output TaskParameter="TargetOutputs" ItemName="_WeatherPlan" />
+    </MSBuild>
+    <ItemGroup>
+      <EmbeddedResource Include="@(_WeatherPlan)" LogicalName="weather.plan" WithCulture="false" />
+    </ItemGroup>
+  </Target>
   <Target Name="StageLisp" BeforeTargets="GetCopyToOutputDirectoryItems;ComputeFilesToPublish" DependsOnTargets="ResolveProjectReferences">
     <MSBuild Projects="../T80.Lisp/T80.Lisp.csproj" Targets="GetTargetPath"
              RemoveProperties="RuntimeIdentifier;PublishSingleFile;SelfContained;TargetFramework">

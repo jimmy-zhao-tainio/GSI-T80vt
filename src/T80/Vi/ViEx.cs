@@ -154,7 +154,7 @@ internal sealed partial class ViDesk
                 break;
             case "buffers":
                 Message = string.Join("  ", buffers.Select((d, i) =>
-                    $"{i + 1}{(d == Doc ? "%" : "")}{(d.Dirty ? "+" : "")} {Path.GetFileName(d.Path) ?? d.HistoricalName ?? "-"}"));
+                    $"{i + 1}{(d == Doc ? "%" : "")}{(d.Dirty ? "+" : "")} {Path.GetFileName(d.Path) ?? d.HistoricalName ?? (d.IsWeather ? "weather.lisp" : "-")}"));
                 break;
             case "buffer": case "buffer-next": case "buffer-prev": Switch(action, arg); break;
             case "split": case "vsplit": case "new-split": case "new-vsplit": Split(action, arg); break;
@@ -270,8 +270,9 @@ internal sealed partial class ViDesk
         }
         else source = arg.Length != 0 ? arg : Text.Slice(range.Lo, range.Hi - range.Lo);
         bool entireSource = !interactive && arg.Length == 0 && range.Lo == 0 && range.Hi == Text.Length;
+        bool weather = action == "source" && entireSource && Doc.IsWeather;
         var request = transform ? ViMap.Transform(action, source) :
-            new Request(interactive ? "vi-interactive" : "eval", source, Key: action,
+            new Request(interactive ? "vi-interactive" : weather ? "weather" : "eval", source, Key: action,
                 Directory: Path.TrimEndingDirectorySeparator(directory) + Path.DirectorySeparatorChar,
                 Editor: new ViContext(entireSource ? null : Text.ToString(), Doc.Id, Doc.Path, At, range.Lo, range.Hi,
                     selected != null, Count, interactive ? arg : "", Doc.Dirty, Pane.SoftWrap));
@@ -287,6 +288,16 @@ internal sealed partial class ViDesk
         var answer = await image.Ask(request, generation, operatorToken ?? default);
         if (disposed || generation != image.Generation) return;
         bool same = Visible && ticket == epoch && Doc == doc && Doc.Revision == revision;
+        if (request.Op == "weather")
+        {
+            if (same)
+            {
+                if (answer.Error != null) Message = answer.Error;
+                else ApplyWeather(request.Source, answer.Value);
+            }
+            redraw();
+            return;
+        }
         if (answer.Error == null && answer.Editor is { } update)
         {
             try

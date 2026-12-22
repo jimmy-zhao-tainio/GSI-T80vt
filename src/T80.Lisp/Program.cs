@@ -20,7 +20,8 @@ internal static class Program
         if (args is ["--session-host", var name]) return HeadlessSession.Serve(name);
         if (args is ["--session", var session, .. var command]) return HeadlessSession.Send(session, command);
         if (args is ["--run" or "--observe", _, ..]) return Batch.Run(args);
-        if (args is not ["--worker"])
+        bool preparing = args is ["--worker", "--prepare"];
+        if (!preparing && args is not ["--worker"])
         {
             Console.Error.WriteLine("t80-lisp --run FILE [EVENT ...] [-- ARG ...]");
             Console.Error.WriteLine("t80-lisp --observe FILE [-- ARG ...]");
@@ -78,6 +79,10 @@ internal static class Program
             }
 
             var host = new Image(writer, search: Search);
+            // A prompt or source buffer can open before the first evaluation.
+            // Prepare the compiler only on the owning thread, before user code.
+            if (preparing && queue.Count == 0 && !queue.IsAddingCompleted)
+                EvalString("(let ((*gensym-counter* *gensym-counter*)) (eval '(loop for i below 2 sum i)))");
             var scopes = new ScopeWire();
             foreach (var (sequence, request) in queue.GetConsumingEnumerable())
             {
@@ -175,31 +180,31 @@ internal sealed class Image
             else bindings.Add((string)a[0]!);
             return null;
         });
-        static string Resource(string name)
-        {
-            using var stream = typeof(Image).Assembly.GetManifestResourceStream(name)!;
-            using var reader = new StreamReader(stream);
-            return reader.ReadToEnd();
-        }
-        EvalString(Resource("instrument.lisp"));
+        LispLibrary.Load("instrument");
         Inspections.Install(search);
-        EvalString(Resource("inspection.lisp"));
-        EvalString(Resource("graph.lisp"));
+        LispLibrary.Load("inspection");
+        LispLibrary.Load("graph");
         Numerics.Install();
         Interpolation.Install();
         Calculus.Install(() => cancellation);
-        EvalString(Resource("interpolation.lisp"));
-        EvalString(Resource("calculus.lisp"));
-        EvalString(Resource("numerics.lisp"));
-        Register("%bi-source", a => a[0] is string module &&
-            module is "bi-common" or "bi-bands" or "bi-profiles" or "bi-special" or "bi-measures"
-                ? Resource(module + ".lisp") : throw new ArgumentException("Unknown chart module."));
-        EvalString(Resource("bi.lisp"));
-        EvalString(Resource("observations.lisp"));
-        EvalString(Resource("expect.lisp"));
+        LispLibrary.Load("interpolation");
+        LispLibrary.Load("calculus");
+        LispLibrary.Load("numerics");
+        Register("%bi-load", args =>
+        {
+            if (args is not [string module] ||
+                module is not ("bi-common" or "bi-bands" or "bi-profiles" or "bi-special" or "bi-measures"))
+                throw new ArgumentException("Unknown chart module.");
+            LispLibrary.Load(module);
+            return null;
+        });
+        LispLibrary.Load("bi");
+        LispLibrary.Load("observations");
+        LispLibrary.Load("expect");
         Register("%vi-history", a => ToLispList(a is ["search"] ? history.Searches : history.Commands));
-        EvalString(Resource("vi-history.lisp"));
-        vi.Install(Resource("vi.lisp"));
+        LispLibrary.Load("vi-history");
+        vi.Install();
+        LispLibrary.Load("weather-api");
     }
 
     internal void BeginBatch(string[] arguments)
@@ -221,7 +226,7 @@ internal sealed class Image
             if (r.Editor != null) editor = new ViInvocation(r.Editor, r.Source, search);
             answer = r.Op switch
             {
-                "eval" or "prompt" => Evaluate(r),
+                "eval" or "prompt" or "weather" => Evaluate(r),
                 "inspect" => Retain(ToClr(Call("cl-user::%inspect-last"))!),
                 "event" => Event(r),
                 "drop" => new Reply(views.Remove(r.Handle) ? "released" : "absent"),
@@ -271,6 +276,12 @@ internal sealed class Image
             r.Source, r.Directory);
         if (emit != null) return new Reply();
         var values = ToClrArray<object>(result);
+        if (r.Op == "weather")
+        {
+            if (values.Length == 0 || values[0] is not string plan)
+                throw new ArgumentException("Expected a WX:WEATHER program");
+            return new Reply(plan);
+        }
         if (values.Length > 0 && Instruments.IsView(values[0])) return Retain(values[0]);
         var shown = new StringBuilder(output.Take());
         foreach (object? item in values.Take(64))

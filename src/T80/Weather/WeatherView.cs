@@ -16,7 +16,10 @@ internal sealed class WeatherView(string place, Action redraw) : IDisposable
     private WeatherRadar? radar;
     private DateTimeOffset[] frames = [];
     private int frame, now, index;
-    private WeatherLayer layer;
+    internal WeatherProgram Program { get; private set; } = WeatherProgram.Default;
+    internal string Source { get; private set; } = WeatherProgram.Source;
+    internal bool IsDisposed => disposed;
+    private WeatherLayer layer = WeatherProgram.Default.Layers[0];
     private bool disposed, paused, scrub, focused = true;
     private Point? probe, pick;
     private int click;
@@ -32,22 +35,54 @@ internal sealed class WeatherView(string place, Action redraw) : IDisposable
     internal WeatherLayer Layer => layer;
     internal Hour? Selected => forecast?.Hours[index];
     internal bool Local => map.Local;
+    internal double Magnification => map.Magnification;
     internal Task Pending { get; private set; } = Task.CompletedTask;
 
-    internal async Task Load(Station? point = null, bool refresh = false)
+    internal void Apply(WeatherProgram next, string source)
+    {
+        if (disposed) throw new IOException("Weather block closed");
+        Program = next;
+        Source = source;
+        if (!next.Layers.Contains(layer))
+        {
+            if (forecast != null) SetLayer(next.Layers[0]);
+            else layer = next.Layers[0];
+        }
+        // Reusing the loaded samples keeps local edits entirely offline.
+        if (forecast != null && !forecast.Extras.HasFlag(next.Extras) && stationRequest == null)
+            _ = Load(forecast.Station, extend: true);
+        redraw();
+    }
+
+    internal async Task Load(Station? point = null, bool refresh = false, bool extend = false)
     {
         if (disposed) return;
-        StopPlayback();
+        if (!extend) StopPlayback();
         stationRequest?.Cancel();
         using var request = new CancellationTokenSource();
         stationRequest = request;
         stationError = null;
         try
         {
+            var fields = Program.Extras;
+            if (extend && forecast != null) fields |= forecast.Extras;
             var reading = point == null
-                ? await WeatherSource.Fetch(place, request.Token)
-                : await WeatherSource.Fetch(point, request.Token);
+                ? await WeatherSource.Fetch(place, request.Token, fields)
+                : await WeatherSource.Fetch(point, request.Token, fields);
+            // An edit during a station request can add more fields. Each
+            // pass adds at least one, even if the program changes again.
+            while (!reading.Extras.HasFlag(Program.Extras))
+            {
+                request.Token.ThrowIfCancellationRequested();
+                fields |= Program.Extras;
+                reading = await WeatherSource.Fetch(reading.Station, request.Token, fields);
+            }
             if (request.IsCancellationRequested) return;
+            if (extend && forecast != null)
+            {
+                forecast = forecast.WithFields(reading);
+                return;
+            }
             SetForecast(reading, DateTimeOffset.UtcNow, point != null);
             if (refresh) cache.Clear();
             UpdateMap(false);
@@ -157,7 +192,11 @@ internal sealed class WeatherView(string place, Action redraw) : IDisposable
         if (forecast == null) return;
         int previous = index;
         index = Math.Clamp(selected, 0, forecast.Hours.Length - 1);
-        if (layer == WeatherLayer.Radar) SetLayer(WeatherLayer.Wind);
+        if (layer == WeatherLayer.Radar)
+        {
+            foreach (var available in Program.Layers)
+                if (available != WeatherLayer.Radar) { SetLayer(available); break; }
+        }
         else if (GfsGrid.Nearest(forecast.Hours[index].Time) != GfsGrid.Nearest(forecast.Hours[previous].Time))
             UpdateMap();
     }
@@ -202,25 +241,36 @@ internal sealed class WeatherView(string place, Action redraw) : IDisposable
 
     internal void Key(Keys key)
     {
-        switch (key)
+        if (key is >= Keys.D1 and <= Keys.D4)
         {
-            case Keys.D1: SetLayer(WeatherLayer.Wind); break;
-            case Keys.D2: SetLayer(WeatherLayer.Temperature); break;
-            case Keys.D3: SetLayer(WeatherLayer.Pressure); break;
-            case Keys.D4: SetLayer(WeatherLayer.Radar); break;
-            case Keys.Space when layer == WeatherLayer.Radar: _ = PlayRadar(); break;
-            case Keys.Space when layer == WeatherLayer.Wind: paused = !paused; break;
-            case Keys.L: Center(true); break;
-            case Keys.R or Keys.D0: Center(false); break;
-            case Keys.F5: click++; _ = Load(forecast?.Station, refresh: true); break;
-            case Keys.Left: Step(-1); break;
-            case Keys.Right: Step(1); break;
-            case Keys.PageDown: Step(24); break;
-            case Keys.PageUp: Step(-24); break;
-            case Keys.Home: Select(now); break;
-            case Keys.End: Step(1000); break;
-            case Keys.Add or Keys.Oemplus: map.Zoom(1, Centre); break;
-            case Keys.Subtract or Keys.OemMinus: map.Zoom(-1, Centre); break;
+            int slot = key - Keys.D1;
+            if (slot < Program.Layers.Length) SetLayer(Program.Layers[slot]);
+            return;
+        }
+        string name = key switch
+        {
+            Keys.PageUp => "PageUp",
+            Keys.PageDown => "PageDown",
+            Keys.D0 => "0",
+            Keys.Add or Keys.Oemplus => "+",
+            Keys.Subtract or Keys.OemMinus => "-",
+            _ => key.ToString()
+        };
+        switch (Program.Keys.GetValueOrDefault(name))
+        {
+            case "pause" when layer == WeatherLayer.Radar: _ = PlayRadar(); break;
+            case "pause" when layer == WeatherLayer.Wind: paused = !paused; break;
+            case "local": Center(true); break;
+            case "globe": Center(false); break;
+            case "refresh": click++; _ = Load(forecast?.Station, refresh: true); break;
+            case "previous-hour": Step(-1); break;
+            case "next-hour": Step(1); break;
+            case "previous-day": Step(-24); break;
+            case "next-day": Step(24); break;
+            case "now": Select(now); break;
+            case "end": Step(1000); break;
+            case "zoom-in": map.Zoom(1, Centre); break;
+            case "zoom-out": map.Zoom(-1, Centre); break;
         }
     }
 
@@ -355,7 +405,7 @@ internal sealed class WeatherView(string place, Action redraw) : IDisposable
             }
         }
         if (graphs.Height >= h && graphs.Width >= 10 * w)
-            chart.Draw(font, graphs, forecast, index, now);
+            chart.Draw(font, graphs, forecast, index, now, Program);
         string reading = layer switch
         {
             WeatherLayer.Temperature => "2m TEMP",

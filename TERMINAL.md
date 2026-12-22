@@ -83,7 +83,10 @@ The white precipitation bars give the water equivalent for the hour ending at th
 | `4` | Centre the station and retrieve recent radar composites. |
 | Space | Hold or resume the wind, or play and stop the radar sequence. |
 | F5 | Refresh the selected station. |
+| F6 | Open this block’s [weather program](LISP.md#weather) in Vi. F5 there applies the program. F6 returns without applying it. |
 | Enter, Q or Esc | Enter toggles the full window. Q or Esc returns to the prompt. Click the block to resume. |
+
+For three-hour pressure tendency, press F6 and enter `:%s/trace :pressure/trace (wx:change :pressure 3)/`. Press Enter, then F5. Read `MSLP D3H` in hPa, with a positive value for rising pressure. The station, map and time cursor stay in place.
 
 The map uses the nearest three-hour [NOAA GFS](https://registry.opendata.aws/noaa-gfs-bdp-pds/) field. Its valid time appears in UTC on the bottom line. Tracers follow the wind in that field at an accelerated display speed. On a time change the previous field stays visible until the next arrives, then the wind vectors blend over 0.6 seconds. Zooming preserves the underlying one-degree grid. The station graphs use the [Open-Meteo forecast](https://open-meteo.com/en/docs) and can differ from the global grid.
 

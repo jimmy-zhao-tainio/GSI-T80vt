@@ -147,6 +147,7 @@ internal sealed partial class TerminalWindow : Form
             canvas.Transcript.ReturnToCaret();
             canvas.Reflow();
         };
+        vi.FocusWeather = canvas.Transcript.FocusWeather;
         vi.DisplayResult = result =>
         {
             if (canvas.Transcript.Suspended) result.Dispose();
@@ -459,6 +460,16 @@ internal sealed partial class TerminalWindow : Form
         }
         if (lisp != null && (lisp.Visible || vi?.Visible == true || !canvas.Screen.AlternateScreen))
         {
+            if (!lisp.Visible && keys == Keys.F6 && flow.Focus?.Weather is { } station &&
+                (!Editor.Visible || Editor.EditingWeather(station)))
+            {
+                if ((msg.LParam.ToInt64() & (1L << 30)) == 0)
+                {
+                    if (Editor.Visible) Editor.Toggle();
+                    else Editor.Open(directory: pipe?.PromptDirectory, weather: station);
+                }
+                return true;
+            }
             bool viSource = viResult != null && flow.Focus?.Result == viResult;
             if (!lisp.Visible && (keys == (Keys.Control | Keys.Shift | Keys.E) ||
                 (keys == Keys.F6 && viSource && vi is not { Visible: true, CellAtCaret: true })))

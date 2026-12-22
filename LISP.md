@@ -59,7 +59,7 @@ Supply one literal path. Relative paths start in the shell's working directory. 
 
 Clicking a file in a listing puts a `view` command at the prompt. Neither `view` nor dropping a file evaluates Lisp.
 
-Ctrl+Shift+L opens the editor from the regular prompt. The terminal starts warming up the Lisp worker when you open the editor. Plain PowerShell sessions pay no Lisp startup cost.
+Ctrl+Shift+L opens the editor from the regular prompt. Opening the Lisp editor, entering `CL>` or opening a `.lisp`, `.lsp` or `.cl` file in Vi starts the window's Lisp worker. It prepares the compiler while idle. Opening a file never evaluates its contents. Plain PowerShell sessions pay no Lisp startup cost.
 
 Use `(beside-source "data.txt")` to resolve a path relative to the source file's directory.
 
@@ -204,6 +204,35 @@ North occupies 240 of 450 units. Press **Enter** on North to see the two rows co
 ```
 
 `inspect-data` accepts `:group`, `:sum`, `:column`, `:sort`, `:descending`, `:filter` and `:view` (`:table` or `:treemap`). `:row` selects a one-based original record. `:inside` identifies a group by one of its original records. `:detail t` opens the selected record. Numeric cells enter Lisp as integers or exact ratios. Missing cells are `nil`, booleans are `:true` and `:false`. A generated portable table can use `(:number "12.375")` for decimal input and `(:utf8 "...")` for Base64-encoded text containing control characters.
+
+## Weather
+
+Run `weather` at the [PowerShell prompt](TERMINAL.md#weather). Press **F6** on the map to open [weather.lisp](src/T80.Lisp/weather.lisp) in Vi. The build evaluates this program once so the map can open without starting Lisp. **F5** in Vi evaluates the buffer in the window's current Lisp image. Its last form supplies the display for this block.
+
+For a wind forecast with gusts and three-hour pressure tendency, replace the `wx:forecast-panel` form with
+
+```lisp
+(wx:forecast-panel
+  (wx:trace :wind-speed :arrows :wind-direction :fill t)
+  (wx:trace :gusts :fill t)
+  (wx:trace (wx:change :pressure 3) :fill t)
+  (wx:overlay (wx:bars :precipitation :total 12)
+              (wx:field :cloud)))
+```
+
+The cursor reads the same hour on each graph. The wind display continues to run while the station supplies the gust series. The native renderer samples the program when the forecast or the program changes.
+
+| Form | Operation |
+| --- | --- |
+| `wx:layers` | Assign `:wind`, `:temperature`, `:pressure` and `:radar` to number keys in the given order. Omit unwanted layers. |
+| `wx:forecast-panel` | Arrange one to six graphs from top to bottom. In a short window the first graphs take priority. |
+| `wx:trace`, `wx:bars` | Plot a series. Set `:label`, `:unit` or `:format` to change the reading. Use `:fill t` under a trace, `:arrows :wind-direction` on speed or gust traces, and `:total` for the next N hours of precipitation. |
+| `wx:change`, `wx:average` | Subtract the value N hours earlier, or average the last N samples including the cursor. Incomplete intervals leave a gap. N runs from 1 to 96. |
+| `wx:keys` | Bind keys in pairs. For example, replace `"Right" :next-hour` with `"J" :next-hour`. F6, Q and Esc stay with the terminal. |
+
+The station supplies `:temperature`, `:wind-speed`, `:wind-direction`, `:pressure`, `:precipitation` and `:cloud`. T80 requests `:humidity`, `:dew-point` and `:gusts` as needed. Direction is a bearing and accepts neither a scalar change nor a mean.
+
+**F6** returns to the map without evaluating. Reopen the buffer to continue editing or undo. On an error Vi stays open and the previous display continues. A successful F5 stores the source in this transcript block. Use `:w forecast.lisp` to keep a file. Subsequent F5 evaluations leave that file alone. A new `weather` command starts with the stock program.
 
 ## Graphs
 
@@ -382,6 +411,8 @@ Each request takes the caller's working directory and replaces `*arguments*` wit
 Names accept 1 to 64 ASCII letters, digits, hyphens and underscores. The local pipe is restricted to the same user account and scoped to this installation. Use a distinct name per investigation. Commands run one at a time and the host exits after 15 minutes without a request. Close the session when finished to release its files and memory. The session runs trusted Lisp with the account's permissions.
 
 ## Lifetime and limits
+
+The [build](src/T80.Lisp/CompileLisp.targets) compiles the bundled Lisp libraries into the worker. Chart families load on first use. Your own forms still compile in the running image. NuGet supplies a private .NET 10 runtime for the build tool. The published worker runs on .NET 9.
 
 The [runtime comparison](LISP-RUNTIMES.md) explains the choice of DotCL. The worker serializes user evaluation and callbacks. The window retains the last complete frame. Scrolling, resizing, ordinary repaint and cursor blinking never run application code. A slow handler can delay the next operation in the image. At most eight result gestures can be outstanding, after which additional input is dropped.
 

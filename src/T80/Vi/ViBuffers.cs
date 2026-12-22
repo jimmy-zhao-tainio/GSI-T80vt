@@ -6,6 +6,9 @@ internal sealed partial class ViDesk
     {
         buffers.Add(document);
         folders.Add(document, folder);
+        // Start only the bundled image. The file stays inert until evaluation.
+        if (Path.GetExtension(document.Path)?.ToLowerInvariant() is ".lisp" or ".lsp" or ".cl")
+            image.Prepare();
         return document;
     }
 

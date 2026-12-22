@@ -34,6 +34,24 @@ public sealed class ViRuntimeTests : IDisposable
     private Task Eval(string code) => Run(":eval " + code + "\n");
 
     [Fact]
+    public async Task OpeningLispSourceLeavesTheFileAndReaderInertUntilEvaluation()
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"t80-{Guid.NewGuid():N}.lisp");
+        try
+        {
+            await File.WriteAllTextAsync(path, "#.(progn (defparameter *read-count* 1) 42)");
+            vi.Open(path);
+            await Eval("(boundp '*read-count*)");
+            Assert.Equal("NIL", vi.Message);
+            vi.Key(Keys.F5);
+            await vi.Pending.WaitAsync(TimeSpan.FromSeconds(45));
+            await Eval("*read-count*");
+            Assert.Equal("1", vi.Message);
+        }
+        finally { File.Delete(path); }
+    }
+
+    [Fact]
     public async Task RepeatedF5KeepsTheOriginalEvaluationAndAllowsANewRunAfterCompletion()
     {
         vi.Paste("""(progn (defvar *runs* 0) (sleep 0.1) (vi-message "Run ~d" (incf *runs*)))""");

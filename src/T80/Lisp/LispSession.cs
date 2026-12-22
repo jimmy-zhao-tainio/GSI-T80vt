@@ -22,12 +22,12 @@ internal sealed partial class LispSession : IDisposable
 
     internal string? Prepare()
     {
-        try { process ??= Start(); return null; }
+        try { process ??= Start(prepare: true); return null; }
         catch (Exception ex) when (ex is IOException or InvalidOperationException or System.ComponentModel.Win32Exception)
         { return ex.Message; }
     }
 
-    private Process Start()
+    private Process Start(bool prepare = false)
     {
         var utf8 = new UTF8Encoding(false);
         var info = new ProcessStartInfo(Path.Combine(AppContext.BaseDirectory, "lisp", "t80-lisp.exe"))
@@ -39,6 +39,7 @@ internal sealed partial class LispSession : IDisposable
             RedirectStandardError = true, StandardErrorEncoding = utf8
         };
         info.ArgumentList.Add("--worker");
+        if (prepare) info.ArgumentList.Add("--prepare");
         var worker = Process.Start(info) ?? throw new IOException("Unable to start Lisp.");
         worker.BeginErrorReadLine();
         return worker;

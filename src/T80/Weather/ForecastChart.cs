@@ -10,6 +10,8 @@ internal sealed class ForecastChart : IDisposable
 {
     private VgaSurface? image;
     private Forecast? data;
+    private WeatherProgram? program;
+    private Series[] series = [];
     private int selected, present, left, right;
     private static readonly CultureInfo Clock = CultureInfo.InvariantCulture;
     private static readonly string[] Compass = ["N","NNE","NE","ENE","E","ESE","SE","SSE","S","SSW","SW","WSW","W","WNW","NW","NNW"];
@@ -17,17 +19,49 @@ internal sealed class ForecastChart : IDisposable
     internal int Index(int x) => data == null || right <= left ? 0 :
         (int)Math.Round((data.Hours.Length - 1) * Math.Clamp((x - left) / (double)(right - left), 0, 1));
 
-    internal void Draw(VgaSurface font, Rectangle rect, Forecast forecast, int index, int now)
+    // Sample the program once per forecast. Scrubbing only changes which
+    // values we read from the series, and animation can reuse the bitmap.
+    private sealed class Series(WeatherBand band, double?[] samples)
     {
-        if (image?.Size != rect.Size || image.Scale != font.Scale || data != forecast ||
-            index != selected || now != present)
+        internal WeatherBand Band { get; } = band;
+        internal double?[] Samples { get; } = samples;
+        internal double? Low { get; } = samples.Min();
+        internal double? High { get; } = samples.Max();
+
+        internal string Summary(int at)
+        {
+            int n = Band.TotalHours;
+            if (n == 0) return Low == null ? "" : $"{Low:0.#} / {High:0.#}";
+            if (at + n >= Samples.Length) return "";
+            // Hourly amounts end at the sample. Never total a partial interval.
+            double total = 0;
+            for (int i = at + 1; i <= at + n; i++)
+            {
+                if (Samples[i] is not double amount) return "";
+                total += amount;
+            }
+            return $"+{n}h {total.ToString(Band.Format)} {Band.Unit}".TrimEnd();
+        }
+    }
+
+    internal void Draw(VgaSurface font, Rectangle rect, Forecast forecast, int index, int now,
+        WeatherProgram? program = null)
+    {
+        program ??= WeatherProgram.Default;
+        bool changed = data != forecast || this.program != program;
+        if (changed)
+        {
+            series = program.Bands.Select(b => new Series(b, b.Read(forecast))).ToArray();
+            this.program = program;
+            data = forecast;
+        }
+        if (image?.Size != rect.Size || image.Scale != font.Scale || changed || index != selected || now != present)
         {
             if (image?.Size != rect.Size || image.Scale != font.Scale)
             {
                 image?.Dispose();
                 image = new VgaSurface(rect.Size, font.Scale);
             }
-            data = forecast;
             selected = index;
             present = now;
             Render(image, forecast, index, now);
@@ -57,11 +91,11 @@ internal sealed class ForecastChart : IDisposable
         string offset = at == now ? "NOW" : $"{at-now:+0;-0}h";
         Label(row, report, cells >= 46 ? $"{offset}   UTC{h.Time:zzz}" : offset, Dim);
         int start = row * 2 + row / 2;
-        int count = Math.Min(4, (height - start - row) / (row * 3));
-        if (count < 1) return;
-        int pitch = (height - start - row) / count;
         left = w;
         right = width - w - 1;
+        int count = Math.Min(series.Length, (height - start - row) / (row * 3));
+        if (count < 1 || right <= left) return;
+        int pitch = (height - start - row) / count;
         float dx = (right - left) / (float)(hours.Length - 1);
         float X(int i) => left + i * dx;
 
@@ -74,12 +108,7 @@ internal sealed class ForecastChart : IDisposable
         using var past = new Pen(Color.FromArgb(130, 130, 130), scale);
         using var pointer = new Pen(Color.FromArgb(190, 190, 190), scale);
         using var fill = new SolidBrush(Color.FromArgb(42, 42, 42));
-        var wind = $"{Compass[(int)Math.Round(h.Direction / 22.5) & 15]} {h.Wind:0.0} m/s";
-        var rain = $"{h.Precipitation:0.##} mm";
-        Band(0, "TEMP", $"{h.Temperature:+0.0;-0.0;0.0} C", i => hours[i].Temperature);
-        if (count >= 2) Band(1, "PRECIP", rain, i => hours[i].Precipitation);
-        if (count >= 3) Band(2, "WIND", wind, i => hours[i].Wind);
-        if (count >= 4) Band(3, "MSLP", $"{h.Pressure:0.0} hPa", i => hours[i].Pressure);
+        for (int k = 0; k < count; k++) Band(k, series[k]);
         int last = -w;
         for (int i = 0; i < hours.Length; i++)
         {
@@ -91,22 +120,40 @@ internal sealed class ForecastChart : IDisposable
             last = x + w * label.Length;
         }
 
-        void Band(int k, string name, string value, Func<int, double> read)
+        void Band(int k, Series trace)
         {
+            var band = trace.Band;
+            var values = trace.Samples;
             int y = start + pitch * k, top = y + row + 5 * scale;
             int bottom = y + pitch - 9 * scale;
-            double lo = double.PositiveInfinity, hi = double.NegativeInfinity;
-            for (int i = 0; i < hours.Length; i++) { lo = Math.Min(lo, read(i)); hi = Math.Max(hi, read(i)); }
-            string range = k == 1 ? $"+24h {hours.Skip(at+1).Take(24).Sum(t => t.Precipitation):0.##} mm" :
-                $"{lo:0.#} / {hi:0.#}";
-            if (k == 1 && at + 24 >= hours.Length) range = "";
-            string reading = $"{name}   {value}";
-            if (k == 1 && cells >= 46) reading += $"   CLOUD {h.Cloud:0}%";
+            string fmt = band.Signed ? $"+{band.Format};-{band.Format};{band.Format}" : band.Format;
+            string number = values[at]?.ToString(fmt) ?? "--";
+            string value = $"{number} {band.Unit}".TrimEnd();
+            if (band.Arrows) value = $"{Compass[(int)Math.Round(h.Direction / 22.5) & 15]} {value}";
+            if (value.Length > cells) value = number;
+            string reading = $"{band.Label}   {value}";
+            if (reading.Length > cells)
+            {
+                int room = cells - value.Length - 1;
+                reading = room > 0 ? $"{band.Label[..Math.Min(room, band.Label.Length)]} {value}" : value;
+            }
+            if (band.Cloud && cells >= 46 && reading.Length + 13 <= cells) reading += $"   CLOUD {h.Cloud:0}%";
+            string range = trace.Summary(at);
             Label(y, reading, reading.Length + range.Length + 2 < cells ? range : "");
-            if (k is 1 or 2) lo = 0;
-            if (hi - lo < 1) hi = lo + 1;
-            float Y(int i) => (float)(bottom - (bottom - top) * ((read(i) - lo) / (hi - lo)));
-            if (k == 2 && pitch >= 4 * row)
+            bool anchored = band.Zero || band.Bars;
+            double lo = trace.Low ?? 0, hi = trace.High ?? 0;
+            if (anchored)
+            {
+                lo = Math.Min(0, lo);
+                hi = Math.Max(0, hi);
+            }
+            if (hi - lo < 1)
+            {
+                if (anchored && lo < 0 && hi == 0) lo = -1;
+                else hi = lo + 1;
+            }
+            float Y(double v) => (float)(bottom - (bottom - top) * ((v - lo) / (hi - lo)));
+            if (band.Arrows && pitch >= 4 * row)
             {
                 // Compass arrows point downwind. The selected bearing is the
                 // meteorological direction the wind comes from.
@@ -123,23 +170,32 @@ internal sealed class ForecastChart : IDisposable
                 top += row;
             }
 
-            if (k != 1)
+            if (band.Cloud)
             {
-                var trace = new PointF[hours.Length + 2];
-                for (int i = 0; i < hours.Length; i++) trace[i] = new(X(i), Y(i));
-                trace[^2] = new(right, bottom);
-                trace[^1] = new(left, bottom);
-                using var shade = new LinearGradientBrush(new Rectangle(left, top, right - left, bottom - top),
-                    Color.FromArgb(52,52,52), Color.FromArgb(6,6,6), LinearGradientMode.Vertical);
-                g.FillPolygon(shade, trace);
-            }
-            else
-            {
-                // In the precipitation band the low grey envelope tracks cloud cover.
                 for (int i = 0; i < hours.Length; i++)
                 {
                     float depth = (float)(hours[i].Cloud / 100 * (bottom - top));
                     g.FillRectangle(fill, X(i) - dx / 2, bottom - depth, dx + .15f, depth);
+                }
+            }
+            float baseline = anchored ? Y(0) : bottom;
+            if (band.Fill && !band.Bars)
+            {
+                using var shade = new LinearGradientBrush(new Rectangle(left, top, right - left, bottom - top),
+                    Color.FromArgb(52,52,52), Color.FromArgb(6,6,6), LinearGradientMode.Vertical);
+                // Close each continuous span independently. A change series has
+                // no value until its first complete observation interval.
+                for (int i = 0; i < values.Length;)
+                {
+                    if (values[i] == null) { i++; continue; }
+                    int first = i;
+                    while (i < values.Length && values[i] != null) i++;
+                    if (i - first < 2) continue;
+                    var area = new PointF[i - first + 2];
+                    for (int j = first; j < i; j++) area[j - first] = new(X(j), Y(values[j]!.Value));
+                    area[^2] = new(X(i - 1), baseline);
+                    area[^1] = new(X(first), baseline);
+                    g.FillPolygon(shade, area);
                 }
             }
             for (int i = 0; i < hours.Length; i++)
@@ -147,22 +203,20 @@ internal sealed class ForecastChart : IDisposable
                 int hour = hours[i].Time.Hour;
                 if (hour == 0) g.DrawLine(day, X(i), top, X(i), bottom);
                 if (hour % 6 == 0) g.DrawLine(tick, X(i), bottom, X(i), bottom + 3 * scale);
-                if (k == 1 && read(i) > 0)
+                if (values[i] is not double sample) continue;
+                if (band.Bars && sample != 0)
                     g.FillRectangle(i < now ? Brushes.Gray : Brushes.White, X(i) - dx * .37f,
-                        Y(i), Math.Max(1,dx*.74f), bottom - Y(i));
-                else if (k != 1 && i > 0)
-                    g.DrawLine(i <= now ? past : line, X(i-1), Y(i-1), X(i), Y(i));
+                        Math.Min(Y(sample), baseline), Math.Max(1,dx*.74f), Math.Abs(baseline - Y(sample)));
+                else if (!band.Bars && i > 0 && values[i - 1] is double previous)
+                    g.DrawLine(i <= now ? past : line, X(i-1), Y(previous), X(i), Y(sample));
             }
-            if (lo < 0 && hi > 0)
-            {
-                float freezing = (float)(bottom + (bottom - top) * lo / (hi - lo));
-                g.DrawLine(zero, left, freezing, right, freezing);
-            }
+            if (lo < 0 && hi > 0) g.DrawLine(zero, left, Y(0), right, Y(0));
             if (now != at) g.DrawLine(zero, X(now), top, X(now), bottom);
             g.DrawLine(pointer, X(at), top - 2*scale, X(at), bottom + 2*scale);
+            if (values[at] is not double current) return;
             int r = 3 * scale;
-            g.FillEllipse(Brushes.Black, X(at)-r, Y(at)-r, r*2, r*2);
-            g.DrawEllipse(line, X(at)-r, Y(at)-r, r*2, r*2);
+            g.FillEllipse(Brushes.Black, X(at)-r, Y(current)-r, r*2, r*2);
+            g.DrawEllipse(line, X(at)-r, Y(current)-r, r*2, r*2);
         }
     }
 

@@ -83,6 +83,15 @@ internal sealed partial class Transcript(TerminalScreen screen) : IDisposable
         Select(gallery.Tiles[0]);
     }
 
+    internal bool FocusWeather(Weather.WeatherView view)
+    {
+        if (Focus?.Weather == view) return true;
+        var tile = galleries.SelectMany(g => g.Tiles).FirstOrDefault(t => t.Weather == view);
+        if (tile == null) return false;
+        Select(tile, inspect: true);
+        return true;
+    }
+
     internal Tile InsertResult(Lisp.Result result)
     {
         long before = screen.TopLine + screen.CursorY;

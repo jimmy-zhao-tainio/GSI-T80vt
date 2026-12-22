@@ -1,0 +1,52 @@
+<Project>
+  <!-- DotCL emits FASLs on .NET 10. Run its compiler with a private runtime
+       for the build host. The worker and its published dependencies stay on .NET 9. -->
+  <PropertyGroup>
+    <_CompilerRuntime>10.0.16</_CompilerRuntime>
+    <_CompilerRid>$(NETCoreSdkPortableRuntimeIdentifier)</_CompilerRid>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageDownload Include="dotcl.any" Version="[$(DotCLVersion)]" />
+    <PackageDownload Include="Microsoft.NETCore.App.Runtime.$(_CompilerRid)" Version="[$(_CompilerRuntime)]" />
+  </ItemGroup>
+
+  <!-- SCOPE and LAYER expand across module boundaries. Treat the library
+       set as a unit so even a one-file edit gets the same macro environment. -->
+  <Target Name="WeatherPlanPath" Returns="@(_WeatherPlan)">
+    <ItemGroup>
+      <_WeatherPlan Include="$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(IntermediateOutputPath)', 'fasl', 'weather.plan'))" />
+    </ItemGroup>
+  </Target>
+
+  <Target Name="LispLibraryResources" DependsOnTargets="WeatherPlanPath">
+    <ItemGroup>
+      <_CompiledLisp Include="@(LispLibrary->'$(IntermediateOutputPath)fasl/%(Filename).fasl')" />
+      <EmbeddedResource Include="@(_CompiledLisp)">
+        <LogicalName>%(Filename).fasl</LogicalName>
+        <WithCulture>false</WithCulture>
+      </EmbeddedResource>
+      <FileWrites Include="@(_CompiledLisp);@(_WeatherPlan)" />
+    </ItemGroup>
+  </Target>
+
+  <Target Name="CompileLispLibraries" BeforeTargets="AssignTargetPaths"
+          DependsOnTargets="LispLibraryResources"
+          Inputs="@(LispLibrary);weather.lisp;../../tools/compile-t80.lisp;$(MSBuildProjectFullPath);$(MSBuildThisFileFullPath)"
+          Outputs="@(_CompiledLisp);@(_WeatherPlan)">
+    <PropertyGroup>
+      <_Host>$(IntermediateOutputPath)lisp-compiler</_Host>
+      <_Runtime>$(NuGetPackageRoot)microsoft.netcore.app.runtime.$(_CompilerRid)/$(_CompilerRuntime)/runtimes/$(_CompilerRid)</_Runtime>
+      <_Tool>$(NuGetPackageRoot)dotcl.any/$(DotCLVersion)/tools/net10.0/any</_Tool>
+    </PropertyGroup>
+    <ItemGroup>
+      <_CompilerFile Include="$(_Runtime)/lib/net10.0/*.dll;$(_Runtime)/native/*;$(_Tool)/*.dll;$(_Tool)/dotcl.core" />
+    </ItemGroup>
+    <MakeDir Directories="$(IntermediateOutputPath)fasl" />
+    <Copy SourceFiles="@(_CompilerFile)" DestinationFolder="$(_Host)"
+          UseHardlinksIfPossible="true" SkipUnchangedFiles="true">
+      <Output TaskParameter="CopiedFiles" ItemName="FileWrites" />
+    </Copy>
+    <Exec Command="dotnet &quot;$(_Host)/runtime.dll&quot; --no-init ../../tools/compile-t80.lisp &quot;$(IntermediateOutputPath)fasl&quot; @(LispLibrary, ' ')"
+          EnvironmentVariables="DOTCL_NO_JIT_PROFILE=1" />
+  </Target>
+</Project>

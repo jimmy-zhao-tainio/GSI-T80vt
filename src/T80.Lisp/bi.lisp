@@ -12,15 +12,14 @@
   (or (find (string-trim " " (string name)) *bi-kinds* :test #'string-equal :key #'symbol-name)
       (error "Unknown chart ~A. Use (bi-charts)." name)))
 
-;; Compile chart families on demand. Ordinary Lisp work leaves these
-;; modules dormant. All source comes from the worker's embedded resources.
+;; Load chart families on demand. Ordinary Lisp work leaves these
+;; modules dormant. The worker supplies the compiled definitions.
 (defvar *bi-loaded* nil)
 (defun bi-require (module)
   (unless (member module *bi-loaded* :test #'equal)
     (let ((*package* (find-package :cl-user)) (*readtable* (copy-readtable nil))
-          (*read-base* 10) (end (gensym)))
-      (with-input-from-string (input (%bi-source module))
-        (loop for form = (read input nil end) until (eq form end) do (eval form))))
+          (*read-base* 10))
+      (%bi-load module))
     (push module *bi-loaded*)))
 
 (defun bi (kind rows &rest options)
