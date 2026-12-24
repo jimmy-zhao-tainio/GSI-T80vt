@@ -218,7 +218,13 @@ ROOM calculates correction settings for independently driven subwoofers from mea
 
 In the simulation above, the largest gain increase applied to either subwoofer at 106 Hz is 1.05 dB. Reduced cancellation raises the combined level by 9.50 dB.
 
-[Room correction](ROOM.md) · [Measurement setup](SETUP.md) · [Simulation](samples/room-replay.lisp)
+On a miniDSP Flex HT, `room -Flex` fits both subwoofers together and checks the result with a fresh sweep. The mains and the crossover remain fixed.
+
+![ROOM comparing measured and predicted bass decay at the listening position. The lower trace shows the frequencies still present 80 to 300 ms after the peak.](docs/images/room-decay.png)
+
+At the listening position, the ratio of late to early bass energy was −16.5 dB with the subwoofer EQ bypassed. ROOM predicted −23.3 dB after correction. The microphone measured −23.0 dB.
+
+[Room correction](ROOM.md) · [Measurement setup](SETUP.md) · [Flex HT survey](FLEX.md) · [Simulation](samples/room-replay.lisp)
 
 ### Weather
 
