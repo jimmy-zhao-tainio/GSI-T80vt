@@ -11,7 +11,7 @@ internal sealed record ListingEntry(string Path, string Label, bool Directory);
 internal sealed record ViewRequest(string[] Paths, bool Inspect, ListingEntry[]? Entries = null,
     bool Edit = false, bool Scratch = false, bool RunLisp = false, bool LispPrompt = false,
     InspectionData? Data = null, string? Weather = null, Audio.ListenSource? Listen = null, string? Pulse = null,
-    string? Room = null, bool Setup = false, int? ReplaySubs = null);
+    string? Room = null, bool Setup = false, int? ReplaySubs = null, bool Flex = false);
 
 // File access is never triggered by escape sequences in untrusted terminal
 // output. Only a client of this session's local, current-user pipe can ask.
@@ -227,7 +227,7 @@ internal sealed class ViewPipe : IDisposable
         var length = new byte[4];
         await source.ReadExactlyAsync(length, token);
         int count = BinaryPrimitives.ReadInt32LittleEndian(length);
-        if (kind is (byte)'U' or (byte)'O' or (byte)'J')
+        if (kind is (byte)'U' or (byte)'O' or (byte)'J' or (byte)'K')
         {
             if (count != 1) throw new InvalidDataException();
             string path = await ReadText(source, length, token);
@@ -243,9 +243,9 @@ internal sealed class ViewPipe : IDisposable
                 return new ViewRequest([Path.Combine(AppContext.BaseDirectory, "samples", "room-replay.lisp")],
                     Inspect: false, RunLisp: true, ReplaySubs: subs);
             }
-            if ((path != "demo" || kind == 'J') && (!Path.IsPathFullyQualified(path) || path.Contains('"') || path.Any(char.IsControl)))
+            if ((path != "demo" || kind == 'J' || kind == 'K') && (!Path.IsPathFullyQualified(path) || path.Contains('"') || path.Any(char.IsControl)))
                 throw new InvalidDataException("Expected a literal measurement path.");
-            if (kind != 'U') return new ViewRequest([], Inspect: false, Room: path, Setup: kind == 'J');
+            if (kind != 'U') return new ViewRequest([], Inspect: false, Room: path, Setup: kind == 'J' || kind == 'K', Flex: kind == 'K');
             return new ViewRequest([], Inspect: false, Pulse: path);
         }
         if (kind == 'A')

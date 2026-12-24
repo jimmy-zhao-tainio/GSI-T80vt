@@ -233,8 +233,11 @@ internal sealed partial class TerminalWindow : Form
             {
                 string samples = Path.Combine(AppContext.BaseDirectory, "samples").Replace('\\', '/');
                 string[] modules = ["measure", "room-cal", "room-signal", "room-setup"];
+                if (request.Flex) modules = [.. modules, "room-stereo-capture", "room-stereo",
+                    "room-stereo-view", "room-stereo-tail", "room-flex"];
                 string body = string.Concat(modules.Select(name => $"(load \"{samples}/{name}.lisp\")\n"));
-                return lisp.Open(null, body + $"(studio:setup{argument})") && await lisp.Evaluate(fromShell: true);
+                string entry = request.Flex ? "studio::flex" : "studio:setup";
+                return lisp.Open(null, body + $"({entry}{argument})") && await lisp.Evaluate(fromShell: true);
             }
             string recipe = request.Room != null
                 ? $"(cl-user::bass-room{option}\n    :sections 3)"
@@ -600,7 +603,7 @@ internal sealed partial class TerminalWindow : Form
                 if (lisp!.Busy) _ = lisp.Interrupt();
                 _ = lisp!.Event(setup, "DISARM");
             }
-            if (key is Keys.Space or Keys.A && (msg.LParam.ToInt64() & (1L << 30)) != 0) return true;
+            if (key is Keys.Space or Keys.P or Keys.T && (msg.LParam.ToInt64() & (1L << 30)) != 0) return true;
         }
         if (flow.TryLeaveViewer(key)) { caret = true; Redraw(); return true; }
         if (finished && key == Keys.Enter) { Close(); return true; }

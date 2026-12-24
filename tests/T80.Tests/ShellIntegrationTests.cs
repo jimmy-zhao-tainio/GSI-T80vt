@@ -24,6 +24,9 @@ public sealed class ShellIntegrationTests
                 room '.\A [3] $(1)'
                 room -Setup
                 room -Setup '.\B [2] $(3)'
+                room -Flex
+                room -Flex '.\C [3] $(4)'
+                try { room -Flex -Simulate; exit 1 } catch {}
                 room -Simulate
                 room -Simulate -Subs 1
                 room -Simulate -Subs 4
@@ -35,8 +38,11 @@ public sealed class ShellIntegrationTests
             Assert.Equal(["demo", path, Path.Combine(temp.FullName, "living-room"), Path.Combine(temp.FullName, "B [2] $(3)")],
                 requests.Take(4).Select(r => r.Room));
             Assert.Equal([false, false, true, true], requests.Take(4).Select(r => r.Setup));
-            Assert.Equal(new int?[] { null, 1, 4, 6 }, requests.Skip(4).Select(r => r.ReplaySubs));
-            Assert.All(requests.Skip(4), simulation =>
+            Assert.Equal([Path.Combine(temp.FullName, "room-flex"), Path.Combine(temp.FullName, "C [3] $(4)")],
+                requests.Skip(4).Take(2).Select(r => r.Room));
+            Assert.All(requests.Skip(4).Take(2), request => Assert.True(request.Setup && request.Flex));
+            Assert.Equal(new int?[] { null, 1, 4, 6 }, requests.Skip(6).Select(r => r.ReplaySubs));
+            Assert.All(requests.Skip(6), simulation =>
             {
                 Assert.True(simulation.RunLisp);
                 Assert.Equal(Path.Combine(AppContext.BaseDirectory, "samples", "room-replay.lisp"),

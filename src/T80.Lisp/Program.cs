@@ -196,6 +196,8 @@ internal sealed class Image
         Interpolation.Install();
         Calculus.Install(() => cancellation);
         SurveyAudio.Install(() => cancellation, () => monitor);
+        RoomFit.Install(() => cancellation);
+        RoomFlex.Install();
         LispLibrary.Load("interpolation");
         LispLibrary.Load("calculus");
         LispLibrary.Load("numerics");

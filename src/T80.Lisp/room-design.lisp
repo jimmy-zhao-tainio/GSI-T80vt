@@ -141,7 +141,8 @@
           for edge = (min 10 (- f 20) (- upper f))
           for w = (* .5d0 (- 1d0 (cos (* pi (/ edge 10d0))))) do
       (setf (aref bins f) (* w (aref v (- f 20)))))
-    (map 'vector #'abs (cl-user::ifft bins))))
+    (let ((wave (cl-user::ifft bins)))
+      (values (map 'vector #'abs wave) wave))))
 
 (defun time-peak (env)
   (let ((peak (position (reduce #'max env) env)))

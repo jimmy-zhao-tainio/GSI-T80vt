@@ -5,6 +5,13 @@ using Xunit;
 
 namespace T80.Tests;
 
+// This suite interrupts a 333 ms simulated take across two processes.
+// Starting several other Lisp images at the same time can leave the test
+// runner unscheduled until the entire recording has been delivered.
+[CollectionDefinition(nameof(SurveyClock), DisableParallelization = true)]
+public sealed class SurveyClock;
+
+[Collection(nameof(SurveyClock))]
 public sealed class SurveyMonitorTests
 {
     private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(60);

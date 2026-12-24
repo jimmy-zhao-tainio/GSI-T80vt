@@ -18,6 +18,13 @@ internal static class SurveyAudio
     {
         Register("%survey-devices", args => args.Length == 0 ? Devices() :
             throw new ArgumentException("Expected no arguments."));
+        Register("%survey-cue", args =>
+        {
+            if (args is not [string output, var channel, LispVector cue])
+                throw new ArgumentException("Expected a playback device, channel and mono cue.");
+            Cue(output, ViSearch.Index(channel), Numerics.Samples(cue), cancellation());
+            return null;
+        });
         Register("%survey-take", args =>
         {
             if (args is not [string output, string input, var test, var reference, var mic,
@@ -97,6 +104,48 @@ internal static class SurveyAudio
                 BinaryPrimitives.WriteSingleLittleEndian(bytes.AsSpan(i * sizeof(float)), (float)samples[offset + i]);
             send(new SweepFrame(label, capture == null, offset, samples.Length, bytes));
         }
+    }
+
+    // Speaker identification has no capture side. Only the chosen endpoint
+    // and channel may sound, even when the default Windows device changes.
+    private static void Cue(string output, int channel, double[] samples, CancellationToken token)
+    {
+        if (string.IsNullOrWhiteSpace(output) || channel is < 1 or > 8)
+            throw new ArgumentException("Choose a playback device and channel 1 to 8.");
+        if (samples.Length is 0 or > Rate || samples.Any(x => !double.IsFinite(x) || Math.Abs(x) > .008))
+            throw new ArgumentException("Expected a cue of at most one second and 0.008 peak.");
+        token.ThrowIfCancellationRequested();
+        using var devices = new MMDeviceEnumerator();
+        using var speaker = devices.GetDevice(output);
+        using var render = speaker.AudioClient;
+        Open(speaker, render, DataFlow.Render, channel);
+        int channels = render.MixFormat.Channels, capacity = render.BufferSize;
+        var block = new float[capacity * channels];
+        var sink = render.AudioRenderClient;
+        var clock = Stopwatch.StartNew();
+        int sent = 0;
+        try
+        {
+            while (sent < samples.Length || render.CurrentPadding != 0)
+            {
+                token.ThrowIfCancellationRequested();
+                if (clock.Elapsed > TimeSpan.FromSeconds(3)) throw new TimeoutException("Playback timed out.");
+                int queued = render.CurrentPadding;
+                int count = Math.Min(capacity - queued, samples.Length - sent);
+                if (count == 0) { Thread.Sleep(2); continue; }
+                if (sent > 0 && queued == 0) throw new IOException("Gap in speaker check.");
+                for (int i = 0; i < count; i++) block[i * channels + channel - 1] = (float)samples[sent + i];
+                Marshal.Copy(block, 0, sink.GetBuffer(count), count * channels);
+                sink.ReleaseBuffer(count, AudioClientBufferFlags.None);
+                if (sent == 0)
+                {
+                    token.ThrowIfCancellationRequested();
+                    render.Start();
+                }
+                sent += count;
+            }
+        }
+        finally { if (sent > 0) render.Stop(); }
     }
 
     private static LispVector Devices()

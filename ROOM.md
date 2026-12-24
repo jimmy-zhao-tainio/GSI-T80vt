@@ -4,6 +4,10 @@ ROOM measures each input separately. Every subwoofer gets its own delay, trim an
 
 From a new T80 PowerShell window, enter `room`. The built-in experiment calculates a candidate for three synthetic positions. Two more positions, marked TEST, are excluded from both the search and the reference level calculation. Select one with **Up**. Move through the crossover with the arrow keys or click the graph. The circle on the right shows how each path contributes to the sum.
 
+## Flex HT
+
+Enter `room -Flex .\stereo` for the [single-seat stereo survey](FLEX.md). ROOM reads the routing from a preset, holds both main paths and the crossover fixed and writes a candidate for the two subwoofer outputs. The final sweep measures the result at the microphone.
+
 ## Virtual playback
 
 Enter `room -Simulate` in T80. The [Lisp experiment](samples/room-replay.lisp) runs 29 silent sweeps with two mains and two subs. For a different array, use `room -Simulate -Subs 4`. The simulator accepts one to six subs. Allow about a minute for the initial calculation. Switching between the recorded results is immediate.

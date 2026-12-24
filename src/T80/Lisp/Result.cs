@@ -105,7 +105,7 @@ internal sealed class Result(LispSession image, int generation, Reply first, str
         var (part, x, y) = at is Point p ? view.Hit(p) : ("", 0, 0);
         var request = new Request("event", Handle: handle, Key: key, X: x, Y: y, Part: part);
         Reply reply;
-        if (RoomSetup && redraw != null && key is "SPACE" or "CLICK" or "D")
+        if (RoomSetup && redraw != null && key is "SPACE" or "CLICK" or "T")
         {
             // Progress belongs to this event only. Keep the retained panel,
             // hit map and transcript geometry intact until the final reply.
@@ -114,8 +114,11 @@ internal sealed class Result(LispSession image, int generation, Reply first, str
                 reply = await image.Ask(request, generation, monitor: packet =>
                 {
                     if (Released) return;
-                    if (sweep == null)
+                    // A single ROOM action can capture several speakers.
+                    // Each stream has its own sample origin, label and duration.
+                    if (sweep == null || packet.Offset == 0)
                     {
+                        sweep?.Dispose();
                         sweep = new Audio.ListenView(redraw);
                         sweep.AppendSweep(packet);
                         redraw(); // start the normal animation timer
@@ -130,18 +133,23 @@ internal sealed class Result(LispSession image, int generation, Reply first, str
             }
         }
         else reply = await image.Ask(request, generation);
-        // A setup gesture may request a calibration file. Pass its path
+        // A setup gesture may request a calibration or processor file. Pass its path
         // back as event data, never as Lisp source.
-        if (RoomSetup && key is "C" or "CLICK" && !Released &&
-            reply.View?.Children is [{ Name: "room-calibration" }, ..])
+        if (RoomSetup && key is "C" or "CLICK" or "SPACE" or "LEFT" or "RIGHT" && !Released &&
+            reply.View?.Children is [{ Name: "room-calibration" or "room-preset" or "room-check" }, ..])
         {
+            string panel = reply.View.Children[0].Name!;
+            bool calibration = panel == "room-calibration";
             using var picker = new OpenFileDialog
             {
-                Title = "Microphone calibration", Filter = "Calibration (*.txt)|*.txt",
+                Title = calibration ? "Microphone calibration" :
+                    panel == "room-preset" ? "Original Flex HT preset" : "Verify the new Device Console export",
+                Filter = calibration ? "Calibration (*.txt)|*.txt" : "Flex HT preset (*.xml)|*.xml",
                 RestoreDirectory = true, CheckFileExists = true
             };
             string file = picker.ShowDialog(Form.ActiveForm) == DialogResult.OK ? picker.FileName : "";
-            reply = await image.Ask(new Request("event", Handle: handle, Key: "CALIBRATION", Part: file), generation);
+            reply = await image.Ask(new Request("event", Handle: handle,
+                Key: calibration ? "CALIBRATION" : "PRESET", Part: file), generation);
         }
         if (reply.View != null) frame = reply.View;
         fault = reply.Error;

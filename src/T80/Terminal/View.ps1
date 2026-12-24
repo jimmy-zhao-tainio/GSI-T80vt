@@ -76,7 +76,8 @@ if (!(Get-Command lisp -ErrorAction Ignore)) { Set-Alias lisp Invoke-T80Lisp -Sc
 function global:Start-T80Room {
     [CmdletBinding()]
     param([Parameter(Position=0)][ValidateNotNullOrEmpty()][string]$Path, [switch]$Setup,
-          [switch]$Simulate, [ValidatePattern('^[1-6]$')][string]$Subs)
+          [switch]$Simulate, [ValidatePattern('^[1-6]$')][string]$Subs, [switch]$Flex)
+    if ($Flex -and ($Simulate -or $Setup)) { throw 'Use room -Flex [project folder].' }
     if ($Simulate) {
         if ($Setup -or $PSBoundParameters.ContainsKey('Path')) { throw 'Use room -Simulate [-Subs 1..6].' }
         $mode = if ($Subs) { "simulate:$Subs" } else { 'simulate' }
@@ -84,12 +85,13 @@ function global:Start-T80Room {
         return
     }
     if ($PSBoundParameters.ContainsKey('Subs')) { throw 'Use -Subs with -Simulate.' }
-    if ($Setup) {
-        if (!$Path) { $Path = '.\living-room' }
+    if ($Setup -or $Flex) {
+        if (!$Path) { $Path = if ($Flex) { '.\room-flex' } else { '.\living-room' } }
         $provider = $drive = $null
         $literal = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Path, [ref]$provider, [ref]$drive)
         if ($provider.Name -ne 'FileSystem' -or [IO.File]::Exists($literal)) { throw "Expected a project directory: $Path" }
-        Send-T80View -Files $literal -Action 74
+        $action = if ($Flex) { 75 } else { 74 }
+        Send-T80View -Files $literal -Action $action
         return
     }
     $source = 'demo'

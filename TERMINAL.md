@@ -169,10 +169,13 @@ For gate timing, file formats and repeatable batch experiments see [Pulse in Lis
 room
 room -Simulate
 room -Setup .\living-room
+room -Flex .\stereo
 room .\living-room
 ```
 
-[Setup](SETUP.md) draws the speaker layout, assigns channels and prepares a sequence of measurements. On the Measure page, **Rehearse** tests one path silently. **Arm** followed by **Play sweep** plays and records a real sweep.
+[Flex HT](FLEX.md) measures one seat with two mains and two independently driven subs. It reads a Device Console export, fits both subwoofer banks, checks the re-export and compares a new measurement with the prediction.
+
+[Setup](SETUP.md) lets you identify the speakers by ear. Before each recording, **Test sound** checks that the microphone can hear the timing speaker and resolve the bass sweep. **Record** becomes available when the check passes.
 
 `room` opens a silent five-position model. `room -Simulate` runs a [one-seat virtual playback experiment](ROOM.md#virtual-playback) through the sweep recorder and compares five proposed presets. The same [Lisp instrument](ROOM.md) accepts [measured responses](CAPTURE.md) from both mains and two independently driven subs. Measurement folders open in **SUM**, which compares the measured sum with the three paths added using their measured phase and magnitude. **C** switches between SUM and PLAN. **X** opens the [crossover controls](CROSSOVER.md). **A** fits a common plan for both inputs, **D** shows settling, **V** shows cancellation, **P** reads the settings and **Q** leaves the display. The processor remains under manual control.
 
