@@ -260,11 +260,15 @@ The animation below shows 40 ms of “Hello” at 1/400 speed.
 
 ![At 14.792 ms, the pulse has crossed the doorway and reached both microphone capsules. A horizontal section shows the partition, the two angled corners and the acoustic shadows.](docs/images/mist-geometry.png)
 
-The sharp shadows at the jambs mark the limits of specular propagation. Diffraction would carry sound around the edges.
-
 Press **F6**, change `(span 1400)` to `(span 0)` and press **F5**. The door closes. Both microphone traces go flat.
 
 [Geometry program](samples/mist-geometry.lisp) · [Controls and acoustic model](TERMINAL.md#finite-surfaces)
+
+The diffraction study takes the same horizontal section through the receiving room. In the middle panel a diagonal runs from the lower jamb into the room. It disappears when the calculation includes sound that bends around the screen and then around the jamb.
+
+[![The receiving room at 14.792 ms. Specular propagation, diffraction at one edge, and successive diffraction at two edges, at equal gain.](docs/images/mist-doorway.png)](docs/mist-doorway/)
+
+[Download the interactive comparison](https://raw.githubusercontent.com/jimmy-zhao-tainio/GSI-T80vt/main/docs/images/mist-doorway.html) · [Experiment and measurements](docs/mist-doorway/)
 
 ### Weather
 

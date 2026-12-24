@@ -3,3 +3,4 @@
 *.png binary
 *.ico binary
 *.stl binary
+docs/images/mist-doorway.html -diff linguist-generated=true

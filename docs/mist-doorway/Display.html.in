@@ -1,0 +1,240 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" /><title>MIST · Doorway at 14.792 ms</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0 auto;
+      width: 100%;
+      max-width: 1106px;
+      background: black;
+      color: white;
+      font:
+        15px Consolas,
+        monospace;
+      padding: 14px;
+    }
+    main {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 14px;
+    }
+    canvas {
+      width: 100%;
+      display: block;
+      cursor: crosshair;
+    }
+    header,
+    footer {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+    footer {
+      margin-top: 12px;
+    }
+    summary,
+    p {
+      color: #bbb;
+      line-height: 1.55;
+    }
+    summary {
+      cursor: pointer;
+    }
+    p {
+      max-width: 84ch;
+    }
+    a {
+      color: inherit;
+    }
+    header {
+      margin-bottom: 9px;
+    }
+    output {
+      color: #ddd;
+    }
+    button {
+      background: black;
+      color: white;
+      cursor: pointer;
+      font: inherit;
+      border: 1px solid #444;
+      padding: 3px 9px;
+    }
+    button:hover {
+      background: #eee;
+      color: black;
+    }
+    details {
+      margin-top: 12px;
+    }
+    #status {
+      background: #eee;
+      color: #080808;
+      padding: 3px 7px;
+      flex: 1;
+    }
+    @media (max-width: 720px) {
+      main {
+        grid-template-columns: 1fr;
+      }
+      section {
+        max-width: 350px;
+        margin: auto;
+        width: 100%;
+      }
+      footer {
+        justify-content: center;
+      }
+    }
+  </style>
+  <main></main>
+  <footer>
+    <div id="status"></div>
+    <button id="more">Show earlier stages</button><button id="minus" aria-label="Lower gain">−</button
+    ><button id="reset">Reset</button><button id="plus" aria-label="Raise gain">+</button>
+  </footer>
+  <details>
+    <summary>Doorway diffraction study</summary>
+    <p>
+      Receiving chamber, 2.8 × 4.4 m. The 1.4 m doorway is on the left. Point at any section to read signed
+      pressure at the same position in all three. Brightness shows the magnitude of the sum on one scale.
+      Gain affects the display alone.
+    </p>
+    <p>
+      The first section shows the MIST specular field. One edge adds diffraction at the doorway and
+      freestanding screen, including selected incident reflections. Two edges adds paths from both vertical
+      screen edges to each jamb, with direct and floor-reflected illumination of the screen. The short
+      diagonal near the opening crosses the middle section at X = 5300 mm, Y = 2538 mm.
+    </p>
+    <p>
+      Earlier stages isolate direct illumination of the doorway and then include selected reflections before
+      diffraction. The first map stays fixed throughout. This experiment omits other edge pairs, reflections
+      after diffraction and diffraction at the shelf. It tests the two diagonal boundaries in the pulse at
+      sample 710 of the 48 kHz simulation. Display samples are 8 mm apart.
+    </p>
+  </details>
+  <script type="module">
+    const compressed = Uint8Array.from(atob("DATA_HERE"), (c) => c.charCodeAt(0));
+    const stream = new Blob([compressed]).stream().pipeThrough(new DecompressionStream("gzip"));
+    const data = new Float32Array(await new Response(stream).arrayBuffer());
+    if (data.length !== 350 * 550 * 5) throw new Error("Incomplete pressure fields");
+    const w = 350,
+      h = 550,
+      B = w * h;
+    let early = false;
+    let gain = 9,
+      index = -1;
+    const ui = ["SPECULAR", "ONE EDGE", "TWO EDGES"].map((name, k) => {
+      const parent = document.createElement("section");
+      parent.innerHTML =
+        "<header><b>" + name + '</b><output></output></header><canvas width="350" height="550"></canvas>';
+      document.querySelector("main").append(parent);
+      const c = parent.querySelector("canvas"),
+        out = parent.querySelector("output"),
+        g = c.getContext("2d");
+      c.onpointerdown = c.onpointermove = (e) => {
+        const r = c.getBoundingClientRect();
+        index =
+          Math.floor(((e.clientX - r.left) * w) / r.width) +
+          w * Math.floor(((e.clientY - r.top) * h) / r.height);
+        render();
+      };
+      c.onpointerleave = () => {
+        index = -1;
+        render();
+      };
+      return {
+        g,
+        out,
+        at: (i) => {
+          const geo = data[i];
+          if (k === 0) return geo;
+          const direct = geo + data[i + B];
+          const reflected = direct + data[i + 2 * B];
+          if (early) return k === 1 ? direct : reflected;
+          const first = reflected + data[i + 3 * B];
+          return k === 1 ? first : first + data[i + 4 * B];
+        },
+      };
+    });
+    const smooth = (a, b, x) => {
+      const t = Math.max(0, Math.min(1, (x - a) / (b - a)));
+      return t * t * (3 - 2 * t);
+    };
+    function build() {
+      for (const p of ui) {
+        const A = 2 * Math.pow(10, gain / 20),
+          q = p.g.createImageData(w, h),
+          lines = new Float32Array(B);
+        for (let i = 0; i < B; i++) lines[i] = 4 * Math.log1p(Math.abs(p.at(i)) * A);
+        for (let i = 0; i < B; i++) {
+          let z = Math.abs(p.at(i)) * A,
+            t = lines[i],
+            fw = Math.abs(t - lines[i ^ 1]) + Math.abs(t - lines[i + (Math.floor(i / w) % 2 ? -w : w)]),
+            b = (t - Math.round(t)) / Math.max(0.005, fw);
+          let u =
+            255 *
+            (0.012 +
+              0.63 * (1 - Math.exp(-1.35 * z)) +
+              0.22 * Math.exp(-b * b * 1.6) * smooth(0.12, 0.25, z) * (1 - smooth(0.15, 0.55, fw)));
+          q.data.set([u, u, u, 255], i * 4);
+        }
+        p.image = q;
+      }
+      render();
+    }
+    function render() {
+      for (let { image, g, out, at } of ui) {
+        g.putImageData(image, 0, 0);
+        g.fillStyle = "#bcbcbc";
+        g.fillRect(0, 0, w, 1);
+        g.fillRect(0, h - 1, w, 1);
+        g.fillRect(w - 1, 0, 1, h);
+        g.fillRect(0, 0, 1, 138);
+        g.fillRect(0, 312, 1, h - 312);
+        out.value = index < 0 ? "" : (at(index) * 1000).toFixed(2) + " mPa";
+        if (index >= 0) {
+          g.beginPath();
+          g.arc((index % w) + 0.5, Math.floor(index / w) + 0.5, 4, 0, 2 * Math.PI);
+          g.lineWidth = 3;
+          g.strokeStyle = "black";
+          g.stroke();
+          g.lineWidth = 1;
+          g.strokeStyle = "white";
+          g.stroke();
+        }
+      }
+      const pos =
+        index < 0
+          ? "RECEIVING ROOM"
+          : "X " + (4404 + (index % w) * 8) + "  Y " + (4396 - Math.floor(index / w) * 8);
+      document.querySelector("#status").textContent =
+        "MIST    14.792 ms   " + pos + "   Z 1300 mm   " + (gain > 0 ? "+" : "") + gain + " dB";
+    }
+    document.querySelector("#status").style.whiteSpace = "pre-wrap";
+    for (let [id, d] of [
+      ["plus", 3],
+      ["minus", -3],
+      ["reset", 0],
+    ])
+      document.getElementById(id).onclick = () => {
+        gain = d ? Math.min(27, Math.max(-15, gain + d)) : 9;
+        build();
+      };
+    document.getElementById("more").onclick = (e) => {
+      early = !early;
+      const names = document.querySelectorAll("b");
+      names[1].textContent = early ? "DIRECT TO DOORWAY" : "ONE EDGE";
+      names[2].textContent = early ? "ECHOES TO DOORWAY" : "TWO EDGES";
+      e.target.textContent = early ? "Show both edges" : "Show earlier stages";
+      build();
+    };
+    build();
+  </script>
+</html>
