@@ -122,7 +122,12 @@ function global:Show-T80Mist {
     param([Parameter(ParameterSetName='Wav', Position=0)][string]$Wav,
           [Parameter(ParameterSetName='Wav')][ValidateRange(0,16777215)][int]$Start=0,
           [Parameter(ParameterSetName='Wav')][ValidateRange(1,1000000)][int]$Gain=1,
-          [Parameter(ParameterSetName='Pulse', Mandatory=$true)][switch]$Pulse)
+          [Parameter(ParameterSetName='Pulse', Mandatory=$true)][switch]$Pulse,
+          [Parameter(ParameterSetName='Geometry', Mandatory=$true)][switch]$Geometry)
+    if ($Geometry) {
+        Send-T80View -Files 'geometry' -Action 77
+        return
+    }
     if ($Pulse) {
         Send-T80View -Files 'pulse' -Action 77
         return

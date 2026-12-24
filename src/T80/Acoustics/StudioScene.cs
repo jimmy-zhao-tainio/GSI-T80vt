@@ -4,6 +4,24 @@ namespace T80.Acoustics;
 
 internal sealed record StudioRecipe(string? Path, int Start, int Gain)
 {
+    // Only the embedded demo may be evaluated on launch. F6 opens this
+    // exact source, and F5 sends it through the same "mist" operation.
+    private string? Program { get; init; }
+    private string? Result { get; init; }
+    internal bool NeedsLisp => Program != null && Result == null;
+    internal StudioRecipe WithInitial(string value) => NeedsLisp
+        ? this with { Result = value } : throw new InvalidOperationException("Unexpected MIST program result");
+    internal static StudioRecipe Geometry
+    {
+        get
+        {
+            using var stream = typeof(StudioRecipe).Assembly.GetManifestResourceStream("mist-geometry.lisp")
+                ?? throw new IOException("Missing geometry program");
+            using var reader = new StreamReader(stream);
+            return new StudioRecipe(null,0,1) { Program = reader.ReadToEnd() };
+        }
+    }
+
     internal static readonly StudioRecipe Pulse = new(null,0,1);
     private const string PulseScene = """
         BOX 6000 4400 2600 20
@@ -11,7 +29,7 @@ internal sealed record StudioRecipe(string? Path, int Start, int Gain)
         PULSE 1500 1100 1250 0 1 120
         """;
 
-    internal string Lisp => Path==null ? $"\"{PulseScene}\"" : $$"""
+    internal string Lisp => Program ?? (Path==null ? $"\"{PulseScene}\"" : $$"""
         (let ((wav "{{Path.Replace('\\','/')}}")
               (start {{Start}})
               (gain {{Gain}}))
@@ -19,10 +37,11 @@ internal sealed record StudioRecipe(string? Path, int Start, int Gain)
                        POINT 1500 1100 1250 0 ~D ~D 0 1 ~A~%~
                        POINT 4500 1100 1250 0 ~D ~D 0 1 ~A"
                   gain start wav (- gain) start wav))
-        """;
+        """);
 
     // Opening a WAV must never execute a program from the file or path.
-    internal string Initial => Path==null ? PulseScene : FormattableString.Invariant($"""
+    internal string Initial => Program != null ? Result ?? throw new IOException("MIST program pending") :
+        Path==null ? PulseScene : FormattableString.Invariant($"""
         BOX 6000 4400 2600 100
         MIC 3000 2700 1300 1 0 0 180
         POINT 1500 1100 1250 0 {Gain} {Start} 0 1 {Path}
@@ -63,8 +82,10 @@ internal sealed record StudioScene(StudioField Field, Capsules Mic, bool Sweep=f
         static string[] Words(string line) => line.Split([' ', '\t'], 10, StringSplitOptions.RemoveEmptyEntries);
 
         var rows = text.Split('\n',StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-        if (rows.Length < 3 || Words(rows[0]) is not ["BOX",_,_,_,_] box || Words(rows[1]) is not ["MIC",_,_,_,_,_,_,_] mic)
-            throw new IOException("Expected BOX, MIC and one or more POINT or PULSE lines");
+        if (rows.Length < 3 || Words(rows[0]) is not ["BOX" or "VIEW",_,_,_,_] box || Words(rows[1]) is not ["MIC",_,_,_,_,_,_,_] mic)
+            throw new IOException("Expected BOX or VIEW, MIC and one or more POINT or PULSE lines");
+        // An empty VIEW is free space. Only BOX contributes implicit walls.
+        List<PlaneFace>? faces = box[0] == "VIEW" ? [] : null;
         var size = Point(box);
         var pair = new Capsules(Point(mic), new(Number(mic[4]), Number(mic[5]), Number(mic[6])), Number(mic[7])/1000);
         double ms = Number(box[4]);
@@ -73,7 +94,7 @@ internal sealed record StudioScene(StudioField Field, Capsules Mic, bool Sweep=f
             throw new IOException("Use 1-500 ms and chamber sides of 200-100000 mm");
         // Upper bound on possible image cells before any volume allocation.
         double Cells(double l) => 3 + 2*Math.Floor(ms*.001*StudioField.C/l);
-        if (Cells(size.X)*Cells(size.Y)*Cells(size.Z)*(rows.Length-2) > 4000000)
+        if (faces == null && Cells(size.X)*Cells(size.Y)*Cells(size.Z)*(rows.Length-2) > 4000000)
             throw new IOException("Image budget exceeded. Reduce BOX duration");
         var sources = new List<Radiator>();
         bool sweep = false;
@@ -81,6 +102,23 @@ internal sealed record StudioScene(StudioField Field, Capsules Mic, bool Sweep=f
         foreach (string row in rows.Skip(2))
         {
             var p = Words(row);
+            if (p[0]=="FACE")
+            {
+                if (faces == null) throw new IOException("Use VIEW instead of BOX with FACE");
+                if (faces.Count >= 256) throw new IOException("VIEW accepts up to 256 faces");
+                var xyz = row.Split([' ', '\t'], 3*256+2, StringSplitOptions.RemoveEmptyEntries);
+                if (xyz.Length < 10 || (xyz.Length-1)%3 != 0)
+                    throw new IOException($"FACE {faces.Count+1} needs 3-256 vertices as x y z triples in mm");
+                try
+                {
+                    var vertices = new Metres[(xyz.Length-1)/3];
+                    for (int i=0; i<vertices.Length; i++) vertices[i] = Point(xyz,1+3*i);
+                    faces.Add(new PlaneFace(vertices));
+                }
+                catch (IOException e) { throw new IOException($"FACE {faces.Count+1}: {e.Message}",e); }
+                continue;
+            }
+            if (faces != null && sources.Count >= 64) throw new IOException("VIEW accepts up to 64 sources");
             if (p is ["PULSE",_,_,_,_,_,_])
             {
                 if (rate!=0 && rate!=48000) throw new IOException("PULSE requires a 48 kHz scene");
@@ -116,7 +154,9 @@ internal sealed record StudioScene(StudioField Field, Capsules Mic, bool Sweep=f
             }
             sources.Add(new(Point(p),Number(p[4])*1e-6,new(data)));
         }
-        var field = new StudioField(size,rate,count,sources.ToArray());
+        if (sources.Count == 0) throw new IOException("Expected at least one POINT or PULSE");
+        var field = faces == null ? new StudioField(size,rate,count,sources.ToArray())
+            : new StudioField(size,rate,count,sources.ToArray(),faces.ToArray());
         field.Check(pair);
         return new(field,pair,sweep);
     }

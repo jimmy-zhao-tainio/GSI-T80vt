@@ -4,8 +4,10 @@ namespace T80.Acoustics;
 
 // Write-only consumer of the retarded solution. Neither a recording nor an
 // exact probe is allowed to query this display cache.
-internal sealed record StudioVolume(int Frame, int Nx, int Ny, int Nz, float[] Cloud, float[] Slice, double Scale)
+internal sealed record StudioVolume(int Frame, int Nx, int Ny, int Nz, float[] Cloud, float[] Slice, double Scale, int SectionFactor=2)
 {
+    internal int SectionWidth => Nx*SectionFactor;
+    internal int SectionHeight => Ny*SectionFactor;
     internal static StudioVolume Sample(StudioField field, int frame, double height, int resolution,
         CancellationToken token = default)
     {
@@ -15,6 +17,7 @@ internal sealed record StudioVolume(int Frame, int Nx, int Ny, int Nz, float[] C
         double pitch = Math.Max(box.X,Math.Max(box.Y,box.Z))/resolution;
         int N(double l) => Math.Max(2,(int)Math.Round(l/pitch));
         int nx=N(box.X), ny=N(box.Y), nz=N(box.Z);
+        if (field.Display is { } display) return display.Sample(frame,height,nx,ny,nz,token);
         var cloud = new float[nx*ny*nz];
         var slice = new float[4*nx*ny];
         double t = (double)frame/field.Rate;

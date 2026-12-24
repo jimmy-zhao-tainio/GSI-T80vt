@@ -11,6 +11,7 @@ internal sealed partial class StudioView : MistDisplay
     private Task<StudioVolume>? samplingCloud;
     private CancellationTokenSource audioJob = new(), displayJob = new();
     private StudioVolume? volume;
+    private PlanarOutline? outline;
     private StudioGl? gl;
     private bool software, moved, focused=true, playing, disposed, draggingTime;
     private Rectangle graphs, section;
@@ -64,10 +65,12 @@ internal sealed partial class StudioView : MistDisplay
         opening = null;
         scene = s;
         placement = s.Mic;
+        probeCache = null;
+        outline = s.Field.World is { } world ? new PlanarOutline(world.Faces.Select(f => f.Vertices)) : null;
         traceReference = sourceLevel = s.Field.Sources.Max(r => r.Drive.Data.Max(Math.Abs));
         moved = false;
         playing = s.Sweep;
-        if (s.Sweep) speed = .0025;
+        if (s.Sweep) speed = s.Field.World == null ? .0025 : .015;
         message = "";
         volume = null;
         Capture();
@@ -96,7 +99,8 @@ internal sealed partial class StudioView : MistDisplay
         displayJob = new();
         var token = displayJob.Token;
         int target = frame, size = resolution;
-        samplingCloud = Task.Run(()=>StudioVolume.Sample(s.Field,target,s.Mic.Center.Z,size,token),token);
+        double height=Pair.Center.Z;
+        samplingCloud = Task.Run(()=>StudioVolume.Sample(s.Field,target,height,size,token),token);
     }
 
     // Display time advances only when the last requested field is complete.
@@ -191,6 +195,7 @@ internal sealed partial class StudioView : MistDisplay
         message = "";
         try
         {
+            if (outline!=null && Nudge(key)) return;
             switch (key)
             {
                 case Keys.M:
@@ -203,9 +208,7 @@ internal sealed partial class StudioView : MistDisplay
                 case Keys.I: probe=!probe; break;
                 case Keys.F:
                     traceReference = sourceLevel;
-                    placement = scene.Mic;
-                    moved = false;
-                    Capture();
+                    Place(scene.Mic,reset:true);
                     break;
                 case Keys.P: Listen(); break;
                 case Keys.Space:
@@ -231,16 +234,41 @@ internal sealed partial class StudioView : MistDisplay
         { message=e.Message; }
     }
 
-    private void Place(Capsules pair)
+    private void Place(Capsules pair, bool reset=false)
     {
         if (scene==null) return;
         try { scene.Field.Check(pair); }
         catch (IOException e) { message=e.Message; return; }
-        if (pair==placement && !moved) return;
-        placement=pair;
         message="";
+        if (!reset && pair==placement && !moved) return;
+        bool changeSection=Pair.Center.Z!=pair.Center.Z;
+        placement=pair;
         moved=false;
         Capture();
+        if (changeSection)
+        {
+            // A slice belongs to one height. Do not draw the previous slice
+            // under the new microphone while the display worker catches up.
+            volume=null;
+            Seek(frame);
+        }
+    }
+
+    private bool Nudge(Keys key)
+    {
+        var delta=key switch
+        {
+            Keys.H=>new Metres(-1,0,0), Keys.L=>new Metres(1,0,0),
+            Keys.J=>new Metres(0,-1,0), Keys.K=>new Metres(0,1,0),
+            Keys.Add or Keys.Oemplus=>new Metres(0,0,1),
+            Keys.Subtract or Keys.OemMinus=>new Metres(0,0,-1),
+            Keys.Up=>new Metres(0,0,50), Keys.Down=>new Metres(0,0,-50),
+            Keys.PageUp=>new Metres(0,0,500), Keys.PageDown=>new Metres(0,0,-500),
+            _=>default
+        };
+        if (delta==default) return false;
+        Place(Pair with { Center=Pair.Center+delta*.001 });
+        return true;
     }
 
     internal void MovePair(double x, double y) =>
@@ -301,7 +329,7 @@ internal sealed partial class StudioView : MistDisplay
         displayJob.Cancel();
         audioJob.Dispose();
         displayJob.Dispose();
-        volume = null; Take = null; scene = null;
+        volume = null; Take = null; scene = null; outline = null;
         lastVolume = null;
         pixels = [];
     }

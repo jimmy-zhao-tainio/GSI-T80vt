@@ -33,6 +33,7 @@
     <ProjectReference Include="../T80.Screen/T80.Screen.csproj" />
     <ProjectReference Include="../T80.Stl/T80.Stl.csproj" />
     <EmbeddedResource Include="../T80.Lisp/weather.lisp" LogicalName="weather.lisp" />
+    <EmbeddedResource Include="../../samples/mist-geometry.lisp" LogicalName="mist-geometry.lisp" />
     <EmbeddedResource Include="Assets/Weather.geo.gz" LogicalName="Weather.geo.gz" />
     <EmbeddedResource Include="Assets/Weather.places.gz" LogicalName="Weather.places.gz" />
     <EmbeddedResource Include="Assets/vga-8x16.bmp" LogicalName="Vga.bmp" />

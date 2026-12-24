@@ -215,8 +215,17 @@ internal sealed partial class TerminalWindow : Form
         if (request.Mist)
         {
             if (lisp?.Visible == true || vi?.Visible == true) return false;
+            var recipe=request.Stereo;
+            if (recipe is { NeedsLisp:true })
+            {
+                if (lisp==null || lisp.Busy) return false;
+                var reply=await lisp.Image.Ask(new("mist",recipe.Lisp));
+                if (reply.Error!=null || IsDisposed || canvas.Screen.AlternateScreen || lisp.Visible || vi?.Visible==true)
+                    return false;
+                recipe=recipe.WithInitial(reply.Value);
+            }
             canvas.Deselect();
-            canvas.Transcript.InsertLive(request.Stereo is { } recipe
+            canvas.Transcript.InsertLive(recipe!=null
                 ? new Acoustics.StudioView(recipe) : new Acoustics.MistView());
             Redraw();
             return true;

@@ -9,14 +9,17 @@ internal sealed partial class StudioView
     private StudioCamera? drawn;
     private Size lastSize;
     private StudioVolume? lastVolume;
+    private (int Frame, Metres Point, StudioReading Reading)? probeCache;
     internal override void Draw(VgaSurface font, Rectangle area)
     {
         if (disposed || area.Height<2*font.CellHeight || area.Width<8*font.CellWidth) return;
         Update();
         int cell=font.CellWidth, row=font.CellHeight;
-        int w=area.Width, h=area.Height-row;
+        int w=area.Width;
+        int readRows=probe && outline!=null && area.Height>=row*5 ? (w>=128*cell?1:2) : 0;
+        int h=area.Height-(1+readRows)*row;
         var rect=new Rectangle(area.X,area.Y,w,h);
-        font.Fill(rect,VgaSurface.Black);
+        font.Fill(new(area.X,area.Y,w,h+readRows*row),VgaSurface.Black);
         string status=opening!=null?"READ":sampling!=null?"RECEIVERS":"FIELD";
         graphs=section=Rectangle.Empty;
         if (scene is { } s)
@@ -49,6 +52,9 @@ internal sealed partial class StudioView
                     lastVolume=v; drawn=view; lastSize=rect.Size;
                 }
                 font.Blit(rect,pixels);
+            }
+            if (volume!=null || outline!=null)
+            {
                 using var g=font.DrawingContext();
                 g.SetClip(rect);
                 g.TranslateTransform(rect.X,rect.Y);
@@ -63,9 +69,13 @@ internal sealed partial class StudioView
             }
             string motion=sampling!=null?"RECEIVERS":samplingCloud!=null?"CALC":playing?"RUN":"HOLD";
             string place=Math.Round(OffsetMm).ToString("+0;-0;0",System.Globalization.CultureInfo.InvariantCulture);
+            string position=outline==null ? $"X {place,5} mm" : FormattableString.Invariant(
+                $"XYZ {Pair.Center.X*1000:F1} {Pair.Center.Y*1000:F1} {Pair.Center.Z*1000:F1} mm");
             int advance=Math.Max(1,(int)Math.Round(field.Rate*speed/60));
-            status=FormattableString.Invariant($"STEREO  {1000d*at/field.Rate:F3} ms  X {place,5} mm  {motion}  {Pair.Spacing*1000:F0} mm  {gain:+0;-0;0} dB  {volume?.Nx??resolution} {(software?"CPU":"GL")}  dt {advance} smp  {field.Rate} Hz  +/-{TraceScale:G3} Pa");
-            if (probe && samplingCloud==null)
+            status=FormattableString.Invariant($"STEREO  {1000d*at/field.Rate:F3} ms  {position}  {motion}  {Pair.Spacing*1000:F0} mm  {gain:+0;-0;0} dB  {volume?.Nx??resolution} {(software?"CPU":"GL")}  dt {advance} smp  {field.Rate} Hz  +/-{TraceScale:G3} Pa");
+            if (readRows>0 && volume!=null && Take!=null)
+                ProbeReadout(font,field,at,new(area.X,rect.Bottom,w,row*readRows));
+            if (probe && outline==null && samplingCloud==null)
             {
                 var point=Pair.Center;
                 if (field.Sources.Any(s=>s.Position==point)) status="POINT MONOPOLE";
@@ -81,6 +91,26 @@ internal sealed partial class StudioView
         }
         font.Fill(new(area.Left,area.Bottom-row,w,row),VgaSurface.White);
         font.Print(" "+(message.Length>0?message:status),area.Left,area.Bottom-row,w,VgaSurface.Black,VgaSurface.White);
+    }
+
+    private void ProbeReadout(VgaSurface font,StudioField field,int at,Rectangle bounds)
+    {
+        // Evaluate the physical field at the exact midpoint. Never sample
+        // the display texture or substitute the arithmetic channel average.
+        var point=Pair.Center;
+        if (probeCache is not { } last || last.Point!=point || last.Frame!=at)
+            probeCache=(at,point,field.At(point,(double)at/field.Rate));
+        var r=probeCache.Value.Reading;
+        static string Components(Metres p)=>FormattableString.Invariant($"{p.X:G3} {p.Y:G3} {p.Z:G3}");
+        string pv=FormattableString.Invariant($" P {r.Pressure:G4} Pa  V {Components(r.Velocity)} m/s");
+        string ei=FormattableString.Invariant($" E {r.Energy:G4} J/m3  I {Components(r.Intensity)} W/m2");
+        if (bounds.Height==font.CellHeight)
+            font.Print(pv+"  "+ei,bounds.Left,bounds.Top,bounds.Width,VgaSurface.White);
+        else
+        {
+            font.Print(pv,bounds.Left,bounds.Top,bounds.Width,VgaSurface.White);
+            font.Print(ei,bounds.Left,bounds.Top+font.CellHeight,bounds.Width,VgaSurface.White);
+        }
     }
 
     private void Traces(VgaSurface font,StudioTake take,int at,bool sweep)
@@ -138,7 +168,7 @@ internal sealed partial class StudioView
         font.Print(reading,x-3*cell,graphs.Bottom,w+3*cell);
     }
 
-    private static void Overlay(Graphics g,StudioCamera view,StudioScene s,Capsules pair)
+    private void Overlay(Graphics g,StudioCamera view,StudioScene s,Capsules pair)
     {
         var b=s.Field.Box;
         using var wire=new Pen(Color.FromArgb(142,145,145,145));
@@ -174,15 +204,43 @@ internal sealed partial class StudioView
             var y=new Metres(0,b.Y,0);
             g.DrawPolygon(pen,new PointF[]{view.Project(c),view.Project(c+x),view.Project(c+x+y),view.Project(c+y)});
         }
-        Plane(0,wire); Plane(b.Z,wire); Plane(pair.Center.Z,faint);
-        foreach (var x in new[] {0,b.X})
-            foreach (var y in new[] {0,b.Y})
-                g.DrawLine(wire,view.Project(new(x,y,0)),view.Project(new(x,y,b.Z)));
+        if (outline!=null)
+        {
+            foreach (var edge in outline.Edges)
+                g.DrawLine(wire,view.Project(edge.A),view.Project(edge.B));
+            foreach (var edge in outline.Section(pair.Center.Z))
+                g.DrawLine(faint,view.Project(edge.A),view.Project(edge.B));
+        }
+        else
+        {
+            Plane(0,wire); Plane(b.Z,wire); Plane(pair.Center.Z,faint);
+            foreach (var x in new[] {0,b.X})
+                foreach (var y in new[] {0,b.Y})
+                    g.DrawLine(wire,view.Project(new(x,y,0)),view.Project(new(x,y,b.Z)));
+        }
         Mark(view.Project);
         g.Restore(save);
         var slice=view.Slice;
         if (slice.IsEmpty) return;
-        Mark(p=>new(slice.X+(float)(p.X/b.X*slice.Width),slice.Bottom-(float)(p.Y/b.Y*slice.Height)));
+        if (outline==null)
+        {
+            Mark(p=>new(slice.X+(float)(p.X/b.X*slice.Width),slice.Bottom-(float)(p.Y/b.Y*slice.Height)));
+            return;
+        }
+        // Keep walls exactly on the edge of the observation window visible.
+        PointF InPlane(Metres p)=>new(
+            slice.X+Math.Clamp((float)(p.X/b.X*slice.Width)-.5f,0,slice.Width-1),
+            slice.Y+Math.Clamp((float)((1-p.Y/b.Y)*slice.Height)-.5f,0,slice.Height-1));
+        using var sectionInk=new Pen(Color.FromArgb(220,220,220));
+        using var sectionShadow=new Pen(Color.FromArgb(130,0,0,0),3);
+        foreach (var edge in outline.Section(pair.Center.Z))
+        {
+            var a=InPlane(edge.A);
+            var d=InPlane(edge.B);
+            g.DrawLine(sectionShadow,a,d);
+            g.DrawLine(sectionInk,a,d);
+        }
+        Mark(InPlane);
     }
 
     private static void ProjectSoftware(StudioVolume v, StudioCamera f,int w,byte[] pixels)
@@ -208,8 +266,8 @@ internal sealed partial class StudioView
         for (int y=0;y<r.Height;y++)
             for (int x=0;x<r.Width;x++)
             {
-                int row=2*v.Ny-1-y*2*v.Ny/r.Height;
-                double p=v.Slice[row*2*v.Nx+x*2*v.Nx/r.Width]*v.Scale*f.Exposure;
+                int row=v.SectionHeight-1-y*v.SectionHeight/r.Height;
+                double p=v.Slice[row*v.SectionWidth+x*v.SectionWidth/r.Width]*v.Scale*f.Exposure;
                 pixels[(r.Top+y)*w+r.X+x]=(byte)(255*(1-Math.Exp(-Math.Abs(p))));
             }
     }

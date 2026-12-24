@@ -4,6 +4,8 @@ namespace T80.Acoustics;
 internal readonly record struct Metres(double X, double Y, double Z)
 {
     internal double Dot(Metres b) => X*b.X + Y*b.Y + Z*b.Z;
+    internal Metres Cross(Metres b) => new(Y*b.Z-Z*b.Y, Z*b.X-X*b.Z, X*b.Y-Y*b.X);
+    internal bool Finite => double.IsFinite(X) && double.IsFinite(Y) && double.IsFinite(Z);
     internal double Length => Math.Sqrt(Dot(this));
     public static Metres operator +(Metres a, Metres b) => new(a.X+b.X, a.Y+b.Y, a.Z+b.Z);
     public static Metres operator -(Metres a, Metres b) => new(a.X-b.X, a.Y-b.Y, a.Z-b.Z);
@@ -80,6 +82,8 @@ internal sealed class StudioField
     internal readonly Metres Box;
     internal readonly int Rate, Length;
     internal readonly Radiator[] Sources;
+    internal PlanarWorld? World { get; }
+    internal PlanarDisplay? Display { get; }
     internal double Duration => (double)Length / Rate;
     internal StudioField(Metres box, int rate, int length, Radiator[] sources)
     {
@@ -94,16 +98,37 @@ internal sealed class StudioField
                 throw new IOException("Place each source strictly inside and use a nonnegative delay");
     }
 
+    internal StudioField(Metres box,int rate,int length,Radiator[] sources,PlaneFace[] faces)
+        : this(box,rate,length,sources)
+    {
+        World=new(faces,Duration,sources);
+        Display=new(this);
+        if (sources.Any(s=>World.OnSurface(s.Position))) throw new IOException("Keep sources off the surfaces");
+    }
+
     private bool Inside(Metres p) => p.X > 0 && p.Y > 0 && p.Z > 0 && p.X < Box.X && p.Y < Box.Y && p.Z < Box.Z;
+    internal bool CanPlace(Capsules pair)
+    {
+        bool Clear(Metres x)=>Inside(x) && !Sources.Any(s=>(x-s.Position).Length<1e-10) &&
+            World?.OnSurface(x)!=true;
+        return pair.Spacing>=0 && pair.Axis.Length>0 && Clear(pair.Left) && Clear(pair.Right) &&
+            (World==null || Clear(pair.Center));
+    }
+
     internal void Check(Capsules pair)
     {
-        foreach (var x in new[] { pair.Left, pair.Right })
-            if (!(pair.Spacing >= 0) || !Inside(x) || Sources.Any(s => (x-s.Position).Length < 1e-10))
-                throw new IOException("Keep both capsules inside and clear of point sources");
+        if (!CanPlace(pair)) throw new IOException(World==null
+            ? "Keep both capsules inside and clear of point sources"
+            : "Keep the microphone inside VIEW and clear of sources and faces");
     }
+
+    private IEnumerable<Metres> ReceiverImages(Radiator source,Metres x,double time,CancellationToken token=default) =>
+        World==null ? Images(source,time) : World.Images(source,x,time,token);
+
 
     internal IEnumerable<Metres> Images(Radiator source, double time)
     {
+        if (World!=null) throw new InvalidOperationException("Finite surfaces require a receiver for visibility");
         if (time < source.Delay) yield break;
         double radius = (time-source.Delay)*C;
         // Cell i spans [i L,(i+1) L]. For negative odd i the image is
@@ -136,12 +161,13 @@ internal sealed class StudioField
     {
         if (!(t >= 0 && t <= Duration && x.X >= 0 && x.X <= Box.X && x.Y >= 0 && x.Y <= Box.Y &&
               x.Z >= 0 && x.Z <= Box.Z)) throw new ArgumentOutOfRangeException();
+        if (World?.OnSurface(x)==true) throw new ArgumentException("Point lies on a surface");
         double pressure = 0;
         Metres v = default;
         foreach (var s in Sources)
         {
             if (s.Position == x) throw new ArgumentException("Point monopole singularity");
-            foreach (var image in Images(s,t))
+            foreach (var image in ReceiverImages(s,x,t))
             {
                 var delta = x-image;
                 double r = delta.Length, u = (t-s.Delay-r/C)*Rate;
@@ -179,7 +205,7 @@ internal sealed class StudioField
     {
         var h = new double[Length];
         void Put(int n, double a) { if ((uint)n < h.Length) h[n] += a; }
-        foreach (var image in Images(source,Duration))
+        foreach (var image in ReceiverImages(source,x,Duration,token))
         {
             token.ThrowIfCancellationRequested();
             double r = (x-image).Length;

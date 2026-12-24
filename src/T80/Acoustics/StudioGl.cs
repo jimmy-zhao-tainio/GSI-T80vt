@@ -71,7 +71,7 @@ internal sealed class StudioGl : IDisposable
                     0,PixelFormat.Red,PixelType.Float,data);
             gl.ActiveTexture(TextureUnit.Texture1);
             fixed (float* data=v.Slice)
-                gl.TexImage2D(TextureTarget.Texture2D,0,InternalFormat.R32f,(uint)(2*v.Nx),(uint)(2*v.Ny),
+                gl.TexImage2D(TextureTarget.Texture2D,0,InternalFormat.R32f,(uint)v.SectionWidth,(uint)v.SectionHeight,
                     0,PixelFormat.Red,PixelType.Float,data);
             last=v;
         }

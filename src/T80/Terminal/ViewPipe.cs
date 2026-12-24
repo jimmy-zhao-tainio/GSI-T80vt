@@ -266,6 +266,7 @@ internal sealed class ViewPipe : IDisposable
             {
                 "cube" => new ViewRequest([], Inspect:false, Mist:true),
                 "pulse" => new ViewRequest([], Inspect:false, Mist:true, Stereo:Acoustics.StudioRecipe.Pulse),
+                "geometry" => new ViewRequest([], Inspect:false, Mist:true, Stereo:Acoustics.StudioRecipe.Geometry),
                 _ => throw new InvalidDataException()
             };
         }

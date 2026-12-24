@@ -223,6 +223,73 @@ The three-second recording includes 66,490,602 paths to the left capsule and 66,
 
 The display evaluates the chamber modes through 800 Hz. The animation shows instantaneous pressure from 340 to 380 ms. The real-time video shows RMS pressure over 33.3 ms. Both use the full-band recording for the signed traces.
 
+## Finite surfaces
+
+```powershell
+mist -Geometry
+```
+
+A single pulse travels from a room with two 45° corners, a screen and a shelf into a second room. The first direct paths to the left and right capsules take 10.965 and 11.489 ms. Scrub to 14.792 ms. A section at 1.30 m cuts through the opening. The black wedges on either side are in the shadow of the divider.
+
+Press **F6** to edit the [geometry program](samples/mist-geometry.lisp). Change `(span 1400)` to `(span 0)` and press **F5**. The first room remains active. Neither capsule receives a signal. Restore the opening and move the microphone through it.
+
+Use the [stereo controls](#stereo-mist) to turn the camera, aim the pair, change spacing and record. The section follows the microphone in height. **I** reads signed pressure, particle velocity, instantaneous intensity and energy density at the midpoint. This reading is independent of the arithmetic mean of the capsules. For a single point set spacing to zero.
+
+| Control | Displacement |
+|---|---|
+| H, L | −1, +1 mm in X |
+| J, K | −1, +1 mm in Y |
+| Minus, plus | −1, +1 mm in Z |
+| Down, Up | −50, +50 mm in Z |
+| Page Down, Page Up | −500, +500 mm in Z |
+
+### Surface program
+
+The following Lisp string describes a single upright reflector with open space around its edges. Remove the last line to measure free propagation.
+
+```lisp
+"VIEW 6000 4400 2600 24
+MIC 4100 2700 1300 1 0 0 180
+PULSE 1500 1100 1250 0 1 120
+FACE 500 0 0  5500 0 0  5500 0 2600  500 0 2600"
+```
+
+- `VIEW` specifies width, depth and height in mm from the origin, followed by duration in ms. Sides range from 200 to 100000 mm and duration from 1 to 500 ms. The display has no implicit walls. `BOX` selects the independent rectangular solver.
+- `MIC` comes second. Keep the midpoint, capsules and sources strictly inside the view and off all surfaces. A receiver must clear the sources.
+- Add 1–64 `PULSE` or `POINT` sources and up to 256 `FACE` lines in any order. Each face is a two-sided rigid sheet of zero thickness. Give 3–256 coplanar vertices as X Y Z triples in mm, in perimeter order with either winding. The last edge closes automatically. Concave outlines are valid. Use separate panels around a hole.
+
+### Reading a shadow
+
+For each source MIST unfolds successive mirrors and clips the possible ray directions to the reachable apertures. The time window limits path length. For each receiver it folds the path back, checks every contact against the original polygons and checks every leg for obstruction. A convex envelope used during the search can span a doorway. Only the actual panels can reflect or block a path.
+
+Coplanar seams count once. Distinct paths of equal length add. A hit on a finite rim counts as contact. Simultaneous hits on mutually perpendicular faces use one mirror order. Grazing and simultaneous oblique contacts have no general specular continuation. Geometry comparisons use a distance tolerance of 10⁻⁹ m.
+
+For a path of length `r`, final unit direction `n` and drive `a` with time integral `A` from rest, the contribution in SI units is
+
+```text
+u = t - delay - r/c
+p = a(u)/r
+v = n (p/c + A(u)/r²) / rho
+c = 343 m/s      rho = 1.2 kg/m³
+```
+
+Sum signed pressures and vector velocities before forming intensity `p v` and energy density `(p²/(rho c²) + rho |v|²)/2`. Rigid reflections preserve pressure polarity. The microphone uses continuous path lengths and the same cubic drive as the probe. Only the display samples a spatial grid.
+
+Finite edges cut off the specular field abruptly. There is no diffraction around a jamb, diffuse scattering, transmission or absorption. A dark point can have no arrival at this instant or have cancelling arrivals. Neither a sharp shadow nor the resulting flux near it is a complete wave solution.
+
+### Verification and cost
+
+The [six-panel comparison](tests/T80.Tests/PlanarFieldTests.cs) uses a 6 × 4.4 × 2.6 m rigid chamber and repeats the experiment after rotating and translating the entire scene. Against `BOX`, the maximum absolute difference over 1,920 stereo frames at 48 kHz was 5.17 × 10⁻¹³ Pa in the aligned case and 2.99 × 10⁻¹³ Pa after rotation. [Path tests](tests/T80.Tests/PlanarPropagationTests.cs) check divider seams, reciprocity and the display cache. The [Lisp test](tests/T80.Tests/PlanarSceneTests.cs) moves the doorway and then closes it.
+
+The 24 ms program generated 1,752 candidate paths through order eight. Of these, 22 reached the left capsule and 17 the right. One Release run on an i7-9750H took 35 ms to build the search and 85 ms for 100 subsequent stereo captures in total. The table gives CPU time for the volume and section together, excluding drawing. Warm timings cover 95 instants at fixed height. Memory is the approximate increase in live managed storage after the first field.
+
+| Volume | Section | First field | Warm median | Warm 95th percentile | Memory |
+|---|---|---|---|---|---|
+| 96 × 59 × 35 | 576 × 354 | 1.00 s | 5.3 ms | 12.5 ms | 10.8 MB |
+| 144 × 88 × 52 | 864 × 528 | 2.60 s | 13.7 ms | 31.3 ms | 23.9 MB |
+
+The search reuses mirror sequences per source position. The display caches visible runs along each row and recomputes uncached rows. With P distinct planes the unpruned search can grow as P to the power of the reflection order. There is no fixed order cutoff. A search exceeding 100,000 candidates or 2,000,000 clipping constraints stops with an error. Shorten the observation window to reduce the search.
+
 ## Pulse
 
 ```powershell
