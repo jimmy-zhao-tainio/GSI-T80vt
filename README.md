@@ -254,6 +254,18 @@ The animation below shows 40 ms of “Hello” at 1/400 speed.
   <img src="docs/images/mist-voice.png" alt="Forty milliseconds of the first vowel in Hello, slowed 400 times. The wavefronts cross the microphone and overlap with their reflections.">
 </picture>
 
+### Connected rooms
+
+`mist -Geometry` sends a pulse through a 1.4 m doorway. The source and microphone are in separate rooms.
+
+![At 14.792 ms, the pulse has crossed the doorway and reached both microphone capsules. A horizontal section shows the partition, the two angled corners and the acoustic shadows.](docs/images/mist-geometry.png)
+
+The sharp shadows at the jambs mark the limits of specular propagation. Diffraction would carry sound around the edges.
+
+Press **F6**, change `(span 1400)` to `(span 0)` and press **F5**. The door closes. Both microphone traces go flat.
+
+[Geometry program](samples/mist-geometry.lisp) · [Controls and acoustic model](TERMINAL.md#finite-surfaces)
+
 ### Weather
 
 The `weather` command displays global wind, temperature and atmospheric pressure alongside an hourly forecast for the selected location.
