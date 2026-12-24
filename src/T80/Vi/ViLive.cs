@@ -35,7 +35,12 @@ internal sealed partial class ViDesk
         return buffers.FirstOrDefault(b => b.LiveTarget == view) ?? Add(Document.ForLive(view), root);
     }
 
-    private string ClosedBlock => Doc.LiveOp == "weather" ? "Weather block closed" : "Listen block closed";
+    private string ClosedBlock => Doc.LiveOp switch
+    {
+        "weather" => "Weather block closed",
+        "mist" => "Mist block closed",
+        _ => "Listen block closed"
+    };
 
     private void ApplyLive(string source, string value)
     {

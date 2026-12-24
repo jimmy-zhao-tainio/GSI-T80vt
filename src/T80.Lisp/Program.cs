@@ -246,7 +246,7 @@ internal sealed class Image
             if (r.Editor != null) editor = new ViInvocation(r.Editor, r.Source, search);
             answer = r.Op switch
             {
-                "eval" or "prompt" or "weather" or "listen" => Evaluate(r),
+                "eval" or "prompt" or "weather" or "listen" or "mist" => Evaluate(r),
                 "inspect" => Retain(ToClr(Call("cl-user::%inspect-last"))!),
                 "event" => Event(r),
                 "drop" => new Reply(views.Remove(r.Handle) ? "released" : "absent"),
@@ -297,10 +297,15 @@ internal sealed class Image
             r.Source, r.Directory);
         if (emit != null) return new Reply();
         var values = ToClrArray<object>(result);
-        if (r.Op is "weather" or "listen")
+        if (r.Op is "weather" or "listen" or "mist")
         {
             if (values.Length == 0 || values[0] is not string plan)
-                throw new ArgumentException(r.Op == "listen" ? "Expected an EAR:LISTEN program" : "Expected a WX:WEATHER program");
+                throw new ArgumentException(r.Op switch
+                {
+                    "listen" => "Expected an EAR:LISTEN program",
+                    "mist" => "Expected a MIST parameter string",
+                    _ => "Expected a WX:WEATHER program"
+                });
             return new Reply(plan);
         }
         if (values.Length > 0 && Instruments.IsView(values[0])) return Retain(values[0]);

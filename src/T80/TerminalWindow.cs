@@ -212,6 +212,15 @@ internal sealed partial class TerminalWindow : Form
             return true;
         }
         if (canvas == null || canvas.Screen.AlternateScreen) return false;
+        if (request.Mist)
+        {
+            if (lisp?.Visible == true || vi?.Visible == true) return false;
+            canvas.Deselect();
+            canvas.Transcript.InsertLive(request.Stereo is { } recipe
+                ? new Acoustics.StudioView(recipe) : new Acoustics.MistView());
+            Redraw();
+            return true;
+        }
         if (request.Listen is { } source)
         {
             if (lisp?.Visible == true || vi?.Visible == true) return false;
@@ -613,6 +622,8 @@ internal sealed partial class TerminalWindow : Form
             {
                 if (live is Audio.ListenView && key is Keys.Space or Keys.P or Keys.A or Keys.H &&
                     (msg.LParam.ToInt64() & (1L << 30)) != 0) return true;
+                if (live is Acoustics.MistDisplay && key is Keys.Space or Keys.R or Keys.F or Keys.I or Keys.M or Keys.P &&
+                    (msg.LParam.ToInt64() & (1L << 30)) != 0) return true;
                 live.Key(key);
                 Invalidate();
                 return true;
@@ -803,7 +814,11 @@ internal sealed partial class TerminalWindow : Form
                 Invalidate(Rectangle.Intersect(canvas.Area, placement.Body));
                 return;
             }
-            if (tile.Listen is { } listener)
+            if (tile.Live is Acoustics.MistDisplay mist)
+            {
+                if (!horizontal) mist.Wheel(point, zoomSteps);
+            }
+            else if (tile.Listen is { } listener)
                 listener.Wheel(point, zoomSteps, sideways, modifiers);
             else if (tile.Weather is { } weather)
             {
@@ -897,7 +912,9 @@ internal sealed partial class TerminalWindow : Form
             bool network = placement.Tile.Result?.NetworkPress(e.Location, e.Button == MouseButtons.Right, e.Clicks >= 2) == true;
             bool weather = placement.Tile.Weather?.Press(e.Location, e.Button == MouseButtons.Right, e.Clicks >= 2) == true;
             var listener = placement.Tile.Listen;
-            flow.Press(placement.Tile, e.Button, network || weather || listener != null ? 1 : e.Clicks);
+            var mist = placement.Tile.Live as Acoustics.MistDisplay;
+            flow.Press(placement.Tile, e.Button, network || weather || listener != null || mist != null ? 1 : e.Clicks);
+            mist?.Press(e.Location, e.Clicks >= 2);
             listener?.Press(e.Location, e.Button == MouseButtons.Right, e.Clicks >= 2);
             if (placement.Tile.Result?.Inspector is { } inspector && e.Button == MouseButtons.Left)
                 inspector.Key(e.Clicks > 1 ? "DOUBLE" : "CLICK", e.Location);
@@ -1008,6 +1025,7 @@ internal sealed partial class TerminalWindow : Form
         {
             var placement = canvas.Transcript.Placements.FirstOrDefault(p => p.Tile == dragging);
             if (placement.Body.IsEmpty) return;
+            if (dragging.Live is Acoustics.MistDisplay mist) mist.Drag(e.Location, lastPointer, rightButton);
             dragging.Listen?.Drag(e.Location, lastPointer, rightButton);
             dragging.Weather?.Drag(e.Location, lastPointer, rightButton);
             dragging.Result?.NetworkDrag(e.Location);

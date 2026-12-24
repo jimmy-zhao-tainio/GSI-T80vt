@@ -11,7 +11,8 @@ internal sealed record ListingEntry(string Path, string Label, bool Directory);
 internal sealed record ViewRequest(string[] Paths, bool Inspect, ListingEntry[]? Entries = null,
     bool Edit = false, bool Scratch = false, bool RunLisp = false, bool LispPrompt = false,
     InspectionData? Data = null, string? Weather = null, Audio.ListenSource? Listen = null, string? Pulse = null,
-    string? Room = null, bool Setup = false, int? ReplaySubs = null, bool Flex = false);
+    string? Room = null, bool Setup = false, int? ReplaySubs = null, bool Flex = false, bool Mist = false,
+    Acoustics.StudioRecipe? Stereo = null);
 
 // File access is never triggered by escape sequences in untrusted terminal
 // output. Only a client of this session's local, current-user pipe can ask.
@@ -247,6 +248,26 @@ internal sealed class ViewPipe : IDisposable
                 throw new InvalidDataException("Expected a literal measurement path.");
             if (kind != 'U') return new ViewRequest([], Inspect: false, Room: path, Setup: kind == 'J' || kind == 'K', Flex: kind == 'K');
             return new ViewRequest([], Inspect: false, Pulse: path);
+        }
+        if (kind == 'M')
+        {
+            if (count == 3)
+            {
+                string file = await ReadPath(source,length,token);
+                if (!file.EndsWith(".wav",StringComparison.OrdinalIgnoreCase) || file.Contains('"') ||
+                    file.Any(char.IsControl) ||
+                    !int.TryParse(await ReadText(source,length,token),out int start) || start is < 0 or >= 16777216 ||
+                    !int.TryParse(await ReadText(source,length,token),out int gain) || gain is < 1 or > 1000000)
+                    throw new InvalidDataException("Expected a WAV, start frame and gain");
+                return new ViewRequest([], Inspect:false, Mist:true, Stereo:new(file,start,gain));
+            }
+            if (count != 1) throw new InvalidDataException();
+            return (await ReadText(source,length,token)) switch
+            {
+                "cube" => new ViewRequest([], Inspect:false, Mist:true),
+                "pulse" => new ViewRequest([], Inspect:false, Mist:true, Stereo:Acoustics.StudioRecipe.Pulse),
+                _ => throw new InvalidDataException()
+            };
         }
         if (kind == 'A')
         {

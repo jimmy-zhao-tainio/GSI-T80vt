@@ -1,0 +1,308 @@
+using System.Diagnostics;
+using NAudio.Wave;
+
+namespace T80.Acoustics;
+
+internal sealed partial class StudioView : MistDisplay
+{
+    private StudioScene? scene;
+    private Task<StudioScene>? opening;
+    private Task<StudioTake>? sampling;
+    private Task<StudioVolume>? samplingCloud;
+    private CancellationTokenSource audioJob = new(), displayJob = new();
+    private StudioVolume? volume;
+    private StudioGl? gl;
+    private bool software, moved, focused=true, playing, disposed, draggingTime;
+    private Rectangle graphs, section;
+    private Capsules placement;
+    private bool draggingMic, probe;
+    private double traceReference, sourceLevel;
+    private string message = "";
+    private int frame, resolution=96, gain;
+    private double speed = .01;
+    private float yaw=-.48f, pitch=.48f, zoom=1;
+    private readonly Stopwatch clock = Stopwatch.StartNew();
+    private WasapiOut? output;
+    private RawSourceWaveStream? monitor;
+    internal StudioTake? Take { get; private set; }
+    internal StudioVolume? Cloud => volume;
+    internal bool Software => software;
+    internal string Status => message;
+    internal override bool IsDisposed => disposed;
+    internal override bool Animating => focused && !disposed &&
+        (opening != null || sampling != null || samplingCloud != null || playing || output != null);
+    internal StudioView(StudioRecipe recipe) : base(recipe.Lisp) => opening = Task.Run(() => StudioScene.Read(recipe.Initial));
+
+    internal override void SetFocus(bool active)
+    {
+        focused = active;
+        clock.Restart();
+        if (!active)
+        {
+            StopMonitor();
+            gl?.Dispose();
+            gl = null;
+        }
+    }
+
+    private static Capsules Offset(Capsules pair) => pair with { Center=pair.Center+new Metres(.05,0,0) };
+    private Capsules Pair => moved ? Offset(placement) : placement;
+    internal Capsules Microphone => Pair;
+    internal double TraceScale => traceReference;
+    internal override void BeforeEdit() => StopMonitor();
+
+    internal override void ApplySource(string source, string value)
+    {
+        if (disposed) throw new IOException("Mist block closed");
+        var parsed = StudioScene.Read(value);
+        Source = source;
+        Load(parsed);
+    }
+
+    private void Load(StudioScene s)
+    {
+        opening = null;
+        scene = s;
+        placement = s.Mic;
+        traceReference = sourceLevel = s.Field.Sources.Max(r => r.Drive.Data.Max(Math.Abs));
+        moved = false;
+        playing = s.Sweep;
+        if (s.Sweep) speed = .0025;
+        message = "";
+        volume = null;
+        Capture();
+        Seek(s.Sweep ? 0 : Math.Min(s.Field.Length-1,(int)Math.Round(s.Field.Rate*.014)));
+    }
+
+    private void Capture()
+    {
+        StopMonitor();
+        var pair = Pair;
+        var s = scene!;
+        audioJob.Cancel();
+        audioJob.Dispose();
+        audioJob = new();
+        var token = audioJob.Token;
+        Take = null;
+        sampling = Task.Run(()=>s.Capture(pair,token),token);
+    }
+
+    private void Seek(int n)
+    {
+        var s = scene!;
+        frame = Math.Clamp(n,0,s.Field.Length-1);
+        displayJob.Cancel();
+        displayJob.Dispose();
+        displayJob = new();
+        var token = displayJob.Token;
+        int target = frame, size = resolution;
+        samplingCloud = Task.Run(()=>StudioVolume.Sample(s.Field,target,s.Mic.Center.Z,size,token),token);
+    }
+
+    // Display time advances only when the last requested field is complete.
+    // The sample clock used for recording is fixed when the WAV is opened.
+    internal void Update()
+    {
+        if (disposed) return;
+        try
+        {
+            if (opening is { IsCompleted:true } read)
+            {
+                opening = null;
+                Load(read.GetAwaiter().GetResult());
+            }
+            if (sampling is { IsCompleted:true } response)
+            {
+                sampling = null;
+                Take = response.GetAwaiter().GetResult();
+                // Keep the same pressure scale on the way back through a null.
+                // Grow it only when a new position exceeds the current range.
+                double peak = Take.Peak;
+                if (peak > traceReference)
+                {
+                    double step = Math.Pow(10, Math.Floor(Math.Log10(peak)));
+                    traceReference = Math.Ceiling(peak/step)*step;
+                }
+            }
+            if (samplingCloud is { IsCompleted:true } render)
+            {
+                samplingCloud = null;
+                volume = render.GetAwaiter().GetResult();
+                clock.Restart();
+            }
+            if (output?.PlaybackState == PlaybackState.Stopped) StopMonitor();
+            if (focused && playing && Take != null && samplingCloud == null && scene is { } s && clock.Elapsed.TotalMilliseconds >= 1000d/60)
+            {
+                if (frame == s.Field.Length-1) playing=false;
+                else Seek(frame+Math.Max(1,(int)Math.Round(s.Field.Rate*speed/60)));
+            }
+        }
+        catch (Exception e)
+        {
+            playing = false;
+            message = e.GetBaseException().Message;
+        }
+    }
+
+    private void StopMonitor()
+    {
+        output?.Dispose();
+        output = null;
+        monitor?.Dispose();
+        monitor = null;
+    }
+
+    // Audition is opt-in. The same scalar is used on both ears. No scaling
+    // occurs in the archive or when reading numeric pressure.
+    private void Listen()
+    {
+        if (output != null) { StopMonitor(); return; }
+        if (Take == null || scene == null) return;
+        var f = scene.Field;
+        var pcm = new byte[8*f.Length];
+        double gain = .1/Math.Max(1,Take.Peak);
+        for (int i=0; i<f.Length; i++)
+        {
+            BitConverter.TryWriteBytes(pcm.AsSpan(i*8),(float)(Take.Left[i]*gain));
+            BitConverter.TryWriteBytes(pcm.AsSpan(i*8+4),(float)(Take.Right[i]*gain));
+        }
+        try
+        {
+            monitor = new(new MemoryStream(pcm),WaveFormat.CreateIeeeFloatWaveFormat(f.Rate,2));
+            output = new WasapiOut();
+            output.Init(monitor);
+            output.Play();
+        }
+        catch (Exception e) { StopMonitor(); message = e.Message; }
+    }
+
+    internal string Save(string directory)
+    {
+        if (Take == null || scene == null) throw new IOException("Stereo buffer pending");
+        Directory.CreateDirectory(directory);
+        string file = $"MIST-{DateTime.Now:yyyyMMdd-HHmmss-fff}{(moved?"-X50":"")}.wav";
+        StudioAudio.Save(Path.Combine(directory,file),scene.Field.Rate,Take.Left,Take.Right);
+        return file;
+    }
+
+    internal override void Key(Keys key)
+    {
+        if (disposed || scene == null) return;
+        message = "";
+        try
+        {
+            switch (key)
+            {
+                case Keys.M:
+                    if (!moved) scene.Field.Check(Offset(placement));
+                    moved=!moved;
+                    Capture(); break;
+                case Keys.R:
+                    message = Save(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
+                        "ROOM V2 Recordings")); break;
+                case Keys.I: probe=!probe; break;
+                case Keys.F:
+                    traceReference = sourceLevel;
+                    placement = scene.Mic;
+                    moved = false;
+                    Capture();
+                    break;
+                case Keys.P: Listen(); break;
+                case Keys.Space:
+                    playing=!playing;
+                    if (playing && frame == scene.Field.Length-1) Seek(0);
+                    clock.Restart();
+                    break;
+                case Keys.Left: case Keys.Right: case Keys.Home: case Keys.End:
+                    playing=false;
+                    Seek(key switch { Keys.Home=>0, Keys.End=>scene.Field.Length-1, Keys.Left=>frame-1, _=>frame+1 });
+                    break;
+                case Keys.Oemcomma: case Keys.OemPeriod:
+                    speed = Math.Clamp(speed*(key==Keys.Oemcomma?.5:2),.00015625,128);
+                    break;
+                case Keys.OemOpenBrackets: case Keys.OemCloseBrackets:
+                    gain = Math.Clamp(gain+(key==Keys.OemOpenBrackets?-3:3),-48,48); break;
+                case Keys.G: gain=0; break;
+                case Keys.D: resolution=resolution switch {96=>144,144=>48,_=>96}; Seek(frame); break;
+                case Keys.D0: yaw=-.48f; pitch=.48f; zoom=1; break;
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException or ArgumentException)
+        { message=e.Message; }
+    }
+
+    private void Place(Capsules pair)
+    {
+        if (scene==null) return;
+        try { scene.Field.Check(pair); }
+        catch (IOException e) { message=e.Message; return; }
+        if (pair==placement && !moved) return;
+        placement=pair;
+        message="";
+        moved=false;
+        Capture();
+    }
+
+    internal void MovePair(double x, double y) =>
+        Place(Pair with { Center=new Metres(x,y,Pair.Center.Z) });
+
+    internal double OffsetMm => (Pair.Center.X-scene!.Field.Box.X*.5)*1000;
+
+    private void Locate(Point point,bool rotate)
+    {
+        if (scene==null || section.IsEmpty) return;
+        var b=scene.Field.Box;
+        var c=new Metres(b.X*(point.X-section.Left+.5)/section.Width,
+            b.Y*(section.Bottom-point.Y-.5)/section.Height,placement.Center.Z);
+        if (rotate) Place(Pair with { Axis=c-Pair.Center });
+        else MovePair(c.X,c.Y);
+    }
+
+    internal override void Wheel(Point point, double steps)
+    {
+        if (section.Contains(point)) Place(Pair with {Spacing=Math.Max(0,Pair.Spacing+.01*steps)});
+        else zoom=Math.Clamp(zoom*MathF.Pow(1.12f,(float)steps),.3f,8);
+    }
+    private void Scrub(Point point)
+    {
+        if (scene == null) return;
+        playing=false;
+        Seek((int)Math.Round((scene.Field.Length-1)*(double)(point.X-graphs.X)/Math.Max(1,graphs.Width-1)));
+    }
+    internal override void Press(Point point,bool twice)
+    {
+        draggingTime=graphs.Contains(point);
+        draggingMic=section.Contains(point);
+        if (draggingMic)
+        {
+            if (twice) Key(Keys.F);
+            else Locate(point, (Control.MouseButtons & MouseButtons.Right)!=0);
+            return;
+        }
+        if (draggingTime) Scrub(point);
+        else if (twice) Key(Keys.D0);
+    }
+    internal override void Drag(Point point,Point last,bool right)
+    {
+        if (draggingMic) Locate(point,right);
+        else if (draggingTime) Scrub(point);
+        else
+        {
+            yaw += (point.X-last.X)*.008f;
+            pitch=Math.Clamp(pitch+(point.Y-last.Y)*.008f,-1.57f,1.57f);
+        }
+    }
+    public override void Dispose()
+    {
+        if (disposed) return;
+        disposed = true;
+        SetFocus(false);
+        audioJob.Cancel();
+        displayJob.Cancel();
+        audioJob.Dispose();
+        displayJob.Dispose();
+        volume = null; Take = null; scene = null;
+        lastVolume = null;
+        pixels = [];
+    }
+}

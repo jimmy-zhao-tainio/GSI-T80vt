@@ -1,0 +1,216 @@
+using System.Drawing.Drawing2D;
+using System.Numerics;
+
+namespace T80.Acoustics;
+
+internal sealed partial class StudioView
+{
+    private byte[] pixels = [];
+    private StudioCamera? drawn;
+    private Size lastSize;
+    private StudioVolume? lastVolume;
+    internal override void Draw(VgaSurface font, Rectangle area)
+    {
+        if (disposed || area.Height<2*font.CellHeight || area.Width<8*font.CellWidth) return;
+        Update();
+        int cell=font.CellWidth, row=font.CellHeight;
+        int w=area.Width, h=area.Height-row;
+        var rect=new Rectangle(area.X,area.Y,w,h);
+        font.Fill(rect,VgaSurface.Black);
+        string status=opening!=null?"READ":sampling!=null?"RECEIVERS":"FIELD";
+        graphs=section=Rectangle.Empty;
+        if (scene is { } s)
+        {
+            var field=s.Field;
+            var b=field.Box;
+            int panel=w>=62*cell && h>=12*row ? (int)(.345*w):0;
+            int inset=panel>0 ? 2*cell:0;
+            int port=w-panel-inset;
+            int sh=Math.Min(h-9*row,(int)Math.Round(panel*b.Y/b.X));
+            int sw=panel==0?0:Math.Min(panel,(int)Math.Round(sh*b.X/b.Y));
+            var slice=panel==0 || sw<cell || sh<cell ? Rectangle.Empty : new Rectangle(w-(panel+sw)/2,row/2,sw,sh);
+            if (!slice.IsEmpty) { section=slice; section.Offset(rect.Location); }
+            var view=new StudioCamera(new(0,0,port,h),slice,new((float)b.X,(float)b.Y,(float)b.Z),
+                yaw,pitch,zoom,MathF.Pow(10,gain/20f));
+            int at=volume?.Frame??frame;
+            if (volume is { } v)
+            {
+                if (v!=lastVolume || drawn!=view || lastSize!=rect.Size)
+                {
+                    if (pixels.Length!=w*h) pixels=new byte[checked(w*h)];
+                    if (!software)
+                    {
+                        try { (gl??=new()).Render(v,view,rect.Size,pixels); }
+                        catch (Exception e) when (e is NotSupportedException or InvalidOperationException or
+                            System.ComponentModel.Win32Exception or EntryPointNotFoundException or DllNotFoundException)
+                        { gl?.Dispose(); gl=null; software=true; }
+                    }
+                    if (software) ProjectSoftware(v,view,w,pixels);
+                    lastVolume=v; drawn=view; lastSize=rect.Size;
+                }
+                font.Blit(rect,pixels);
+                using var g=font.DrawingContext();
+                g.SetClip(rect);
+                g.TranslateTransform(rect.X,rect.Y);
+                g.SmoothingMode=SmoothingMode.AntiAlias;
+                Overlay(g,view,s,Pair);
+            }
+            if (panel>0 && Take is { } take)
+            {
+                int top=slice.Bottom+row;
+                graphs=new(area.X+w-panel+3*cell,area.Y+top,panel-3*cell,h-top-row);
+                Traces(font,take,at,s.Sweep);
+            }
+            string motion=sampling!=null?"RECEIVERS":samplingCloud!=null?"CALC":playing?"RUN":"HOLD";
+            string place=Math.Round(OffsetMm).ToString("+0;-0;0",System.Globalization.CultureInfo.InvariantCulture);
+            int advance=Math.Max(1,(int)Math.Round(field.Rate*speed/60));
+            status=FormattableString.Invariant($"STEREO  {1000d*at/field.Rate:F3} ms  X {place,5} mm  {motion}  {Pair.Spacing*1000:F0} mm  {gain:+0;-0;0} dB  {volume?.Nx??resolution} {(software?"CPU":"GL")}  dt {advance} smp  {field.Rate} Hz  +/-{TraceScale:G3} Pa");
+            if (probe && samplingCloud==null)
+            {
+                var point=Pair.Center;
+                if (field.Sources.Any(s=>s.Position==point)) status="POINT MONOPOLE";
+                else
+                {
+                    var r=field.At(point,(double)at/field.Rate);
+                    status=FormattableString.Invariant($"MID  {1000d*at/field.Rate:F3} ms  P {r.Pressure:G4} Pa  V {r.Velocity.X:G3} {r.Velocity.Y:G3} {r.Velocity.Z:G3} m/s  E {r.Energy:G4} J/m3");
+                }
+            }
+            if (samplingCloud!=null && frame!=at)
+                status+=FormattableString.Invariant($"  -> {1000d*frame/field.Rate:F2} ms");
+            if (output!=null) status="PLAY  "+status;
+        }
+        font.Fill(new(area.Left,area.Bottom-row,w,row),VgaSurface.White);
+        font.Print(" "+(message.Length>0?message:status),area.Left,area.Bottom-row,w,VgaSurface.Black,VgaSurface.White);
+    }
+
+    private void Traces(VgaSurface font,StudioTake take,int at,bool sweep)
+    {
+        int n=take.Left.Length, h=graphs.Height/3, cell=font.CellWidth;
+        int x=graphs.X, w=graphs.Width;
+        double scale=.43*h/Math.Max(TraceScale,1e-30);
+        // In a pulse experiment the clock is also the acquisition head.
+        // Never include a future sample in the last visible min/max bin.
+        int available=sweep ? at+1 : n;
+        int cursor=x+(int)((long)at*w/n);
+        double Value(int channel,int i)=>channel switch
+        {0=>take.Left[i],1=>take.Right[i],_=>(take.Left[i]+take.Right[i])*.5};
+        using (var g=font.DrawingContext())
+        {
+            g.SetClip(graphs);
+            g.SmoothingMode=SmoothingMode.AntiAlias;
+            using var axis=new Pen(Color.FromArgb(62,62,62));
+            using var rule=new Pen(Color.FromArgb(155,155,155));
+            g.DrawLine(rule,cursor,graphs.Y,cursor,graphs.Bottom);
+            for (int j=0;j<3;j++)
+            {
+                int mid=graphs.Y+j*h+h/2;
+                g.DrawLine(axis,x,mid,graphs.Right,mid);
+                // Min/max envelope at each pixel preserves both polarities
+                // of a short arrival and uses one common pressure scale.
+                PointF prior=new(x,mid);
+                for (int k=0;k<w;k++)
+                {
+                    if (sweep && x+k>cursor) break;
+                    int a=(int)((long)k*n/w);
+                    int end=Math.Min(available,Math.Max(a+1,(int)((long)(k+1)*n/w)));
+                    if (a>=end) break;
+                    double low=Value(j,a), high=low;
+                    for (int i=a+1;i<end;i++)
+                    {
+                        double u=Value(j,i);
+                        low=Math.Min(low,u); high=Math.Max(high,u);
+                    }
+                    var first=new PointF(x+k,mid-(float)(Value(j,a)*scale));
+                    if (k>0) g.DrawLine(Pens.White,prior,first);
+                    if (low<high) g.DrawLine(Pens.White,x+k,mid-(float)(low*scale),x+k,mid-(float)(high*scale));
+                    prior=new(x+k,mid-(float)(Value(j,end-1)*scale));
+                }
+                float y=mid-(float)(Value(j,at)*scale);
+                g.FillEllipse(Brushes.Black,cursor-3,y-3,6,6);
+                g.DrawEllipse(Pens.White,cursor-3,y-3,6,6);
+            }
+        }
+        for (int i=0;i<3;i++)
+            font.Print("LRM"[i].ToString(),x-3*cell,graphs.Y+i*h+h/2-font.CellHeight/2,cell,VgaSurface.White);
+        int digits=w<cell*36 ? 2:4;
+        string Read(int channel) => Value(channel,at).ToString("G"+digits,System.Globalization.CultureInfo.InvariantCulture);
+        var reading=$"L {Read(0)}  R {Read(1)}  M {Read(2)} Pa";
+        font.Print(reading,x-3*cell,graphs.Bottom,w+3*cell);
+    }
+
+    private static void Overlay(Graphics g,StudioCamera view,StudioScene s,Capsules pair)
+    {
+        var b=s.Field.Box;
+        using var wire=new Pen(Color.FromArgb(142,145,145,145));
+        using var faint=new Pen(Color.FromArgb(155,220,220,220)){ DashPattern=[2,5] };
+        using var ink=new Pen(Color.White,1.3f);
+        using var shadow=new Pen(Color.Black,3);
+        void Ring(PointF p,float r)
+        {
+            g.DrawEllipse(shadow,p.X-r,p.Y-r,2*r,2*r);
+            g.DrawEllipse(ink,p.X-r,p.Y-r,2*r,2*r);
+        }
+        void Mark(Func<Metres,PointF> project)
+        {
+            foreach (var source in s.Field.Sources)
+            {
+                var p=project(source.Position);
+                g.FillEllipse(Brushes.Black,p.X-4,p.Y-4,8,8);
+                g.DrawLine(ink,p.X-4,p.Y,p.X+4,p.Y);
+                g.DrawLine(ink,p.X,p.Y-4,p.X,p.Y+4);
+            }
+            var l=project(pair.Left);
+            var r=project(pair.Right);
+            g.DrawLine(shadow,l,r);
+            g.DrawLine(ink,l,r);
+            Ring(l,4); Ring(r,4);
+        }
+        var save=g.Save();
+        g.SetClip(view.Port,CombineMode.Intersect);
+        void Plane(double z, Pen pen)
+        {
+            var c=new Metres(0,0,z);
+            var x=new Metres(b.X,0,0);
+            var y=new Metres(0,b.Y,0);
+            g.DrawPolygon(pen,new PointF[]{view.Project(c),view.Project(c+x),view.Project(c+x+y),view.Project(c+y)});
+        }
+        Plane(0,wire); Plane(b.Z,wire); Plane(pair.Center.Z,faint);
+        foreach (var x in new[] {0,b.X})
+            foreach (var y in new[] {0,b.Y})
+                g.DrawLine(wire,view.Project(new(x,y,0)),view.Project(new(x,y,b.Z)));
+        Mark(view.Project);
+        g.Restore(save);
+        var slice=view.Slice;
+        if (slice.IsEmpty) return;
+        Mark(p=>new(slice.X+(float)(p.X/b.X*slice.Width),slice.Bottom-(float)(p.Y/b.Y*slice.Height)));
+    }
+
+    private static void ProjectSoftware(StudioVolume v, StudioCamera f,int w,byte[] pixels)
+    {
+        Array.Clear(pixels);
+        var sum=new float[f.Port.Width*f.Port.Height];
+        float step=Math.Max(1,f.Scale*f.Box.X/v.Nx);
+        for (int k=0;k<v.Nz;k++)
+            for (int j=0;j<v.Ny;j++)
+                for (int i=0;i<v.Nx;i++)
+                {
+                    float p=(float)(v.Cloud[(k*v.Ny+j)*v.Nx+i]*v.Scale*f.Exposure);
+                    if (p==0) continue;
+                    var pt=f.Project(new((i+.5)*f.Box.X/v.Nx,(j+.5)*f.Box.Y/v.Ny,(k+.5)*f.Box.Z/v.Nz));
+                    float intensity=p*p*f.Box.X/v.Nx;
+                    for (int y=Math.Max(0,(int)(pt.Y-step));y<Math.Min(f.Port.Height,pt.Y+step);y++)
+                        for (int x=Math.Max(0,(int)(pt.X-step));x<Math.Min(f.Port.Width,pt.X+step);x++)
+                            sum[y*f.Port.Width+x]+=intensity*Math.Max(0,1-Math.Abs(pt.X-x)/step)*Math.Max(0,1-Math.Abs(pt.Y-y)/step);
+                }
+        for (int i=0;i<sum.Length;i++)
+            pixels[i/f.Port.Width*w+i%f.Port.Width]=(byte)(255*(1-MathF.Exp(-sum[i])));
+        var r=f.Slice;
+        for (int y=0;y<r.Height;y++)
+            for (int x=0;x<r.Width;x++)
+            {
+                int row=2*v.Ny-1-y*2*v.Ny/r.Height;
+                double p=v.Slice[row*2*v.Nx+x*2*v.Nx/r.Width]*v.Scale*f.Exposure;
+                pixels[(r.Top+y)*w+r.X+x]=(byte)(255*(1-Math.Exp(-Math.Abs(p))));
+            }
+    }
+}

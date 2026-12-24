@@ -133,6 +133,88 @@ Wheel up magnifies and wheel down zooms out. When the scale starts at 0 Hz, zoom
 
 A held block remains available in scrollback. Click it to resume inspection. Space appends new samples to the held record, omitting the time spent on hold. Changing sample rate starts a new record. The selected band is resolved to the nearest FFT bins. Short events can extend past a drawn boundary by part of a window.
 
+## Mist
+
+```powershell
+mist
+```
+
+Three standing modes in a rigid cube share a frequency and differ in phase by 120 degrees. The view looks down the silent diagonal. At its midpoint the pressure is always zero and the air moves in a circle. Press **2** and **R**. The pressure amplitude stays fixed while energy travels the other way.
+
+The volume on the left integrates light along each viewing ray. Two narrow bands of increased opacity reveal internal levels. A line of sight can look bright through a point of complete cancellation. The square on the right is a horizontal section. Its contours are spaced by one tenth of the full scale. Select a point to read the field there. On a small display widen the window to make room for the section.
+
+| Control | Operation |
+|---|---|
+| Drag the volume, wheel | Orbit, magnify |
+| D, 0 | Look down the diagonal, return to an oblique view |
+| Right drag, wheel on section, Up or Down | Move the section in height |
+| Click or drag on section | Pin a probe at that horizontal position |
+| F or double-click the section | Follow the diagonal |
+| 1, 2, 3, 4 | Instantaneous absolute pressure, pressure amplitude, velocity magnitude, mean energy density |
+| R | Reverse circulation at the current pressure |
+| I | Toggle animated energy traces |
+| Space, Left or Right | Hold or resume, step by three degrees |
+| `[`, `]`, G | Adjust display gain in 3 dB steps, restore 0 dB |
+| F6, then F5 in Vi | Edit the Lisp settings and apply them to this block |
+| Q or Esc | Return to the prompt |
+
+The moving lines and section arrows show the direction of **time-mean acoustic intensity**. Their speed is for display. The small ellipse beside the probe shows the instantaneous particle velocity projected perpendicular to the diagonal. The marker traverses it in slow motion. Arrows in the section show the horizontal components only. The probe reports all three.
+
+Coordinates are fractions of the side length. For one mode of peak pressure P₀, density ρ and sound speed c, the readouts use the following units. P is the pressure amplitude in P₀, V the norm of the peak velocity phasor in P₀/(ρc), E the time-mean energy density in P₀²/(4ρc²), and I the mean intensity in P₀²/(2ρc). The readouts are independent of gain and view. At the center of the fundamental the reading is P = 0, V = √3, E = 3 and I = 0.
+
+The default side is 3000 mm. The three axial modes have order 1 and frequency 57.17 Hz at 343 m/s. One acoustic cycle takes six seconds on screen. In Vi, set `mode` to 3 to see the next odd order. The Lisp program returns four integers for common axial order (1–5), display period (300–60000 ms), side (100–100000 mm) and gain (−24 to +24 dB). Changing the side changes the frequency label at fixed normalized geometry. The cube is silent and uses no audio devices. Use `Show-T80Mist` if another command owns `mist`.
+
+## Stereo mist
+
+```powershell
+mist -Pulse
+```
+
+A single point source emits a finite pressure pulse in an initially silent chamber. The microphone stays 50 mm to the right of the center plane, with its capsules 180 mm apart. The volume and section follow the same sample clock as the three recording traces. The traces show only the elapsed part of the recording. The experiment stops after 20 ms. Press **Space** to repeat or **Home** to inspect the initial state. The simulation opens no audio device on startup.
+
+For a comparison with two mirrored sources, supply a WAV file.
+
+```powershell
+mist '.\pulse.wav'
+```
+
+A rigid 6 × 4.4 × 2.6 m chamber. Two monopoles read the same file with opposite signs. The circles mark two pressure receivers 180 mm apart. Their midpoint lies on the pressure node. The traces show left, right and their arithmetic mean on a shared pressure scale. Read the instantaneous signed values beneath the traces. The scale expands to accommodate a larger peak and holds its range on the return journey. The status line gives the X displacement of the microphone midpoint from the chamber center plane. Press **M** to move both receivers 50 mm in +X. The third trace comes off zero. Press **I** to measure the field at the midpoint itself.
+
+The volume integrates light through the magnitude of the instantaneous pressure. The section cuts through the microphone midpoint at constant height. Crosses and circles are horizontal projections. The plots sample space for display. Each receiver uses its own continuous path delays. Every causally reachable rigid reflection contributes during the observation window.
+
+| Control | Operation |
+|---|---|
+| Drag volume, wheel, 0 | Orbit, magnify, restore camera |
+| Click or drag section, right drag | Position the midpoint, aim the axis towards the right capsule |
+| Wheel over section, F | Change spacing in 10 mm steps, restore programmed pair and reset trace scale |
+| M, I | Toggle +50 mm displacement, toggle pressure, velocity and energy density at midpoint |
+| Space, comma or period | Run or hold the display, halve or double the time step |
+| Left, Right, Home, End | Step one sample, seek to start or end |
+| Click or drag traces | Scrub the field at the selected instant |
+| D | Cycle through 96, 144 and 48 display samples on the longest side |
+| `[`, `]`, G | Change display gain by 3 dB, reset |
+| R | Save a fresh stereo float32 WAV in Documents\ROOM V2 Recordings |
+| P | Start or stop one buffered stereo audition at the source rate |
+| F6, F5 | Edit the live Lisp program, apply it |
+| Q or Esc | Return to the prompt |
+
+The clock in the status line gives the instant displayed. `dt` gives the number of source samples per animation frame. A pending field keeps the preceding frame visible. Audition is independent and uses a common gain of 0.1 divided by the greater of 1 and the peak numerical pressure. The file stores pascals directly. Values can exceed 1. Set playback level accordingly when using an external player.
+
+The shell options `-Start` and `-Gain` select the zero-based start frame and positive integer drive scale. The live Lisp program returns these lines. Use decimal points for fractional values.
+
+```text
+BOX 6000 4400 2600 100
+MIC 3000 2700 1300 1 0 0 180
+POINT 1500 1100 1250 0 1 0 0 1 C:/data/pulse.wav
+POINT 4500 1100 1250 0 -1 0 0 1 C:/data/pulse.wav
+```
+
+- `BOX` gives the interior dimensions in mm and observation length in ms (1–500). The image budget is checked before rendering.
+- `MIC` gives the midpoint in mm, three components of a nonzero left-to-right direction and the spacing in mm.
+- `PULSE 1500 1100 1250 0 1 120` places the default pulse source. The fields give x, y and z in mm, delay in microseconds, signed gain and duration in sample intervals. A single Hann-windowed cycle spans 120 intervals at 48 kHz. Opposite samples cancel in the time integral. A scene containing `PULSE` uses the 48 kHz clock, starts at rest and reveals the traces as time advances.
+- Each `POINT` gives x, y, z in mm, delay in microseconds, signed gain, start frame, channel (0 or 1), comma-separated causal FIR taps and a full path. A single tap of 1 passes the selected channel unchanged. A gain of 0 mutes it. Add a line for each source.
+- Use mono or stereo PCM16/24/32 or float32 WAV files at one common rate of 8–192 kHz, up to 16,777,216 frames per file. One unit of drive gives one pascal at one metre in free space. A causal cubic reconstruction adds two samples of common latency. At 48 kHz its worst fractional-delay attenuation is about 0.04 dB at 5 kHz and 8.4 dB at 20 kHz. The chamber is lossless. The end of the record is a time limit.
+
 ## Pulse
 
 ```powershell

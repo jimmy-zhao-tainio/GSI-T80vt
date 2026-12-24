@@ -50,7 +50,7 @@ internal sealed class ScopeGl : IDisposable
         catch { context.Dispose(); throw; }
     }
 
-    private static uint Link(GL gl, string vertex, string fragment)
+    internal static uint Link(GL gl, string vertex, string fragment)
     {
         uint program = gl.CreateProgram();
         void Compile(ShaderType kind, string source)

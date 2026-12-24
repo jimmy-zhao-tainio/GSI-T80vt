@@ -1,0 +1,221 @@
+namespace T80.Acoustics;
+
+// SI units. Never quantize physical coordinates to a view transform or sample grid.
+internal readonly record struct Metres(double X, double Y, double Z)
+{
+    internal double Dot(Metres b) => X*b.X + Y*b.Y + Z*b.Z;
+    internal double Length => Math.Sqrt(Dot(this));
+    public static Metres operator +(Metres a, Metres b) => new(a.X+b.X, a.Y+b.Y, a.Z+b.Z);
+    public static Metres operator -(Metres a, Metres b) => new(a.X-b.X, a.Y-b.Y, a.Z-b.Z);
+    public static Metres operator *(Metres a, double s) => new(a.X*s, a.Y*s, a.Z*s);
+}
+
+internal readonly record struct StudioReading(double Pressure, Metres Velocity)
+{
+    internal Metres Intensity => Velocity * Pressure;
+    internal double Energy => .5 * (Pressure * Pressure / (StudioField.Rho * StudioField.C * StudioField.C)
+        + StudioField.Rho * Velocity.Dot(Velocity));
+    internal double Flux(Metres orientedArea) => Intensity.Dot(orientedArea);
+}
+
+internal readonly record struct Capsules(Metres Center, Metres Axis, double Spacing)
+{
+    internal Metres Left => Center - Axis * (.5 * Spacing / Axis.Length);
+    internal Metres Right => Center + Axis * (.5 * Spacing / Axis.Length);
+}
+
+// Continuous compact cubic reconstruction of zero-extended, already filtered
+// sample data. The two-sample latency gives even the leading lobe causal support.
+internal sealed class StudioSignal
+{
+    private readonly record struct Cubic(double A, double B, double C, double D, double Prefix)
+    {
+        internal double At(double t) => A+t*(B+t*(C+t*D));
+        internal double Integral(double t) => Prefix+t*(A+t*(.5*B+t*(C/3+t*.25*D)));
+    }
+
+    private readonly Cubic[] pieces;
+    internal readonly double[] Data;
+    internal StudioSignal(double[] samples)
+    {
+        Data = samples;
+        double X(int n) => (uint)n < samples.Length ? samples[n] : 0;
+        pieces = new Cubic[samples.Length+4];
+        double sum = 0;
+        for (int i = 0; i < pieces.Length; i++)
+        {
+            double a = X(i-3), b = X(i-2), c = X(i-1), d = X(i);
+            pieces[i] = new(b, .5*(c-a), a-2.5*b+2*c-.5*d, .5*(d-a+3*(b-c)), sum);
+            sum = pieces[i].Integral(1);
+        }
+    }
+
+    internal double At(double sample)
+    {
+        if (sample < 0 || sample >= pieces.Length) return 0;
+        int n = (int)sample;
+        return pieces[n].At(sample-n);
+    }
+
+    internal double Integral(double sample)
+    {
+        if (sample <= 0) return 0;
+        if (sample >= pieces.Length) return pieces[^1].Integral(1);
+        int n = (int)sample;
+        return pieces[n].Integral(sample-n);
+    }
+}
+
+internal sealed record Radiator(Metres Position, double Delay, StudioSignal Drive);
+internal sealed record StudioTake(double[] Left, double[] Right)
+{
+    internal double Peak => Math.Max(Left.Max(Math.Abs), Right.Max(Math.Abs));
+}
+
+// An unfolded image is one complete family of specular paths. Restrict
+// enumeration by the back light cone of the receiver set, never by amplitude.
+internal sealed class StudioField
+{
+    internal const double C = 343, Rho = 1.2;
+    internal readonly Metres Box;
+    internal readonly int Rate, Length;
+    internal readonly Radiator[] Sources;
+    internal double Duration => (double)Length / Rate;
+    internal StudioField(Metres box, int rate, int length, Radiator[] sources)
+    {
+        Box = box;
+        Rate = rate;
+        Length = length;
+        Sources = sources;
+        if (!(box.X > 0 && box.Y > 0 && box.Z > 0) || rate <= 0 || length <= 0 || sources.Length == 0)
+            throw new IOException("Invalid chamber, clock or empty source list");
+        foreach (var s in sources)
+            if (!Inside(s.Position) || !(s.Delay >= 0) || !double.IsFinite(s.Delay))
+                throw new IOException("Place each source strictly inside and use a nonnegative delay");
+    }
+
+    private bool Inside(Metres p) => p.X > 0 && p.Y > 0 && p.Z > 0 && p.X < Box.X && p.Y < Box.Y && p.Z < Box.Z;
+    internal void Check(Capsules pair)
+    {
+        foreach (var x in new[] { pair.Left, pair.Right })
+            if (!(pair.Spacing >= 0) || !Inside(x) || Sources.Any(s => (x-s.Position).Length < 1e-10))
+                throw new IOException("Keep both capsules inside and clear of point sources");
+    }
+
+    internal IEnumerable<Metres> Images(Radiator source, double time)
+    {
+        if (time < source.Delay) yield break;
+        double radius = (time-source.Delay)*C;
+        // Cell i spans [i L,(i+1) L]. For negative odd i the image is
+        // reflected too. The product of intervals tiles the unfolded space.
+        static (double x, double gap2)[] Axis(double length, double origin, double r)
+        {
+            int m = checked(1 + (int)(r/length));
+            var a = new List<(double,double)>();
+            for (int i = -m; i <= m; i++)
+            {
+                double x = i*length + ((i&1)==0 ? origin : length-origin);
+                double gap = Math.Max(0, Math.Max(-x,x-length));
+                if (gap <= r) a.Add((x,gap*gap));
+            }
+            return a.ToArray();
+        }
+        var xs = Axis(Box.X, source.Position.X, radius);
+        var ys = Axis(Box.Y, source.Position.Y, radius);
+        var zs = Axis(Box.Z, source.Position.Z, radius);
+        double r2 = radius*radius;
+        foreach (var z in zs)
+            foreach (var y in ys)
+                if (z.gap2+y.gap2 <= r2)
+                    foreach (var x in xs)
+                        if (x.gap2+y.gap2+z.gap2 <= r2) yield return new(x.x,y.x,z.x);
+    }
+
+    // One trace, evaluated directly at any real time. a = rho Q'/(4 pi).
+    internal StudioReading At(Metres x, double t)
+    {
+        if (!(t >= 0 && t <= Duration && x.X >= 0 && x.X <= Box.X && x.Y >= 0 && x.Y <= Box.Y &&
+              x.Z >= 0 && x.Z <= Box.Z)) throw new ArgumentOutOfRangeException();
+        double pressure = 0;
+        Metres v = default;
+        foreach (var s in Sources)
+        {
+            if (s.Position == x) throw new ArgumentException("Point monopole singularity");
+            foreach (var image in Images(s,t))
+            {
+                var delta = x-image;
+                double r = delta.Length, u = (t-s.Delay-r/C)*Rate;
+                if (u <= 0) continue;
+                double p = s.Drive.At(u)/r;
+                pressure += p;
+                v += delta * ((p/C+s.Drive.Integral(u)/(Rate*r*r))/(Rho*r));
+            }
+        }
+        return new(pressure,v);
+    }
+
+    // Midpoint quadrature over a regular parametrized surface, with u,v
+    // in [0,1]. dS is the oriented cross product of its two derivatives.
+    // These are observations only. No unknowns live at the quadrature points.
+    internal double Power(double t, Func<double,double,(Metres x, Metres dS)> surface,
+        int nu, int nv, CancellationToken token = default)
+    {
+        if (nu<=0 || nv<=0) throw new ArgumentOutOfRangeException();
+        double watts = 0;
+        for (int j=0; j<nv; j++)
+            for (int i=0; i<nu; i++)
+            {
+                token.ThrowIfCancellationRequested();
+                var (x,normal)=surface((i+.5)/nu,(j+.5)/nv);
+                watts += At(x,t).Flux(normal);
+            }
+        return watts/(nu*(double)nv);
+    }
+
+    // Deposit the four samples of an even cardinal basis, independently for
+    // each receiver. Keeping the fractional delay in the kernel lets the
+    // source use its original sample clock without a second interpolation.
+    internal double[] Kernel(Radiator source, Metres x, CancellationToken token = default)
+    {
+        var h = new double[Length];
+        void Put(int n, double a) { if ((uint)n < h.Length) h[n] += a; }
+        foreach (var image in Images(source,Duration))
+        {
+            token.ThrowIfCancellationRequested();
+            double r = (x-image).Length;
+            if (r == 0) throw new ArgumentException("Point monopole singularity");
+            double d = (source.Delay+r/C)*Rate;
+            if (d >= Length) continue;
+            int k = (int)d+2;
+            double f = d-(int)d, g = 1-f;
+            Put(k-1,-.5*f*g*g/r);
+            Put(k, (1-f*f*(2.5-1.5*f))/r);
+            Put(k+1,(1-g*g*(2.5-1.5*g))/r);
+            Put(k+2,-.5*g*f*f/r);
+        }
+        return h;
+    }
+
+    internal StudioTransfer Compile(Capsules pair, CancellationToken token = default)
+    {
+        Check(pair);
+        return new(Sources.Select(s => new StudioTake(Kernel(s,pair.Left,token), Kernel(s,pair.Right,token))).ToArray());
+    }
+}
+
+internal sealed class StudioTransfer(StudioTake[] kernels)
+{
+    internal StudioTake Render(StudioSignal[] signals)
+    {
+        if (signals.Length != kernels.Length) throw new ArgumentException("Expected one drive per source");
+        int length = kernels[0].Left.Length;
+        var result = new StudioTake(new double[length],new double[length]);
+        for (int i=0; i<signals.Length; i++)
+        {
+            var l = StudioAudio.Convolve(signals[i].Data,kernels[i].Left,length);
+            var r = StudioAudio.Convolve(signals[i].Data,kernels[i].Right,length);
+            for (int j=0; j<length; j++) { result.Left[j] += l[j]; result.Right[j] += r[j]; }
+        }
+        return result;
+    }
+}

@@ -117,6 +117,26 @@ function global:Start-T80Pulse {
 }
 if (!(Get-Command pulse -ErrorAction Ignore)) { Set-Alias pulse Start-T80Pulse -Scope Global }
 
+function global:Show-T80Mist {
+    [CmdletBinding(DefaultParameterSetName='Wav')]
+    param([Parameter(ParameterSetName='Wav', Position=0)][string]$Wav,
+          [Parameter(ParameterSetName='Wav')][ValidateRange(0,16777215)][int]$Start=0,
+          [Parameter(ParameterSetName='Wav')][ValidateRange(1,1000000)][int]$Gain=1,
+          [Parameter(ParameterSetName='Pulse', Mandatory=$true)][switch]$Pulse)
+    if ($Pulse) {
+        Send-T80View -Files 'pulse' -Action 77
+        return
+    }
+    if (!$PSBoundParameters.ContainsKey('Wav')) {
+        Send-T80View -Files 'cube' -Action 77
+        return
+    }
+    $file = Get-Item -LiteralPath $Wav -Force -ErrorAction Stop
+    if ($file -isnot [IO.FileInfo] -or $file.Extension -ne '.wav') { throw 'Expected a WAV file.' }
+    Send-T80View -Files @($file.FullName, [string]$Start, [string]$Gain) -Action 77
+}
+if (!(Get-Command mist -ErrorAction Ignore)) { Set-Alias mist Show-T80Mist -Scope Global }
+
 function global:Start-T80Listen {
     [CmdletBinding(DefaultParameterSetName='Playback')]
     param(
