@@ -256,7 +256,7 @@ The animation below shows 40 ms of “Hello” at 1/400 speed.
 
 ### Connected rooms
 
-`mist -Geometry` sends a pulse through a 1.4 m doorway. The source and microphone are in separate rooms. This offline rendering adds diffraction at the screen and doorway to the live instrument’s specular field.
+`mist -Geometry` sends a pulse through a 1.4 m doorway. The source and microphone are in separate rooms. This offline rendering adds diffraction at the angled corners, shelf, screen and doorway to the live instrument’s specular field.
 
 ![At 14.792 ms the pulse has reached both microphone capsules. The horizontal section shows the wavefronts curving into the shadows of the door jambs.](docs/images/mist-geometry.png)
 
