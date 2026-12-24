@@ -241,18 +241,18 @@ The wave reaches the left capsule 0.365 ms before the right. The first reflectio
 
 In an offline experiment, the same source says “Hello, I’m Astra.” The microphone stays in place. Each path loses 60 dB in 1.2 seconds of travel.
 
-<a href="https://raw.githubusercontent.com/jimmy-zhao-tainio/GSI-T80vt/dedfc3b5fe87ef5abc4b934090ac302efff21738/docs/images/mist-voice.mp4" title="Watch the full recording with sound">
-  <picture>
-    <source media="(prefers-reduced-motion: no-preference)" type="image/avif" srcset="docs/images/mist-voice.avif">
-    <img src="docs/images/mist-voice.png" alt="Forty milliseconds of the first vowel in Hello, slowed 400 times. The wavefronts cross the microphone and overlap with their reflections.">
-  </picture>
-</a>
-
-The animation shows 40 ms of the first word at 1/400 speed. The stereo recording covers three seconds.
+https://github.com/user-attachments/assets/c3225e2c-4d71-4ea5-9e64-30b3ddd3d024
 
 132,981,313 acoustic paths to say three words.
 
-[Dry.mp3](https://raw.githubusercontent.com/jimmy-zhao-tainio/GSI-T80vt/dedfc3b5fe87ef5abc4b934090ac302efff21738/docs/audio/Dry.mp3) · [Moderate.mp3](https://raw.githubusercontent.com/jimmy-zhao-tainio/GSI-T80vt/dedfc3b5fe87ef5abc4b934090ac302efff21738/docs/audio/Moderate.mp3) · [Real-time video with sound](https://raw.githubusercontent.com/jimmy-zhao-tainio/GSI-T80vt/dedfc3b5fe87ef5abc4b934090ac302efff21738/docs/images/mist-voice.mp4) · [Recording notes](TERMINAL.md#voice-recording)
+[Dry.mp3](https://raw.githubusercontent.com/jimmy-zhao-tainio/GSI-T80vt/dedfc3b5fe87ef5abc4b934090ac302efff21738/docs/audio/Dry.mp3) · [Moderate.mp3](https://raw.githubusercontent.com/jimmy-zhao-tainio/GSI-T80vt/dedfc3b5fe87ef5abc4b934090ac302efff21738/docs/audio/Moderate.mp3) · [Download MP4](https://raw.githubusercontent.com/jimmy-zhao-tainio/GSI-T80vt/dedfc3b5fe87ef5abc4b934090ac302efff21738/docs/images/mist-voice.mp4) · [Recording notes](TERMINAL.md#voice-recording)
+
+The animation below shows 40 ms of “Hello” at 1/400 speed.
+
+<picture>
+  <source media="(prefers-reduced-motion: no-preference)" type="image/avif" srcset="docs/images/mist-voice.avif">
+  <img src="docs/images/mist-voice.png" alt="Forty milliseconds of the first vowel in Hello, slowed 400 times. The wavefronts cross the microphone and overlap with their reflections.">
+</picture>
 
 ### Weather
 
