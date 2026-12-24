@@ -215,6 +215,14 @@ POINT 4500 1100 1250 0 -1 0 0 1 C:/data/pulse.wav
 - Each `POINT` gives x, y, z in mm, delay in microseconds, signed gain, start frame, channel (0 or 1), comma-separated causal FIR taps and a full path. A single tap of 1 passes the selected channel unchanged. A gain of 0 mutes it. Add a line for each source.
 - Use mono or stereo PCM16/24/32 or float32 WAV files at one common rate of 8–192 kHz, up to 16,777,216 frames per file. One unit of drive gives one pascal at one metre in free space. A causal cubic reconstruction adds two samples of common latency. At 48 kHz its worst fractional-delay attenuation is about 0.04 dB at 5 kHz and 8.4 dB at 20 kHz. The chamber is lossless. The end of the record is a time limit.
 
+### Voice recording
+
+The [voice study](README.md#acoustic-field-simulation) uses the source and microphone positions from `mist -Pulse`. The source plays a synthesized voice. A separate offline calculation adds uniform damping to the rigid chamber. Each path of length `r` metres contributes the source signal delayed by `r / 343` seconds and scaled by `10^(-3 r / (343 × 1.2)) / r`. The 60 dB decay time is 1.2 seconds.
+
+The three-second recording includes 66,490,602 paths to the left capsule and 66,490,711 to the right. The receiver calculation runs at 192 kHz. Both MP3s use 48 kHz audio, matched in RMS level from 0.30 to 1.70 seconds with one gain per recording.
+
+The display evaluates the chamber modes through 800 Hz. The animation shows instantaneous pressure from 340 to 380 ms. The real-time video shows RMS pressure over 33.3 ms. Both use the full-band recording for the signed traces.
+
 ## Pulse
 
 ```powershell

@@ -226,6 +226,34 @@ At the listening position, the ratio of late to early bass energy was −16.5 dB
 
 [Room correction](ROOM.md) · [Measurement setup](SETUP.md) · [Flex HT survey](FLEX.md) · [Simulation](samples/room-replay.lisp)
 
+### Acoustic field simulation
+
+The `mist -Pulse` command emits a single 2.5 ms pulse in a simulated rigid chamber. A stereo microphone sits 5 cm to the right of center.
+
+<picture>
+  <source media="(prefers-reduced-motion: no-preference)" type="image/avif" srcset="docs/images/mist-stereo.avif">
+  <img src="docs/images/mist-stereo.png" alt="A spherical wave expands from a single source and reflects off the chamber walls. Three traces follow the left capsule, the right capsule and their mono mix.">
+</picture>
+
+The wave reaches the left capsule 0.365 ms before the right. The first reflections arrive after the source has fallen silent. The lower trace is the mono mix.
+
+[Stereo microphone](TERMINAL.md#stereo-mist) · [Acoustic model](src/T80/Acoustics/StudioField.cs)
+
+In an offline experiment, the same source says “Hello, I’m Astra.” The microphone stays in place. Each path loses 60 dB in 1.2 seconds of travel.
+
+<a href="https://raw.githubusercontent.com/jimmy-zhao-tainio/GSI-T80vt/dedfc3b5fe87ef5abc4b934090ac302efff21738/docs/images/mist-voice.mp4" title="Watch the full recording with sound">
+  <picture>
+    <source media="(prefers-reduced-motion: no-preference)" type="image/avif" srcset="docs/images/mist-voice.avif">
+    <img src="docs/images/mist-voice.png" alt="Forty milliseconds of the first vowel in Hello, slowed 400 times. The wavefronts cross the microphone and overlap with their reflections.">
+  </picture>
+</a>
+
+The animation shows 40 ms of the first word at 1/400 speed. The stereo recording covers three seconds.
+
+132,981,313 acoustic paths to say three words.
+
+[Dry.mp3](https://raw.githubusercontent.com/jimmy-zhao-tainio/GSI-T80vt/dedfc3b5fe87ef5abc4b934090ac302efff21738/docs/audio/Dry.mp3) · [Moderate.mp3](https://raw.githubusercontent.com/jimmy-zhao-tainio/GSI-T80vt/dedfc3b5fe87ef5abc4b934090ac302efff21738/docs/audio/Moderate.mp3) · [Real-time video with sound](https://raw.githubusercontent.com/jimmy-zhao-tainio/GSI-T80vt/dedfc3b5fe87ef5abc4b934090ac302efff21738/docs/images/mist-voice.mp4) · [Recording notes](TERMINAL.md#voice-recording)
+
 ### Weather
 
 The `weather` command displays global wind, temperature and atmospheric pressure alongside an hourly forecast for the selected location.
