@@ -193,6 +193,13 @@ internal sealed partial class ListenView
         font.Fill(area, Black);
         int row = font.CellHeight, cell = font.CellWidth;
         if (area.Width < 14 * cell || area.Height < 5 * row || disposed) return;
+        setupBounds=Rectangle.Empty;
+        if (ShowResponse) { DrawResponse(font,area); return; }
+        if (SettingUp && area.Height>=10*row)
+        {
+            DrawSetup(font,area);
+            area=Rectangle.FromLTRB(area.Left,setupBounds.Bottom+row/2,area.Right,area.Bottom);
+        }
         if (Span == 0) Fit(12);
         int gutter = 6 * cell;
         int side = area.Width >= 56 * cell ? area.Width * 23 / 100 : 0;

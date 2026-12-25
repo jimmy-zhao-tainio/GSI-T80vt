@@ -17,7 +17,7 @@ internal static class Spectral
         return Plans.GetOrAdd(n, static size => new Plan(size));
     }
 
-    private sealed class Plan
+    internal sealed class Plan
     {
         internal readonly double[] Window;
         private readonly int[] reversal;

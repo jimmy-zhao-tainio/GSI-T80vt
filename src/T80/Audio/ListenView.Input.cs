@@ -17,7 +17,7 @@ internal sealed partial class ListenView
     internal long Span => to - from;
 
     // The bend keeps bass frequencies resolvable without stretching DC.
-    private double Bend => Sweeping ? 45 : 200;
+    private double Bend => Sweeping || measuring ? 45 : 200;
     private double Scale(double hz) => Math.Log(1 + hz / Bend);
     private double Hertz(double scaled) => Bend * (Math.Exp(scaled) - 1);
     private double XFraction(int x) => Math.Clamp((x - field.Left) / (double)Math.Max(1, field.Width - 1), 0, 1);
@@ -59,7 +59,7 @@ internal sealed partial class ListenView
 
     internal void Wheel(Point point, double steps, bool horizontal, Keys modifiers)
     {
-        if (field.Width < 2) return;
+        if (ShowResponse || SettingUp || measurement != null || field.Width < 2) return;
         // A webview may already have converted Shift+wheel to deltaX.
         if (horizontal && (modifiers & Keys.Shift) == 0) { Freeze(); Pan(-.06 * steps, 0); return; }
         double factor = Math.Pow(2, -Math.Clamp(steps, -15, 15) / 3);
@@ -98,6 +98,20 @@ internal sealed partial class ListenView
 
     internal void Press(Point point, bool right, bool twice)
     {
+        if (SettingUp)
+        {
+            if (setupBounds.Contains(point) && !twice)
+            {
+                var key=((point.Y-setupBounds.Top)*4/setupBounds.Height) switch
+                {
+                    0=>Keys.O, 1=>Keys.M, 2=>Keys.C, _=>Keys.B
+                };
+                if (key==Keys.B) MeasurementKey(key);
+                else if (!right || key!=Keys.C) ConfigureSweep(key,right?-1:1);
+            }
+            return;
+        }
+        if (ShowResponse || measurement != null) return;
         CancelGesture();
         if (spectrum.Contains(point))
         {
@@ -114,6 +128,7 @@ internal sealed partial class ListenView
 
     internal void Drag(Point point, Point last, bool right)
     {
+        if (ShowResponse || SettingUp || measurement != null) return;
         if (bandStart != null) bandEnd = Math.Clamp(point.Y, field.Top, field.Bottom - 1);
         else if (right && field.Width > 0 && !listening)
             Pan((last.X - point.X) / (double)field.Width, (point.Y - last.Y) / (double)field.Height);

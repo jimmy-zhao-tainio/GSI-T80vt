@@ -9,6 +9,9 @@ internal sealed partial class StudioView : MistDisplay
     private Task<StudioScene>? opening;
     private Task<StudioTake>? sampling;
     private Task<StudioVolume>? samplingCloud;
+    private Task<double>? pressureProbe;
+    private CancellationTokenSource? probeJob;
+    private string? pressureText;
     private CancellationTokenSource audioJob = new(), displayJob = new();
     private StudioVolume? volume;
     private PlanarOutline? outline;
@@ -19,7 +22,8 @@ internal sealed partial class StudioView : MistDisplay
     private bool draggingMic, probe;
     private double traceReference, sourceLevel;
     private string message = "";
-    private int frame, resolution=96, gain;
+    private int frame, resolution=96, edgeResolution=32, gain;
+    private int Resolution => scene?.Field.Diffracting==true ? edgeResolution : resolution;
     private double speed = .01;
     private float yaw=-.48f, pitch=.48f, zoom=1;
     private readonly Stopwatch clock = Stopwatch.StartNew();
@@ -31,7 +35,7 @@ internal sealed partial class StudioView : MistDisplay
     internal string Status => message;
     internal override bool IsDisposed => disposed;
     internal override bool Animating => focused && !disposed &&
-        (opening != null || sampling != null || samplingCloud != null || playing || output != null);
+        (opening != null || sampling != null || samplingCloud != null || pressureProbe != null || playing || output != null);
     internal StudioView(StudioRecipe recipe) : base(recipe.Lisp) => opening = Task.Run(() => StudioScene.Read(recipe.Initial));
 
     internal override void SetFocus(bool active)
@@ -65,21 +69,36 @@ internal sealed partial class StudioView : MistDisplay
         opening = null;
         scene = s;
         placement = s.Mic;
-        probeCache = null;
         outline = s.Field.World is { } world ? new PlanarOutline(world.Faces.Select(f => f.Vertices)) : null;
         traceReference = sourceLevel = s.Field.Sources.Max(r => r.Drive.Data.Max(Math.Abs));
         moved = false;
-        playing = s.Sweep;
+        playing = s.Sweep && !s.Field.Diffracting;
         if (s.Sweep) speed = s.Field.World == null ? .0025 : .015;
         message = "";
-        volume = null;
+        Recompute(s.Field.Diffracting ? 710 : s.Sweep ? 0 : (int)Math.Round(s.Field.Rate*.014));
+    }
+
+    private void Recompute(int at)
+    {
+        volume = lastVolume = null;
         Capture();
-        Seek(s.Sweep ? 0 : Math.Min(s.Field.Length-1,(int)Math.Round(s.Field.Rate*.014)));
+        Seek(at);
+    }
+
+    private void ClearProbe()
+    {
+        probeJob?.Cancel();
+        probeJob?.Dispose();
+        probeJob=null;
+        pressureProbe=null;
+        pressureText=null;
+        probeCache=null;
     }
 
     private void Capture()
     {
         StopMonitor();
+        ClearProbe();
         var pair = Pair;
         var s = scene!;
         audioJob.Cancel();
@@ -98,7 +117,7 @@ internal sealed partial class StudioView : MistDisplay
         displayJob.Dispose();
         displayJob = new();
         var token = displayJob.Token;
-        int target = frame, size = resolution;
+        int target = frame, size = Resolution;
         double height=Pair.Center.Z;
         samplingCloud = Task.Run(()=>StudioVolume.Sample(s.Field,target,height,size,token),token);
     }
@@ -132,7 +151,14 @@ internal sealed partial class StudioView : MistDisplay
             {
                 samplingCloud = null;
                 volume = render.GetAwaiter().GetResult();
+                ClearProbe();
                 clock.Restart();
+            }
+            if (pressureProbe is { IsCompleted:true } reading)
+            {
+                pressureProbe=null;
+                try { pressureText=FormattableString.Invariant($" P {reading.GetAwaiter().GetResult():G4} Pa"); }
+                catch (Exception e) { pressureText=" "+e.GetBaseException().Message; }
             }
             if (output?.PlaybackState == PlaybackState.Stopped) StopMonitor();
             if (focused && playing && Take != null && samplingCloud == null && scene is { } s && clock.Elapsed.TotalMilliseconds >= 1000d/60)
@@ -198,6 +224,13 @@ internal sealed partial class StudioView : MistDisplay
             if (outline!=null && Nudge(key)) return;
             switch (key)
             {
+                case Keys.E when outline!=null:
+                    // A seek may still be pending. Compare the field on screen
+                    // at the very same instant, keeping the operator's placement.
+                    scene=scene with {Field=scene.Field.WithDiffraction(!scene.Field.Diffracting)};
+                    playing=false;
+                    Recompute(volume?.Frame??frame);
+                    break;
                 case Keys.M:
                     if (!moved) scene.Field.Check(Offset(placement));
                     moved=!moved;
@@ -205,7 +238,7 @@ internal sealed partial class StudioView : MistDisplay
                 case Keys.R:
                     message = Save(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
                         "ROOM V2 Recordings")); break;
-                case Keys.I: probe=!probe; break;
+                case Keys.I: probe=!probe; if (!probe) ClearProbe(); break;
                 case Keys.F:
                     traceReference = sourceLevel;
                     Place(scene.Mic,reset:true);
@@ -226,7 +259,12 @@ internal sealed partial class StudioView : MistDisplay
                 case Keys.OemOpenBrackets: case Keys.OemCloseBrackets:
                     gain = Math.Clamp(gain+(key==Keys.OemOpenBrackets?-3:3),-48,48); break;
                 case Keys.G: gain=0; break;
-                case Keys.D: resolution=resolution switch {96=>144,144=>48,_=>96}; Seek(frame); break;
+                case Keys.D:
+                    if (scene.Field.Diffracting)
+                        edgeResolution=edgeResolution switch {32=>48,48=>96,96=>144,_=>32};
+                    else resolution=resolution switch {96=>144,144=>48,_=>96};
+                    Seek(frame);
+                    break;
                 case Keys.D0: yaw=-.48f; pitch=.48f; zoom=1; break;
             }
         }
@@ -325,6 +363,7 @@ internal sealed partial class StudioView : MistDisplay
         if (disposed) return;
         disposed = true;
         SetFocus(false);
+        ClearProbe();
         audioJob.Cancel();
         displayJob.Cancel();
         audioJob.Dispose();

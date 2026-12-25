@@ -72,7 +72,7 @@ internal sealed partial class ListenView
         else
         {
             yield return 0;
-            if (Sweeping) { yield return 10; yield return 20; yield return 30; }
+            if (Sweeping || measuring) { yield return 10; yield return 20; yield return 30; }
             yield return 50;
             for (int decade = 100; decade <= top; decade *= 10)
                 foreach (int factor in new[] { 1, 2, 3, 5, 7 })
@@ -135,6 +135,7 @@ internal sealed partial class ListenView
         else if (bandStart is int a && bandEnd is int b)
             text = $"{mode}  BAND  {HzAt(Math.Max(a,b)):0.#}-{HzAt(Math.Min(a,b)):0.#} Hz";
         else if (error != null) text = error;
+        else if (measuring && !playing && rendering==null) text = SweepStatus();
         else
         {
             var reading = Selection is { } s

@@ -20,12 +20,36 @@ internal sealed class PlanarDisplay(StudioField field)
             var cloud=new float[nx*ny*nz];
             // A specular shadow has a discontinuous edge. Sample the plane
             // more densely than the cloud rather than softening the shadow.
-            const int factor=6;
+            int factor=field.Diffracting ? 2 : 6;
             int width=factor*nx,depth=factor*ny;
             var slice=new float[width*depth];
             level??=field.Sources.Sum(s=>s.Drive.Data.Max(Math.Abs));
             double scale=level>0 ? 2/level.Value : 1;
             if (frame==0) return new(frame,nx,ny,nz,cloud,slice,scale,factor);
+            if (field.Diffracting)
+            {
+                // Both images are observations of precisely the same signed
+                // pressure as the probe. No interpolation between paths.
+                var options=new ParallelOptions { CancellationToken=token,
+                    MaxDegreeOfParallelism=Math.Max(1,Environment.ProcessorCount-2) };
+                double t=(double)frame/field.Rate;
+                Parallel.For(0,ny*nz+depth,options,row=>
+                {
+                    bool cut=row>=ny*nz;
+                    int w=cut?width:nx;
+                    int index=cut?row-ny*nz:row;
+                    var target=cut?slice:cloud;
+                    double y=field.Box.Y*((cut?index:index%ny)+.5)/(cut?depth:ny);
+                    double z=cut?height:field.Box.Z*(index/ny+.5)/nz;
+                    for (int i=0;i<w;i++)
+                    {
+                        var p=new Metres(field.Box.X*(i+.5)/w,y,z);
+                        if (!world.OnSurface(p) && !field.Sources.Any(s=>s.Position==p))
+                            target[index*w+i]=(float)field.PressureAt(p,t,token);
+                    }
+                });
+                return new(frame,nx,ny,nz,cloud,slice,scale,factor);
+            }
             var plans=field.Sources.Select(s=>world.Beams(s.Position,token)).ToArray();
             if (cube?.X!=nx || cube.Y!=ny || cube.Z!=nz)
                 cube=new(nx,ny,nz,null,new Run[ny*nz][]);

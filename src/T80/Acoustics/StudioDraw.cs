@@ -16,7 +16,7 @@ internal sealed partial class StudioView
         Update();
         int cell=font.CellWidth, row=font.CellHeight;
         int w=area.Width;
-        int readRows=probe && outline!=null && area.Height>=row*5 ? (w>=128*cell?1:2) : 0;
+        int readRows=probe && outline!=null && area.Height>=row*5 ? (scene!.Field.Diffracting || w>=128*cell?1:2) : 0;
         int h=area.Height-(1+readRows)*row;
         var rect=new Rectangle(area.X,area.Y,w,h);
         font.Fill(new(area.X,area.Y,w,h+readRows*row),VgaSurface.Black);
@@ -72,7 +72,30 @@ internal sealed partial class StudioView
             string position=outline==null ? $"X {place,5} mm" : FormattableString.Invariant(
                 $"XYZ {Pair.Center.X*1000:F1} {Pair.Center.Y*1000:F1} {Pair.Center.Z*1000:F1} mm");
             int advance=Math.Max(1,(int)Math.Round(field.Rate*speed/60));
-            status=FormattableString.Invariant($"STEREO  {1000d*at/field.Rate:F3} ms  {position}  {motion}  {Pair.Spacing*1000:F0} mm  {gain:+0;-0;0} dB  {volume?.Nx??resolution} {(software?"CPU":"GL")}  dt {advance} smp  {field.Rate} Hz  +/-{TraceScale:G3} Pa");
+            string time=FormattableString.Invariant($"{1000d*at/field.Rate:F3} ms");
+            string target=samplingCloud!=null && frame!=at
+                ? FormattableString.Invariant($"  -> {1000d*frame/field.Rate:F2} ms") : "";
+            string renderer=software?"CPU":"GL";
+            string head;
+            if (field.Diffracting)
+            {
+                // Long calculations should be visible even on short status lines.
+                if (sampling!=null) motion="MIC";
+                if (sampling!=null || samplingCloud!=null)
+                {
+                    char tick="|/-\\"[(int)((Environment.TickCount64/140)&3)];
+                    motion+=$" {tick}";
+                }
+                int size=volume==null ? Resolution : Math.Max(volume.Nx,Math.Max(volume.Ny,volume.Nz));
+                string pending=samplingCloud!=null && size!=Resolution ? $"->{Resolution}" : "";
+                head=$"EDGE 1  {motion}  {size}{pending}  {time}{target}  {position}";
+            }
+            else
+            {
+                head=$"STEREO  {time}  {position}  {motion}";
+                renderer=$"{volume?.Nx??Resolution} {renderer}";
+            }
+            status=FormattableString.Invariant($"{head}  {Pair.Spacing*1000:F0} mm  {gain:+0;-0;0} dB  {renderer}  dt {advance} smp  {field.Rate} Hz  +/-{TraceScale:G3} Pa");
             if (readRows>0 && volume!=null && Take!=null)
                 ProbeReadout(font,field,at,new(area.X,rect.Bottom,w,row*readRows));
             if (probe && outline==null && samplingCloud==null)
@@ -85,8 +108,7 @@ internal sealed partial class StudioView
                     status=FormattableString.Invariant($"MID  {1000d*at/field.Rate:F3} ms  P {r.Pressure:G4} Pa  V {r.Velocity.X:G3} {r.Velocity.Y:G3} {r.Velocity.Z:G3} m/s  E {r.Energy:G4} J/m3");
                 }
             }
-            if (samplingCloud!=null && frame!=at)
-                status+=FormattableString.Invariant($"  -> {1000d*frame/field.Rate:F2} ms");
+            if (!field.Diffracting) status+=target;
             if (output!=null) status="PLAY  "+status;
         }
         font.Fill(new(area.Left,area.Bottom-row,w,row),VgaSurface.White);
@@ -98,6 +120,17 @@ internal sealed partial class StudioView
         // Evaluate the physical field at the exact midpoint. Never sample
         // the display texture or substitute the arithmetic channel average.
         var point=Pair.Center;
+        if (field.Diffracting)
+        {
+            if (pressureText==null && pressureProbe==null)
+            {
+                probeJob=new();
+                var token=probeJob.Token;
+                pressureProbe=Task.Run(()=>field.PressureAt(point,(double)at/field.Rate,token),token);
+            }
+            font.Print(pressureText??" P ...",bounds.Left,bounds.Top,bounds.Width,VgaSurface.White);
+            return;
+        }
         if (probeCache is not { } last || last.Point!=point || last.Frame!=at)
             probeCache=(at,point,field.At(point,(double)at/field.Rate));
         var r=probeCache.Value.Reading;

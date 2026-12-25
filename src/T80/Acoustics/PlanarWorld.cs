@@ -126,26 +126,38 @@ internal sealed class PlanarWorld
         {
             if (plans.TryGetValue(source,out var ready)) return ready;
             double range=reach.GetValueOrDefault(source,radius);
-            List<Beam> pending=[new(source)];
-            int planes=0;
-            for(int i=0;i<pending.Count;i++)
-            {
-                token.ThrowIfCancellationRequested();
-                var path=pending[i];
-                foreach(var wall in mirrors)
-                {
-                    if (path.Wall==wall || range==0 || wall.Bounds.DistanceSquared(path.Image)>range*range) continue;
-                    if (path.Reflect(wall,range) is not { } child) continue;
-                    planes+=child.ConstraintCount;
-                    if (pending.Count+beamCount>=100_000 || planeCount+planes>2_000_000)
-                        throw new IOException("Reflection search too large. Reduce VIEW duration or split the experiment.");
-                    pending.Add(child);
-                }
-            }
-            beamCount+=pending.Count;
+            var paths=Search(source,range,token,beamCount,planeCount,out int planes);
+            beamCount+=paths.Length;
             planeCount+=planes;
-            return plans[source]=pending.ToArray();
+            return plans[source]=paths;
         }
+    }
+
+    // Reciprocal paths to an edge are local to one receiver. Caching them
+    // in the source dictionary would keep the whole display grid alive.
+    internal Beam[] Reverse(Metres receiver,double range,CancellationToken token) =>
+        Search(receiver,range,token,0,0,out _);
+
+    private Beam[] Search(Metres source,double range,CancellationToken token,
+                          int usedBeams,int usedPlanes,out int planes)
+    {
+        List<Beam> pending=[new(source)];
+        planes=0;
+        for(int i=0;i<pending.Count;i++)
+        {
+            token.ThrowIfCancellationRequested();
+            var path=pending[i];
+            foreach(var wall in mirrors)
+            {
+                if (path.Wall==wall || range==0 || wall.Bounds.DistanceSquared(path.Image)>range*range) continue;
+                if (path.Reflect(wall,range) is not { } child) continue;
+                planes+=child.ConstraintCount;
+                if (pending.Count+usedBeams>=100_000 || usedPlanes+planes>2_000_000)
+                    throw new IOException("Reflection search too large. Reduce VIEW duration or split the experiment.");
+                pending.Add(child);
+            }
+        }
+        return pending.ToArray();
     }
 
     internal IEnumerable<Metres> Images(Radiator source, Metres point, double seconds, CancellationToken token)
@@ -228,6 +240,14 @@ internal sealed class Beam
     internal bool Admits(Metres p)
     {
         foreach (var bound in limits) if (bound.Side(p)< -Pad) return false;
+        return true;
+    }
+
+    // Reject a segment only if it lies entirely outside a limiting plane.
+    internal bool MayReach(Metres a,Metres b)
+    {
+        foreach (var bound in limits)
+            if (bound.Side(a)< -Pad && bound.Side(b)< -Pad) return false;
         return true;
     }
 

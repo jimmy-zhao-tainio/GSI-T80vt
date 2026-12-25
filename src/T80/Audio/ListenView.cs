@@ -23,7 +23,7 @@ internal sealed record ListenPlan(int Size = 4096, double Gain = 0, double Range
 
 internal readonly record struct Passage(long Start, long End, double Low, double High);
 
-internal sealed partial class ListenView(Action redraw) : LiveView("listen", Stock())
+internal sealed partial class ListenView(Action redraw,IListenDevice? capture=null,IListenDevice? output=null,SweepSetup? setup=null) : LiveView("listen", Stock())
 {
     private static string Stock()
     {
@@ -32,7 +32,7 @@ internal sealed partial class ListenView(Action redraw) : LiveView("listen", Sto
         return reader.ReadToEnd().ReplaceLineEndings("\n");
     }
 
-    private readonly PlaybackAudio audio = new();
+    private readonly IListenDevice audio = capture??new PlaybackAudio();
     private SampleTape tape = new(48000);
     private CancellationTokenSource? rendering;
     private readonly Stopwatch playClock = new();
@@ -45,12 +45,20 @@ internal sealed partial class ListenView(Action redraw) : LiveView("listen", Sto
     internal ListenPlan Plan { get; private set; } = new();
     internal Passage? Selection { get; private set; }
     internal override bool IsDisposed => disposed;
-    internal override bool Animating => listening || playing || rebuilding;
+    internal override bool Animating => listening || playing || rebuilding || measurement != null;
 
     internal void Open(ListenSource source)
     {
         Fit(12);
-        input = source;
+        measuring = source == ListenSource.Sweep;
+        input = measuring ? ListenSource.Mic : source;
+        if (measuring)
+        {
+            Plan = new ListenPlan(Gain: 36, Range: 70);
+            route=setup??SweepSetup.Local();
+            ConfigureSweep(Keys.R);
+            return;
+        }
         if (input == ListenSource.Demo) Load(SampleTape.Calibration());
         else Start();
     }
@@ -79,10 +87,11 @@ internal sealed partial class ListenView(Action redraw) : LiveView("listen", Sto
                     lock (ready) tape.Append(data);
                 }, reason =>
                 {
+                    CancelMeasurement();
                     listening = false;
                     error = reason;
                     redraw();
-                });
+                },route?.Mic?.Id);
                 if (rate != Rate) { Load(new SampleTape(rate)); Fit(12); }
                 listening = true;
             }
@@ -93,6 +102,7 @@ internal sealed partial class ListenView(Action redraw) : LiveView("listen", Sto
 
     private void Freeze()
     {
+        CancelMeasurement();
         if (!listening) return;
         listening = false;
         audio.Stop();
@@ -163,13 +173,14 @@ internal sealed partial class ListenView(Action redraw) : LiveView("listen", Sto
             var filtered = await Task.Run(() => Spectral.Extract(samples, rate, plan.Size,
                 bypass ? 0 : region.Low, bypass ? rate * .5 : region.High, plan.Speed, job.Token), job.Token);
             if (job.IsCancellationRequested || disposed) return;
+            if (measuring) LimitSweepAudition(filtered);
             audio.Play(filtered, rate, reason =>
             {
                 playing = false;
                 playClock.Reset();
                 error = reason;
                 redraw();
-            });
+            },route?.Output?.Id);
             playing = true;
             playClock.Restart();
         }
@@ -185,6 +196,7 @@ internal sealed partial class ListenView(Action redraw) : LiveView("listen", Sto
     internal override void Key(Keys key)
     {
         if (EnteringBand) { BandKey(key); return; }
+        if (measuring && MeasurementKey(key)) return;
         switch (key)
         {
             case Keys.B: bandText = ""; invalidBand = false; break;
@@ -224,6 +236,7 @@ internal sealed partial class ListenView(Action redraw) : LiveView("listen", Sto
         disposed = true;
         BeforeEdit();
         audio.Dispose();
+        generator.Dispose();
         ResetPlot();
     }
 }

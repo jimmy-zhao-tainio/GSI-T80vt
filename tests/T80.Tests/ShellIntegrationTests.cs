@@ -84,11 +84,13 @@ public sealed class ShellIntegrationTests
             listen
             listen -Demo
             listen -Mic
+            listen -Sweep
             listen
             try { listen -Mic -Demo } catch { exit 17 }
             exit 1
             """);
-        Assert.Equal([Audio.ListenSource.Playback, Audio.ListenSource.Demo, Audio.ListenSource.Mic, Audio.ListenSource.Playback],
+        Assert.Equal([Audio.ListenSource.Playback, Audio.ListenSource.Demo, Audio.ListenSource.Mic,
+            Audio.ListenSource.Sweep, Audio.ListenSource.Playback],
             requests.Select(r => r.Listen));
         Assert.All(requests, r => Assert.Empty(r.Paths));
     }

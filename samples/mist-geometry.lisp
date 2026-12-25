@@ -1,5 +1,6 @@
 ;; VIEW bounds the display in mm. Only faces reflect sound.
 (let* ((width 7200) (depth 4400) (height 2600) (time-ms 24)
+       (diffraction 0) ; 1 includes one edge per path
        (source '(1450 2560 1320)) (microphone '(5300 2640 1300))
        (divider 4400) (opening 1900) (span 1400) (lintel 2100)
        (corners `((900 0) (,width 0) (,width ,depth)
@@ -18,6 +19,7 @@
                (wall (list divider y0) (list divider y1) bottom)))
       (format s "VIEW ~D ~D ~D ~D~%" width depth height time-ms)
       (format s "MIC ~{~D ~}1 0 0 180~%" microphone)
+      (format s "DIFFRACTION ~D~%" diffraction)
       (format s "PULSE ~{~D ~}0 1 120~%" source)
 
       ;; Floor, ceiling and perimeter with two 45 degree cuts.

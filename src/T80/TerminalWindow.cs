@@ -631,7 +631,7 @@ internal sealed partial class TerminalWindow : Form
             {
                 if (live is Audio.ListenView && key is Keys.Space or Keys.P or Keys.A or Keys.H &&
                     (msg.LParam.ToInt64() & (1L << 30)) != 0) return true;
-                if (live is Acoustics.MistDisplay && key is Keys.Space or Keys.R or Keys.F or Keys.I or Keys.M or Keys.P &&
+                if (live is Acoustics.MistDisplay && key is Keys.Space or Keys.R or Keys.F or Keys.I or Keys.M or Keys.P or Keys.E &&
                     (msg.LParam.ToInt64() & (1L << 30)) != 0) return true;
                 live.Key(key);
                 Invalidate();

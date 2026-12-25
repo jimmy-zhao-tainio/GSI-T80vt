@@ -98,10 +98,18 @@ internal sealed record StudioScene(StudioField Field, Capsules Mic, bool Sweep=f
             throw new IOException("Image budget exceeded. Reduce BOX duration");
         var sources = new List<Radiator>();
         bool sweep = false;
+        bool? diffraction = null;
         int rate = 0, count = 0;
         foreach (string row in rows.Skip(2))
         {
             var p = Words(row);
+            if (p[0]=="DIFFRACTION")
+            {
+                if (faces==null || diffraction!=null || p is not [_, "0" or "1"])
+                    throw new IOException("Use one DIFFRACTION 0 or 1 line with VIEW");
+                diffraction=p[1]=="1";
+                continue;
+            }
             if (p[0]=="FACE")
             {
                 if (faces == null) throw new IOException("Use VIEW instead of BOX with FACE");
@@ -157,6 +165,7 @@ internal sealed record StudioScene(StudioField Field, Capsules Mic, bool Sweep=f
         if (sources.Count == 0) throw new IOException("Expected at least one POINT or PULSE");
         var field = faces == null ? new StudioField(size,rate,count,sources.ToArray())
             : new StudioField(size,rate,count,sources.ToArray(),faces.ToArray());
+        if (diffraction==true) field=field.WithDiffraction(true);
         field.Check(pair);
         return new(field,pair,sweep);
     }

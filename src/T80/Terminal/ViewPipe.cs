@@ -279,6 +279,7 @@ internal sealed class ViewPipe : IDisposable
                 "playback" => Audio.ListenSource.Playback,
                 "demo" => Audio.ListenSource.Demo,
                 "mic" => Audio.ListenSource.Mic,
+                "sweep" => Audio.ListenSource.Sweep,
                 _ => throw new InvalidDataException()
             });
         }

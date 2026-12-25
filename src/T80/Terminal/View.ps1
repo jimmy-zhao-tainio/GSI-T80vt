@@ -146,9 +146,10 @@ function global:Start-T80Listen {
     [CmdletBinding(DefaultParameterSetName='Playback')]
     param(
         [Parameter(ParameterSetName='Demo')][switch]$Demo,
-        [Parameter(ParameterSetName='Mic')][switch]$Mic
+        [Parameter(ParameterSetName='Mic')][switch]$Mic,
+        [Parameter(ParameterSetName='Sweep')][switch]$Sweep
     )
-    $source = if ($Mic) { 'mic' } elseif ($Demo) { 'demo' } else { 'playback' }
+    $source = if ($Sweep) { 'sweep' } elseif ($Mic) { 'mic' } elseif ($Demo) { 'demo' } else { 'playback' }
     Send-T80View -Files $source -Action 65
 }
 if (!(Get-Command listen -ErrorAction Ignore)) { Set-Alias listen Start-T80Listen -Scope Global }

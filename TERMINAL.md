@@ -101,6 +101,7 @@ Local place names and coordinates come from [GeoNames](https://www.geonames.org/
 ```powershell
 listen
 listen -Mic
+listen -Sweep
 listen -Demo
 ```
 
@@ -132,6 +133,64 @@ Time runs to the right, with zero at the end of the record. Frequency increases 
 Wheel up magnifies and wheel down zooms out. When the scale starts at 0 Hz, zoom anywhere in the first 100 Hz to keep zero at the bottom. Frequency adjustments keep live capture running and preserve the time window and any playback selection. Zoom changes the scale. For finer frequency resolution, press F6, increase the FFT `:size` and press F5. The status line shows Hz per bin at high magnification.
 
 A held block remains available in scrollback. Click it to resume inspection. Space appends new samples to the held record, omitting the time spent on hold. Changing sample rate starts a new record. The selected band is resolved to the nearest FFT bins. Short events can extend past a drawn boundary by part of a window.
+
+### System response
+
+`listen -Sweep` shows playback, microphone and calibration above the live input. Click a device to cycle through connected devices, or right-click to go back. Click the calibration row to select the microphone's text file.
+
+| Key | Operation |
+|---|---|
+| O, M | Cycle playback or microphone |
+| C | Choose a calibration file |
+| Delete | Clear the current microphone's calibration in setup |
+| R | Return to setup and refresh connected devices |
+
+On first use LISTEN prefers a unique Flex output and UMIK input, otherwise the Windows multimedia defaults. It remembers the selected endpoints and each microphone's calibration path in `%LOCALAPPDATA%\GSI-T80vt\listen-sweep`. A disconnected device stays selected and reads OFFLINE. Reconnect it and press **R**. A missing or invalid saved calibration blocks the sweep until restored, replaced or cleared. LISTEN captures channel 1 and sends the sweep to playback channels 1 and 2. Other USB playback channels carry zero. The processor's own routing remains in effect.
+
+Choose the same calibration file as ROOM for the same microphone and orientation. For an upright UMIK use its `_90deg.txt` file. LISTEN needs ascending frequency and microphone gain columns spanning 20 Hz through 20 kHz. It subtracts gain interpolated over log frequency before calculating response, decay and bass tail. Sensitivity and phase columns are ignored. The raw capture is unchanged. With no file selected the report reads UNCALIBRATED.
+
+Place the mic at ear height at the listening position. Stop other playback and start with the amplifier low. The output level in dBFS specifies the digital signal. Room loudness depends on the system gain.
+
+Click **PASSES** or press **B** in setup to switch between three passes (left, right, then both) and a single L+R pass. The latter shows measured response and decay without individual grades or stereo interference estimates. The choice lasts for the current LISTEN block.
+
+Press **Space** once. LISTEN measures the selected passes. Each pass has a quiet lead-in, a six-second logarithmic sweep at −36 dBFS peak per active channel and a capture tail. Keep the volume, preset and microphone fixed throughout. The sweep runs from 20 Hz to 20 kHz or 45% of the input sample rate, whichever is lower. Leave the room quiet through the tail. A reported capture gap or suspected playback underrun stops the sequence. The sweep stops automatically and the result stays on screen. Extra Space presses during the run have no effect. **Q** or **Esc** leaves the view and interrupts a running measurement. Space on a result takes a fresh measurement. **S** switches between the report and the captured spectrogram. Nothing is written to disk.
+
+In a three-pass report press **1** for left, **2** for right or **3** for the stereo comparison. These keys also select the capture in spectrogram view. The default comparison uses a common level reference. Left is solid grey, right dashed and measured L+R white. The waterfall follows the selected pass.
+
+**MIX** compares measured combined power with the sum of separately measured left and right powers. Negative values indicate loss, positive values reinforcement. Rings mark losses of 3 dB or more in third-octave bands. The regional readout flags gains more than 0.5 dB above the coherent limit, then losses, then dips already present on one or both sides. Movement, noise or changing levels can also affect the comparison.
+
+**T** switches the grading envelope between FLAT and a ROOM reference rising 3 dB from 160 Hz to 20 Hz, centered over the graded bands. The measured curves stay fixed. Only individual channels receive grades.
+
+The upper waterfall shows trailing spectra every 5 ms, with the direct arrival at the back and 300 ms at the front. Each frequency starts at the measured 1/12-octave level. The remaining impulse is measured through 500 ms or the available tail, with 60 ms tapers. Dim late ridges can include noise. Point at a ridge to read the time and level. The display is relative, without absolute SPL calibration.
+
+**W** switches to the earlier relative decay view. Each ridge is a measurement of the recovered impulse response, 10 ms after the preceding one, through 300 ms. Time starts at the strongest correlated arrival. Each frequency uses its own initial level as 0 dB. Move the pointer onto a ridge to read its time and relative level alongside the response at that frequency.
+
+**F** cycles the lower response curve through 1/3 (default), 1/6, 1/12, 1/24 octave and VAR. VAR widens from 1/12 at 250 Hz to 1/3 at 4 kHz over log frequency. Each curve uses measured spectral power on the same fine frequency axis. Windows stop at missing data. Changing width leaves the waterfall, third-octave readings and grades intact.
+
+**N** switches the waterfall to a measurement check. The upper plot shows recorded power above estimated background in 1/12-octave bands, including rejected readings. The shaded region is at or below the 10 dB acceptance threshold. The scale spans −10 to 60 dB. Move the pointer to read the unclipped margin. The right column gives each pass's coverage, lowest margin from 50 Hz to 16 kHz (or the selected frequency), first missing band and microphone peak. A low margin can come from cancellation as well as background noise. No floor means the lead-in contained no measurable power there. An incomplete channel stays ungraded.
+
+Sweep output remains fixed at −36 dBFS peak per active channel. In the captured sweep spectrogram, replay also has a −36 dBFS digital peak ceiling. Neither control changes system or processor volume.
+
+In the individual views the lower curve shows relative gain on the same frequency axis. Dots show third-octave estimates from the mean power of the fine bands. Shading marks the reference range. A ring marks a band outside it. The readings on the right name the largest departure in each region. Frequencies below 50 Hz remain visible outside the graded range.
+
+The waterfall uses centered Hann windows of 120 ms below 160 Hz, 60 ms from 160 to 640 Hz and 40 ms above. Adjacent slices overlap. The display spans −64 to +8 dB relative to the initial window. The pointer reads the measured value. Gaps mark unavailable measurements or insufficient separation from background and pre-arrival ringing.
+
+**LEFT** and **RIGHT** rate response at this seat, including the microphone, playback chain, speakers and room. T80 uses the shape of [ITU-R BS.1116-3, Fig. 2](https://www.itu.int/dms_pubrec/itu-r/rec/bs/R-REC-BS.1116-3-201502-I%21%21PDF-E.pdf#page=18). It centers the mean of the third-octave levels at 0 dB. The upper limit is +3 dB. The lower limit is −3 dB from 250 Hz to 2 kHz, falling by 2 dB/octave below 250 Hz and 1.5 dB/octave above 2 kHz.
+
+T80 assigns the highest qualifying grade. Excess is the distance beyond the nearest limit.
+
+| Response | Bands inside limits, 50 Hz–16 kHz | Maximum excess |
+|---|---:|---:|
+| STUDIO | 26 of 26 | 0 dB |
+| EXCELLENT | 24 or more | 3 dB |
+| GOOD | 20 or more | 6 dB |
+| AVERAGE | 13 or more | 10 dB |
+| POOR | Other complete measurements | |
+| UNRATED | One or more bands unavailable | |
+
+These are T80 grades. The ITU procedure measures each speaker separately with pink noise. The grade covers response shape only. It carries no studio certification or absolute SPL calibration.
+
+**BASS TAIL** measures the energy remaining at 25–200 Hz, using the impulse response recovered from the same sweep. Time zero is the strongest correlated arrival. The reading compares energy from 100 to 300 ms with energy from −25 to 100 ms. At −10 dB the late interval contains one tenth as much energy. A dash means the bass or tail could not be separated reliably from the background. The tail is reported separately from the grade.
 
 ## Mist
 
@@ -275,7 +334,11 @@ c = 343 m/s      rho = 1.2 kg/m³
 
 Sum signed pressures and vector velocities before forming intensity `p v` and energy density `(p²/(rho c²) + rho |v|²)/2`. Rigid reflections preserve pressure polarity. The microphone uses continuous path lengths and the same cubic drive as the probe. Only the display samples a spatial grid.
 
-Finite edges cut off the specular field abruptly. There is no diffraction around a jamb, diffuse scattering, transmission or absorption. A dark point can have no arrival at this instant or have cancelling arrivals. Neither a sharp shadow nor the resulting flux near it is a complete wave solution.
+The default specular field cuts off at a finite rim. Press **E** to hold the displayed instant and recompute the volume, section and stereo recording with **EDGE 1**. Press **E** again to compare. Camera, gain and microphone placement stay fixed. In this mode **I** reads signed pressure. **D** cycles 32, 48, 96 and 144 display samples along the longest side. The two capsules use the same path integrals at every display resolution.
+
+Set `(diffraction 1)` in the Lisp program to open directly at sample 710 or the last sample of a shorter record. A `VIEW` program accepts one `DIFFRACTION 1` or `DIFFRACTION 0` line after `MIC`. Split crossing panels at their intersection. The solver derives the exposed rims and angles from the panels. It traces specular paths to each edge from the source and from the receiver, then integrates the rigid wedge response over the intervals visible from both ends. See [Svensson, Fred and Vanderkooy](https://user.faktiskt.io/svante/JASA106_2331_Svensson.pdf) and the [independent probe checks](tests/T80.Tests/DiffractionFieldTests.cs).
+
+Each additional path in EDGE 1 bends at one edge. The [doorway study](docs/mist-doorway/) includes selected two-edge paths. Their omission in EDGE 1 leaves some discontinuities where an edge itself passes into shadow. Neither mode models transmission, absorption or diffuse scattering.
 
 ### Verification and cost
 

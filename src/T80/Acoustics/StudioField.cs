@@ -106,6 +106,20 @@ internal sealed class StudioField
         if (sources.Any(s=>World.OnSurface(s.Position))) throw new IOException("Keep sources off the surfaces");
     }
 
+    internal bool Diffracting => diffraction!=null;
+    private readonly DiffractionPaths? diffraction;
+
+    private StudioField(StudioField origin,bool enabled)
+        : this(origin.Box,origin.Rate,origin.Length,origin.Sources)
+    {
+        World=origin.World ?? throw new IOException("Diffraction requires VIEW");
+        if (enabled) diffraction=new(World,Rate,Duration);
+        Display=new(this);
+    }
+
+    internal StudioField WithDiffraction(bool enable) =>
+        enable==Diffracting ? this : new(this,enable);
+
     private bool Inside(Metres p) => p.X > 0 && p.Y > 0 && p.Z > 0 && p.X < Box.X && p.Y < Box.Y && p.Z < Box.Z;
     internal bool CanPlace(Capsules pair)
     {
@@ -157,8 +171,37 @@ internal sealed class StudioField
     }
 
     // One trace, evaluated directly at any real time. a = rho Q'/(4 pi).
-    internal StudioReading At(Metres x, double t)
+    internal double PressureAt(Metres x,double t,CancellationToken token=default) =>
+        Read(x,t,false,token).Pressure;
+
+    // The full probe is evaluated only on request. For the edge field
+    // differentiate the time integral of the same pressure, including the
+    // movement of visibility limits, by the linear momentum equation.
+    internal StudioReading At(Metres x,double t)
     {
+        var result=Read(x,t,false,default);
+        if (!Diffracting || t==0) return result;
+        double Derivative(Metres axis)
+        {
+            double h=Math.Min(1e-4,C/Rate*.01);
+            double Slope(double step) =>
+                (Read(x-axis*step,t,true,default).Pressure-Read(x+axis*step,t,true,default).Pressure)/(2*step*Rho);
+            double coarse=Slope(h);
+            for (int i=0;i<4;i++)
+            {
+                h*=.5;
+                double fine=Slope(h);
+                if (Math.Abs(coarse-fine)<1e-9+.002*Math.Abs(fine)) return (4*fine-coarse)/3;
+                coarse=fine;
+            }
+            throw new IOException("Velocity unresolved at this point");
+        }
+        return new(result.Pressure,new(Derivative(new(1,0,0)),Derivative(new(0,1,0)),Derivative(new(0,0,1))));
+    }
+
+    private StudioReading Read(Metres x,double t,bool integral,CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
         if (!(t >= 0 && t <= Duration && x.X >= 0 && x.X <= Box.X && x.Y >= 0 && x.Y <= Box.Y &&
               x.Z >= 0 && x.Z <= Box.Z)) throw new ArgumentOutOfRangeException();
         if (World?.OnSurface(x)==true) throw new ArgumentException("Point lies on a surface");
@@ -167,15 +210,21 @@ internal sealed class StudioField
         foreach (var s in Sources)
         {
             if (s.Position == x) throw new ArgumentException("Point monopole singularity");
-            foreach (var image in ReceiverImages(s,x,t))
+            foreach (var image in ReceiverImages(s,x,t,token))
             {
                 var delta = x-image;
                 double r = delta.Length, u = (t-s.Delay-r/C)*Rate;
                 if (u <= 0) continue;
+                if (integral)
+                {
+                    pressure+=s.Drive.Integral(u)/(Rate*r);
+                    continue;
+                }
                 double p = s.Drive.At(u)/r;
                 pressure += p;
                 v += delta * ((p/C+s.Drive.Integral(u)/(Rate*r*r))/(Rho*r));
             }
+            if (diffraction!=null) pressure+=diffraction.Evaluate(s,x,t,token,integral:integral);
         }
         return new(pressure,v);
     }
@@ -201,24 +250,29 @@ internal sealed class StudioField
     // Deposit the four samples of an even cardinal basis, independently for
     // each receiver. Keeping the fractional delay in the kernel lets the
     // source use its original sample clock without a second interpolation.
+    internal static void Deposit(double[] h,double d,double weight)
+    {
+        if (d>=h.Length) return;
+        int k=(int)d+2;
+        double f=d-(int)d, g=1-f;
+        void Put(int n,double a) { if ((uint)n<h.Length) h[n]+=a; }
+        Put(k-1,-.5*f*g*g*weight);
+        Put(k,(1-f*f*(2.5-1.5*f))*weight);
+        Put(k+1,(1-g*g*(2.5-1.5*g))*weight);
+        Put(k+2,-.5*g*f*f*weight);
+    }
+
     internal double[] Kernel(Radiator source, Metres x, CancellationToken token = default)
     {
-        var h = new double[Length];
-        void Put(int n, double a) { if ((uint)n < h.Length) h[n] += a; }
+        var h=new double[Length];
         foreach (var image in ReceiverImages(source,x,Duration,token))
         {
             token.ThrowIfCancellationRequested();
-            double r = (x-image).Length;
-            if (r == 0) throw new ArgumentException("Point monopole singularity");
-            double d = (source.Delay+r/C)*Rate;
-            if (d >= Length) continue;
-            int k = (int)d+2;
-            double f = d-(int)d, g = 1-f;
-            Put(k-1,-.5*f*g*g/r);
-            Put(k, (1-f*f*(2.5-1.5*f))/r);
-            Put(k+1,(1-g*g*(2.5-1.5*g))/r);
-            Put(k+2,-.5*g*f*f/r);
+            double r=(x-image).Length;
+            if (r==0) throw new ArgumentException("Point monopole singularity");
+            Deposit(h,(source.Delay+r/C)*Rate,1/r);
         }
+        diffraction?.Evaluate(source,x,Duration,token,h);
         return h;
     }
 
