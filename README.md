@@ -254,6 +254,10 @@ The animation below shows 40 ms of “Hello” at 1/400 speed.
   <img src="docs/images/mist-voice.png" alt="Forty milliseconds of the first vowel in Hello, slowed 400 times. The wavefronts cross the microphone and overlap with their reflections.">
 </picture>
 
+In *Empty Room*, the same sentence is recorded twice. The second take shifts the source away from the quarter points and moves both microphones below half height.
+
+[Original placement](docs/images/mist-empty-room-original.mp4) · [Asymmetric placement](docs/images/mist-empty-room.mp4) · [Chamber modes](TERMINAL.md#empty-room)
+
 ### Connected rooms
 
 `mist -Geometry` sends a pulse through a 1.4 m doorway. The source and microphone are in separate rooms. This offline rendering adds diffraction at the angled corners, shelf, screen and doorway to the live instrument’s specular field.

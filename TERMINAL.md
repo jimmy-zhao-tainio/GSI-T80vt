@@ -282,6 +282,19 @@ The three-second recording includes 66,490,602 paths to the left capsule and 66,
 
 The display evaluates the chamber modes through 800 Hz. The animation shows instantaneous pressure from 340 to 380 ms. The real-time video shows RMS pressure over 33.3 ms. Both use the full-band recording for the signed traces.
 
+### Empty Room
+
+Both takes use the same synthesized speech, damping, stereo gain and 180 mm capsule spacing. Coordinates are in metres. The stereo axis points from left to right.
+
+| Recording | Source | Microphone midpoint | Stereo axis | Coupled modes |
+|---|---|---|---|---:|
+| [Original](docs/images/mist-empty-room-original.mp4) | 1.500, 1.100, 1.250 | 3.050, 2.700, 1.300 | 1, 0, 0 | 1,242 |
+| [Asymmetric](docs/images/mist-empty-room.mp4) | 1.363, 1.237, 1.523 | 3.343, 2.781, 1.173 | 0.96, -0.28, 0 | 4,117 |
+
+The 6 x 4.4 x 2.6 m chamber has 4,117 nonuniform Cartesian modes through 800 Hz. At each point, multiply the three axis factors. Each factor is `cos(pi * mode index * position / side length)`. Count a mode when the absolute product of its source and capsule values exceeds `1e-12`. Both capsules give the same count. At half height the original microphones miss every odd vertical mode. A nonzero coupling can still be very weak.
+
+Each 9.5-second take uses a three-second stereo impulse response. At the cutoff, propagation loss alone is 150 dB. The section follows the microphone height.
+
 ## Finite surfaces
 
 ```powershell
