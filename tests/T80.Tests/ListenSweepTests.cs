@@ -241,6 +241,19 @@ public sealed class ListenSweepTests
         }
     }
 
+    [Theory]
+    [InlineData("20 6\n20000 0",6)]
+    [InlineData("10 2\n20 6\n20000 0",2)]
+    public void GuardUsesAvailableMicCalibrationAndHoldsTheFirstGain(string curve,int gain)
+    {
+        var spectrum = Enumerable.Repeat(System.Numerics.Complex.One, 48000).ToArray();
+        Calibration(curve).Correct(spectrum, 48000, default, 10);
+        Assert.Equal(1, spectrum[9].Real);
+        Assert.Equal(-gain, 20 * Math.Log10(spectrum[10].Real), 9);
+        Assert.Equal(spectrum[10], spectrum[^10]);
+        Assert.Equal(-6, 20 * Math.Log10(spectrum[20].Real), 9);
+    }
+
     [Fact]
     public void CalibratedTakeRestoresKnownFlatResponseWithoutAlteringAudio()
     {

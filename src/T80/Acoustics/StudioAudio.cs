@@ -10,11 +10,19 @@ internal static class StudioAudio
     // trusting a data chunk in a user-supplied recording.
     private const int MaxFrames = 1 << 24;
 
-    internal static int Clock(string path) => ReadCore(path,0,true).Rate;
-    internal static (double[] Samples, int Rate) Read(string path, int channel = 0) => ReadCore(path,channel,false);
+    internal static int Clock(string path) => ReadCore(path,0,true,out _).Rate;
+    internal static (double[] Samples, int Rate) Read(string path, int channel = 0) => ReadCore(path,channel,false,out _);
 
-    private static (double[] Samples, int Rate) ReadCore(string path,int channel,bool headerOnly)
+    // Earlier MIST files use the original 20 Hz reference and have no tag.
+    internal static (double[] Samples, int Rate, int StartHz) ReadSweep(string path)
     {
+        var (samples, rate) = ReadCore(path, 0, false, out int? startHz);
+        return (samples, rate, startHz ?? 20);
+    }
+
+    private static (double[] Samples, int Rate) ReadCore(string path,int channel,bool headerOnly,out int? sweepStartHz)
+    {
+        sweepStartHz = null;
         using var file = File.OpenRead(path);
         using var reader = new BinaryReader(file);
         string Tag() => Encoding.ASCII.GetString(reader.ReadBytes(4));
@@ -60,6 +68,14 @@ internal static class StudioAudio
                 if (rate <= 0 || stride != channels * (bits / 8) || bytesPerSecond != (long)rate * stride)
                     throw new InvalidDataException("Inconsistent WAV sample clock or alignment.");
             }
+            else if (tag == "T80S")
+            {
+                if (sweepStartHz != null || size != 8 || reader.ReadInt32() != 1)
+                    throw new InvalidDataException("Invalid T80 sweep reference.");
+                sweepStartHz = reader.ReadInt32();
+                if (sweepStartHz is not (10 or 20))
+                    throw new InvalidDataException("Unknown T80 sweep start frequency.");
+            }
             else if (tag == "data")
             {
                 if (stride == 0 || offset != 0 || size == 0 || size % stride != 0)
@@ -99,13 +115,16 @@ internal static class StudioAudio
         return (samples, rate);
     }
 
-    internal static void Save(string path, int rate, double[] left, double[] right)
+    internal static void Save(string path, int rate, double[] left, double[]? right = null, int? sweepStartHz = null)
     {
-        if (rate <= 0 || rate > int.MaxValue / 8) throw new ArgumentOutOfRangeException(nameof(rate));
-        if (left.Length == 0 || left.Length != right.Length || left.Length > MaxFrames)
-            throw new ArgumentException($"Expected two equal channels of 1 to {MaxFrames} frames.");
+        if (sweepStartHz is not (null or 10 or 20)) throw new ArgumentOutOfRangeException(nameof(sweepStartHz));
+        short channels = (short)(right == null ? 1 : 2);
+        short stride = (short)(4 * channels);
+        if (rate <= 0 || rate > int.MaxValue / stride) throw new ArgumentOutOfRangeException(nameof(rate));
+        if (left.Length == 0 || (right != null && left.Length != right.Length) || left.Length > MaxFrames)
+            throw new ArgumentException($"Expected one or two equal channels of 1 to {MaxFrames} frames.");
         for (int i = 0; i < left.Length; i++)
-            if (!float.IsFinite((float)left[i]) || !float.IsFinite((float)right[i]))
+            if (!float.IsFinite((float)left[i]) || (right != null && !float.IsFinite((float)right[i])))
                 throw new InvalidDataException($"Pressure outside float32 range at frame {i}.");
 
         // WAVEFORMATEX, IEEE float. The fact chunk counts frames, not scalars.
@@ -113,25 +132,32 @@ internal static class StudioAudio
         using var file = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None);
         using var writer = new BinaryWriter(file);
         writer.Write("RIFF"u8);
-        writer.Write(50 + 8 * left.Length);
+        writer.Write(50 + stride * left.Length + (sweepStartHz.HasValue ? 16 : 0));
         writer.Write("WAVEfmt "u8);
         writer.Write(18);
         writer.Write((short)3);
-        writer.Write((short)2);
+        writer.Write(channels);
         writer.Write(rate);
-        writer.Write(rate * 8);
-        writer.Write((short)8);
+        writer.Write(rate * stride);
+        writer.Write(stride);
         writer.Write((short)32);
         writer.Write((short)0);
         writer.Write("fact"u8);
         writer.Write(4);
         writer.Write(left.Length);
+        if (sweepStartHz is int startHz)
+        {
+            writer.Write("T80S"u8);
+            writer.Write(8);
+            writer.Write(1); // six-second logarithmic sweep, version 1
+            writer.Write(startHz);
+        }
         writer.Write("data"u8);
-        writer.Write(8 * left.Length);
+        writer.Write(stride * left.Length);
         for (int i = 0; i < left.Length; i++)
         {
             writer.Write((float)left[i]);
-            writer.Write((float)right[i]);
+            if (right != null) writer.Write((float)right[i]);
         }
     }
 

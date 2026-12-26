@@ -179,8 +179,9 @@ internal sealed class StudioRecording
         return buffer.ToArray();
     }
 
-    internal StudioTake Record(Drive[] inputs,string output,CancellationToken token=default)
+    internal StudioTake Record(Drive[] inputs,string output,CancellationToken token=default,int? capsule=null)
     {
+        if (capsule is not (null or 0 or 1)) throw new ArgumentOutOfRangeException(nameof(capsule));
         if (inputs.Length!=Impulses.Length) throw new IOException("Supply one drive per source, in declaration order");
         if (!output.EndsWith(".wav",StringComparison.OrdinalIgnoreCase) || File.Exists(output))
             throw new IOException("Choose a new .wav file: "+output);
@@ -205,7 +206,8 @@ internal sealed class StudioRecording
         }
         var result=transfer.Render(signals,length,token);
         token.ThrowIfCancellationRequested();
-        StudioAudio.Save(output,Rate,result.Left,result.Right);
+        if (capsule == null) StudioAudio.Save(output,Rate,result.Left,result.Right);
+        else StudioAudio.Save(output,Rate,capsule == 0 ? result.Left : result.Right);
         return result;
     }
 }

@@ -117,8 +117,10 @@ public sealed class StudioRecordingTests
         finally { dir.Delete(true); }
     }
 
-    [Fact]
-    public async Task OfflineSweepPreservesTwoSourcesAndTheFilteredImageAtBothCapsules()
+    [Theory]
+    [InlineData(20)]
+    [InlineData(10)]
+    public async Task OfflineSweepPreservesTwoSourcesAndTheFilteredImageAtBothCapsules(int startHz)
     {
         var dir=Directory.CreateTempSubdirectory("mist-sweep-");
         try
@@ -134,13 +136,14 @@ public sealed class StudioRecordingTests
                                                (0 2000 2000) (0 0 2000)) '(0.5 -0.125)))
                                 :horizon-ms 15))
                        (take (mist:sweep (mist:compile-scene scene :rate 48000)
-                                         "{{path.Replace('\\','/')}}")))
+                                         "{{path.Replace('\\','/')}}" {{(startHz==10?":start-hz 10":"")}})))
                   (list (getf take :rate) (getf take :frames) (getf take :lead-frames)))
                 """;
             var report=await image.Ask(new("eval",program)).WaitAsync(TimeSpan.FromSeconds(45));
             Assert.Null(report.Error);
             Assert.Equal("(48000 370319 28800)",report.Value.Trim());
-            var sweep=new Audio.ListenSweep(48000);
+            Assert.Equal(startHz,StudioAudio.ReadSweep(path).StartHz);
+            var sweep=new Audio.ListenSweep(48000,startHz:startHz);
             Assert.InRange(sweep.Signal.Max(Math.Abs),.01584,.01586);
             for(int channel=0;channel<2;channel++)
             {

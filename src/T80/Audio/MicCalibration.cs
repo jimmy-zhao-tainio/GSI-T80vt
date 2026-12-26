@@ -59,15 +59,17 @@ internal sealed class MicCalibration
 
     // Positive mic gain calls for attenuation. Apply the same real factor on
     // both sides of DC so the inverse remains real and no delay is introduced.
-    internal void Correct(Complex[] spectrum, int rate, CancellationToken token)
+    internal void Correct(Complex[] spectrum, int rate, CancellationToken token, int startHz = 20)
     {
         int upper = 1, n = spectrum.Length;
-        int start = (int)Math.Ceiling(20d * n / rate);
+        int start = (int)Math.Ceiling((double)startHz * n / rate);
         int end = (int)Math.Floor(Math.Min(20000, rate * .45) * n / rate);
         for (int k = start; k <= end; k++)
         {
             if ((k & 4095) == 0) token.ThrowIfCancellationRequested();
-            double hz = k * (double)rate / n;
+            // Below the first calibrated frequency hold its gain. A step
+            // at 20 Hz would introduce another edge in the guard octave.
+            double hz = Math.Max(points[0].Hz, k * (double)rate / n);
             while (upper < points.Length - 1 && points[upper].Hz < hz) upper++;
             var a = points[upper - 1];
             var b = points[upper];

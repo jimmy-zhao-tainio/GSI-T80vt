@@ -11,6 +11,7 @@ internal sealed partial class ListenView
     private static readonly string[] Channels=["LEFT","RIGHT","L+R"];
     private SampleTape[] takes=[];
     private int channel;
+    internal int SweepStartHz { get; private set; } = 20;
     internal bool CombinedOnly { get; private set; }
     private string TakeName(int index)=>sweepFile!=null?"SIM CH1":CombinedOnly?"L+R":Channels[index];
     private bool roomTarget,showNoise,relativeDecay;
@@ -73,6 +74,9 @@ internal sealed partial class ListenView
         if (measurement!=null) return true;
         switch (key)
         {
+            case Keys.L when SettingUp:
+                SweepStartHz=SweepStartHz==20?10:20;
+                return true;
             case Keys.B when SettingUp:
                 CombinedOnly=!CombinedOnly;
                 return true;
@@ -155,7 +159,7 @@ internal sealed partial class ListenView
                 if (!listening) throw new IOException(error??"Microphone unavailable");
                 if (pass>0 && Rate!=tapes[0].Rate) throw new IOException("Microphone sample rate changed");
                 FitSweep(9);
-                sweep??=new ListenSweep(Rate,calibration);
+                sweep??=new ListenSweep(Rate,calibration,SweepStartHz);
                 reports[pass]=await MeasurePass(sweep,CombinedOnly?2:pass,route.Output!.Id,token);
                 token.ThrowIfCancellationRequested();
                 tapes[pass]=tape;
@@ -244,16 +248,17 @@ internal sealed partial class ListenView
         {
             var result=await Task.Run(()=>
             {
-                var (samples,rate)=Acoustics.StudioAudio.Read(path,0);
+                var (samples,rate,startHz)=Acoustics.StudioAudio.ReadSweep(path);
                 token.ThrowIfCancellationRequested();
                 var recorded=Array.ConvertAll(samples,x=>(float)x);
-                var pass=AnalyzeSweep(new ListenSweep(rate),recorded,token);
+                var pass=AnalyzeSweep(new ListenSweep(rate,startHz:startHz),recorded,token);
                 var trace=new SampleTape(rate);
                 trace.Append(recorded);
-                return (trace,pass);
+                return (trace,pass,startHz);
             },token);
             if (disposed) return;
             Plan=new ListenPlan(Gain:36,Range:70);
+            SweepStartHz=result.startHz;
             Load(result.trace);
             FitSweep();
             ShowReport(new StereoSweepReport(result.pass));
@@ -276,6 +281,6 @@ internal sealed partial class ListenView
         string peak=peakDb> -110 ? $"   {peakHz:0} Hz   {peakDb:0.0} dBFS" : "";
         string routing=CombinedOnly?"L+R ONLY":measurement!=null?$"{channel+1}/3  {Channels[channel]}" :
             Report!=null?Channels[channel]:"L  R  L+R";
-        return $"MIC  {mode}  {routing}  20-{SweepHigh:0} Hz  -36 dBFS OUT{peak}";
+        return $"MIC  {mode}  {routing}  {SweepStartHz}-{SweepHigh:0} Hz  -36 dBFS OUT{peak}";
     }
 }

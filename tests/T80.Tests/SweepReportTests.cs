@@ -209,8 +209,10 @@ public sealed class SweepReportTests : IDisposable
         finally { File.Delete(path); }
     }
 
-    [Fact]
-    public async Task SinglePassPlaysBothAndDoesNotInventIndividualMeasurements()
+    [Theory]
+    [InlineData(20)]
+    [InlineData(10)]
+    public async Task SinglePassPlaysBothAndDoesNotInventIndividualMeasurements(int startHz)
     {
         var loop=new Loop { Single=true };
         var done=new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -224,9 +226,18 @@ public sealed class SweepReportTests : IDisposable
         v.Key(Keys.B);
         Assert.False(v.CombinedOnly);
         v.Key(Keys.B);
+        Assert.Equal(20,v.SweepStartHz);
+        if (startHz==10) v.Key(Keys.L);
+        Assert.Equal(startHz,v.SweepStartHz);
         Assert.Equal(0,loop.Plays);
         v.Key(Keys.Space);
+        v.Key(Keys.L);
         await done.Task.WaitAsync(TimeSpan.FromSeconds(15));
+        Assert.Equal(startHz,v.SweepStartHz);
+        var readings=v.Report!.Measurement!.Waterfall;
+        double drop=readings[20][0]-readings[0][0];
+        if (startHz==10) Assert.InRange(drop,-31,-27);
+        else Assert.InRange(drop,-8,-6);
         Assert.Single(v.Stereo!.Channels);
         Assert.Empty(v.Stereo.Interaction);
         Assert.Empty(v.Stereo.ThirdInteraction);

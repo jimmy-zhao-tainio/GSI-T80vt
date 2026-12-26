@@ -140,6 +140,7 @@ internal sealed partial class ListenView
         }
 
         string status=$" {TakeName(channel)}  {width}";
+        if (SweepStartHz==10) status+="  10 Hz IN";
         if (notes==0 && !combined && !CombinedOnly) status+="  "+data.Grade;
         if (cursor is { } bin)
         {

@@ -54,14 +54,15 @@ internal static class Mist
         });
         Register("%mist-sweep", a=>
         {
-            if (a is not [var descriptor,string destination])
-                throw new ArgumentException("Expected a compiled MIST scene and output WAV.");
+            if (a is not [var descriptor,string destination,var low])
+                throw new ArgumentException("Expected a compiled MIST scene, output WAV and start frequency.");
+            int startHz=ViSearch.Index(low);
             var ir=Lookup(descriptor);
             if (!destination.EndsWith(".wav",StringComparison.OrdinalIgnoreCase) || File.Exists(destination))
                 throw new IOException("Choose a new .wav file: "+destination);
             var token=cancellation();
             token.ThrowIfCancellationRequested();
-            var signal=Audio.SweepSignal.Create(ir.Rate,out _);
+            var signal=Audio.SweepSignal.Create(ir.Rate,out _,startHz);
             int lead=(int)Math.Round(.6*ir.Rate), tail=(int)Math.Round(1.1*ir.Rate);
             var drive=new double[lead+signal.Length];
             for(int i=0;i<signal.Length;i++) drive[lead+i]=signal[i];
@@ -78,13 +79,14 @@ internal static class Mist
             int frames=drive.Length+ir.Frames-1+tail;
             var take=new StudioTransfer([sum]).Render([drive],frames,token);
             token.ThrowIfCancellationRequested();
-            StudioAudio.Save(destination,ir.Rate,take.Left,take.Right);
+            StudioAudio.Save(destination,ir.Rate,take.Left,take.Right,startHz);
             return new LispVector([Fixnum.Make(frames),new DoubleFloat(take.Peak),Fixnum.Make(lead)]);
         });
         Register("%mist-record", a=>
         {
-            if (a is not [var descriptor,LispVector {Rank:1} drives,string destination])
-                throw new ArgumentException("Expected a compiled MIST scene, drives and output WAV.");
+            if (a is not [var descriptor,LispVector {Rank:1} drives,string destination,string mode])
+                throw new ArgumentException("Expected a compiled MIST scene, drives, output WAV and capsule.");
+            int? capsule=mode switch { "LR"=>null, "L"=>0, "R"=>1, _=>throw new ArgumentException("Invalid capsule") };
             var ir=Lookup(descriptor);
             if (drives.Length!=ir.Impulses.Length)
                 throw new ArgumentException("Supply one drive per source, in declaration order.");
@@ -96,8 +98,9 @@ internal static class Mist
                     throw new ArgumentException("Expected a MIST drive with channel 0 or 1.");
                 inputs[i]=new(path.Value.Length==0?null:path.Value,(int)channel.Value,Numerics.Real(v[2]));
             }
-            var take=ir.Record(inputs,destination,cancellation());
-            return new LispVector([Fixnum.Make(take.Left.Length), new DoubleFloat(take.Peak)]);
+            var take=ir.Record(inputs,destination,cancellation(),capsule);
+            double peak=capsule==null ? take.Peak : (capsule==0 ? take.Left : take.Right).Max(x=>Math.Abs(x));
+            return new LispVector([Fixnum.Make(take.Left.Length), new DoubleFloat(peak)]);
         });
     }
 }

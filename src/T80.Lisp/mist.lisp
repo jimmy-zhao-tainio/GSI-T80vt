@@ -121,21 +121,22 @@ sampling fraction. It gives no error bound. NIL means unavailable."
   "One WAV channel or a unit impulse. Negative gain reverses polarity."
   (vector (if (eq input :impulse) "" (path-string input)) channel gain))
 
-(defun sweep (bank output)
-  "Drive all sources together with the LISTEN sweep. Write both capsules offline."
+(defun sweep (bank output &key (start-hz 20))
+  "Drive all sources with a 20 or 10 Hz start. Write both capsules offline."
   (let* ((file (path-string output))
-         (result (cl-user::%mist-sweep bank file)))
+         (result (cl-user::%mist-sweep bank file start-hz)))
     (list :file file :rate (getf (info bank) :rate) :frames (aref result 0)
           :peak (aref result 1) :lead-frames (aref result 2))))
 
-(defun record (bank inputs output)
-  "Write a new stereo float WAV, including the retained tail of the last drive."
+(defun record (bank inputs output &key (capsule :stereo))
+  "Write a float WAV. Select :left or :right for a single capsule without mixing."
   (let* ((signals (if (listp inputs) inputs (list inputs)))
          (drives (map 'vector (lambda (x)
                                 (if (and (vectorp x) (not (stringp x))) x (drive x)))
                       signals))
          (file (path-string output))
-         (result (cl-user::%mist-record bank drives file)))
+         (mode (ecase capsule (:stereo "LR") (:left "L") (:right "R")))
+         (result (cl-user::%mist-record bank drives file mode)))
     (list :file file :frames (aref result 0) :peak (aref result 1))))
 
 (in-package :cl-user)

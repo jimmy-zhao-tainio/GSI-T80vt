@@ -45,16 +45,17 @@ public sealed class ListenSweepFileTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task FileNeverOpensHardwareIncludingAfterFailure(bool malformed)
+    [InlineData(false,20)]
+    [InlineData(false,10)]
+    [InlineData(true,20)]
+    public async Task FileNeverOpensHardwareIncludingAfterFailure(bool malformed,int startHz)
     {
         var folder=Directory.CreateTempSubdirectory("SIM ");
         try
         {
             string path=Path.Combine(folder.FullName,"two capsules.wav");
             const int rate=8000;
-            var input=new ListenSweep(rate);
+            var input=new ListenSweep(rate,startHz:startHz);
             var first=new double[8*rate+rate/5-1];
             for(int i=0;i<input.Signal.Length;i++)
             {
@@ -62,7 +63,7 @@ public sealed class ListenSweepFileTests
                 first[i+rate]+=.02*input.Signal[i]; // 400 ms after direct
             }
             if (malformed) File.WriteAllBytes(path,[1,2,3]);
-            else StudioAudio.Save(path,rate,first,first.Select(x=>-x).ToArray());
+            else StudioAudio.Save(path,rate,first,first.Select(x=>-x).ToArray(),startHz==10?10:null);
 
             var device=new Sentinel();
             var setup=new SweepSetup(Path.Combine(folder.FullName,"unused"),()=>throw new InvalidOperationException());
@@ -70,7 +71,7 @@ public sealed class ListenSweepFileTests
             using var screen=new VgaSurface(new Size(960,480),1);
             void Exercise()
             {
-                foreach(var k in new[]{Keys.Space,Keys.P,Keys.A,Keys.M,Keys.O,Keys.C,Keys.R,Keys.Delete,Keys.D2})
+                foreach(var k in new[]{Keys.Space,Keys.P,Keys.A,Keys.L,Keys.M,Keys.O,Keys.C,Keys.R,Keys.Delete,Keys.D2})
                     view.Key(k);
                 view.Draw(screen,new(Point.Empty,screen.Size));
                 view.Press(new(75,90),false,false);
@@ -85,6 +86,7 @@ public sealed class ListenSweepFileTests
             {
                 var report=Assert.IsType<SweepReport>(view.Report);
                 Assert.True(view.CombinedOnly);
+                Assert.Equal(startHz,view.SweepStartHz);
                 Assert.Equal(first.Select(x=>(float)x),MemoryMarshal.Cast<byte,float>(
                     Convert.FromBase64String(view.AudioInput().Samples)).ToArray());
                 var m=report.Measurement!;

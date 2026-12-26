@@ -7,7 +7,7 @@ namespace T80.Audio;
 // of the usable bands. The microphone and room are both in the signal path.
 internal sealed class ListenSweep
 {
-    private readonly int rate;
+    private readonly int rate, startHz;
     private readonly MicCalibration? calibration;
     internal double High { get; }
     internal float[] Signal { get; }
@@ -23,15 +23,23 @@ internal sealed class ListenSweep
     internal double[][] Smoothed { get; private set; } = [];
     internal double[] Margins { get; private set; } = [];
 
-    internal ListenSweep(int rate, MicCalibration? calibration = null)
+    internal ListenSweep(int rate, MicCalibration? calibration = null, int startHz = 20)
     {
         this.rate = rate;
         this.calibration = calibration;
-        Signal = SweepSignal.Create(rate, out double high);
+        this.startHz = startHz;
+        Signal = SweepSignal.Create(rate, out double high, startHz);
         High = high;
     }
 
-    internal (double Hz, double Db)[] Analyze(float[] capture, CancellationToken token = default)
+    // Optional inspection before the display reduces a row to band powers.
+    // The spans are borrowed for one call. Sample zero in the FFT is the
+    // start of the buffer, with the direct arrival at pressure[origin].
+    internal delegate void InspectRow(int ms, int origin, ReadOnlySpan<double> pressure,
+        ReadOnlySpan<Complex> spectrum);
+
+    internal (double Hz, double Db)[] Analyze(float[] capture, CancellationToken token = default,
+        InspectRow? inspect = null)
     {
         MedianDb = double.NaN;
         BassTailDb = null;
@@ -63,7 +71,7 @@ internal sealed class ListenSweep
         for (int i = 0; i < quiet; i++)
             xform[i] = (float)(capture[i] * (.5 - .5 * Math.Cos(Math.Tau * i / quiet)));
         Forward(xform);
-        calibration?.Correct(xform, rate, token);
+        calibration?.Correct(xform, rate, token, startHz);
         int steps = (int)Math.Ceiling(24 * Math.Log2(High / 20));
         var result = new (double Hz, double Db)[steps + 1];
         var noise = new double[1 + (int)Math.Floor(High * n / rate)];
@@ -76,7 +84,7 @@ internal sealed class ListenSweep
         Forward(yform);
         // Compensate both noise and measurement before summing band powers.
         // Leave the generated reference and the raw recording alone.
-        calibration?.Correct(yform, rate, token);
+        calibration?.Correct(yform, rate, token, startHz);
         var levels = new List<double>();
         var margins = new double[result.Length];
         int bassBands = 0, usableBass = 0;
@@ -134,7 +142,7 @@ internal sealed class ListenSweep
             double hz = Math.Min(k, n - k) * (double)rate / n;
             var x = xform[k]; var y = yform[k];
             xform[k] = default;
-            if (hz < 20 || hz > High) { yform[k] = default; continue; }
+            if (hz < startHz || hz > High) { yform[k] = default; continue; }
             double norm = Math.Sqrt(Power(x));
             if (norm == 0) { yform[k] = default; continue; }
             // Conjugating before the forward FFT gives the inverse up to
@@ -144,8 +152,11 @@ internal sealed class ListenSweep
             // Its real output is the full impulse, its imaginary output
             // the 25-200 Hz impulse. Taper both at the sweep boundaries.
             static double Fade(double fraction) => .5 - .5 * Math.Cos(Math.PI * Math.Clamp(fraction, 0, 1));
+            // With a 10 Hz drive, finish the lower taper before the first
+            // displayed band. Keep the 25-200 Hz bass-tail metric unchanged.
             double low = Fade((hz - 20) / 5);
-            double full = low * Fade((High - hz) / (.04 * High));
+            double edge = startHz == 10 ? Fade((hz - 10) / 8) : low;
+            double full = edge * Fade((High - hz) / (.04 * High));
             double bass = low * Fade((230 - hz) / 30);
             xform[k] = yform[k] * new Complex(full / norm, bass / norm);
         }
@@ -168,7 +179,7 @@ internal sealed class ListenSweep
         Forward(xform);
         int tail = capture.Length - Signal.Length - arrival;
         var decay = LocalDecay(xform, arrival, tail, result, token);
-        WaterfallDb = TrailingSpectra(xform, arrival, tail, result, token);
+        WaterfallDb = TrailingSpectra(xform, arrival, tail, result, token, inspect);
         Decay = decay;
 
         // A band-limited impulse rings on both sides. Require the late
@@ -222,7 +233,7 @@ internal sealed class ListenSweep
     // Display only. Let the left edge travel through the recovered impulse,
     // keeping the right edge fixed. Retain the noise floor in late slices.
     private double[][] TrailingSpectra(Complex[] impulse, int arrival, int tail,
-        (double Hz, double Db)[] bands, CancellationToken token)
+        (double Hz, double Db)[] bands, CancellationToken token, InspectRow? inspect)
     {
         int ramp = 60 * rate / 1000, end = Math.Min(tail, rate / 2);
         int n = (int)BitOperations.RoundUpToPowerOf2((uint)(ramp + end));
@@ -234,9 +245,12 @@ internal sealed class ListenSweep
         for (int i = 0; i < samples.Length; i++)
         {
             double fade = i < end ? 1 : window[samples.Length - 1 - i];
-            samples[i] = impulse[arrival - ramp + i].Real * fade;
+            // Undo the unnormalized inverse FFT once. Keep the signed full
+            // impulse separate from the bass channel packed into Imaginary.
+            samples[i] = impulse[arrival - ramp + i].Real / impulse.Length * fade;
         }
 
+        var pressure = inspect == null ? null : new double[samples.Length];
         var rows = new double[300 / WaterfallStepMs + 1][];
         var initial = new double[bands.Length];
         double side = Math.Pow(2, 1d / 24);
@@ -250,7 +264,10 @@ internal sealed class ListenSweep
             Array.Clear(buffer);
             for (int i = delay; i < samples.Length; i++)
                 buffer[i] = samples[i] * (i < delay + ramp ? window[i - delay] : 1);
+            if (pressure != null)
+                for (int i = 0; i < pressure.Length; i++) pressure[i] = buffer[i].Real;
             plan.Forward(buffer);
+            inspect?.Invoke(r * WaterfallStepMs, ramp, pressure, buffer);
             for (int b = 0; b < bands.Length; b++)
             {
                 var (hz, level) = bands[b];
