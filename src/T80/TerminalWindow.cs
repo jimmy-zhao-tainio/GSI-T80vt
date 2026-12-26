@@ -216,6 +216,12 @@ internal sealed partial class TerminalWindow : Form
         {
             if (lisp?.Visible == true || vi?.Visible == true) return false;
             var recipe=request.Stereo;
+            if (request.Paths is [var sceneFile])
+            {
+                // Only an explicit MIST -Scene request carries a path here.
+                try { recipe=Acoustics.StudioRecipe.Script(LispDesk.ReadSource(sceneFile)); }
+                catch (Exception ex) when (LispDesk.FileError(ex)) { return false; }
+            }
             if (recipe is { NeedsLisp:true })
             {
                 if (lisp==null || lisp.Busy) return false;
@@ -230,13 +236,14 @@ internal sealed partial class TerminalWindow : Form
             Redraw();
             return true;
         }
-        if (request.Listen is { } source)
+        if (request.Listen != null || request.SweepFile != null)
         {
             if (lisp?.Visible == true || vi?.Visible == true) return false;
             canvas.Deselect();
             var listener = new Audio.ListenView(Invalidate);
             canvas.Transcript.InsertLive(listener);
-            listener.Open(source);
+            if (request.SweepFile is { } file) _ = listener.OpenSweepFile(file);
+            else if (request.Listen is { } source) listener.Open(source);
             Redraw();
             return true;
         }
@@ -923,7 +930,7 @@ internal sealed partial class TerminalWindow : Form
             var listener = placement.Tile.Listen;
             var mist = placement.Tile.Live as Acoustics.MistDisplay;
             flow.Press(placement.Tile, e.Button, network || weather || listener != null || mist != null ? 1 : e.Clicks);
-            mist?.Press(e.Location, e.Clicks >= 2);
+            mist?.Press(e.Location, e.Clicks >= 2, e.Button == MouseButtons.Right);
             listener?.Press(e.Location, e.Button == MouseButtons.Right, e.Clicks >= 2);
             if (placement.Tile.Result?.Inspector is { } inspector && e.Button == MouseButtons.Left)
                 inspector.Key(e.Clicks > 1 ? "DOUBLE" : "CLICK", e.Location);

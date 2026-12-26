@@ -198,6 +198,8 @@ internal sealed class Image
         SurveyAudio.Install(() => cancellation, () => monitor);
         RoomFit.Install(() => cancellation);
         RoomFlex.Install();
+        Mist.Install(() => cancellation);
+        LispLibrary.Load("mist");
         LispLibrary.Load("interpolation");
         LispLibrary.Load("calculus");
         LispLibrary.Load("numerics");

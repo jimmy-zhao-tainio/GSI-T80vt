@@ -136,6 +136,8 @@ A held block remains available in scrollback. Click it to resume inspection. Spa
 
 ### System response
 
+`listen -SweepFile .\Virtual.wav` opens the first capsule of a [MIST](#stereo-mist) sweep recording as **SIM CH1**. The report uses the same sweep reference and waterfall as a live pass. **S** switches to the captured spectrogram. No playback device, microphone or calibration file is used. Supply the sweep recording itself. The impulse response alone is a different signal.
+
 `listen -Sweep` shows playback, microphone and calibration above the live input. Click a device to cycle through connected devices, or right-click to go back. Click the calibration row to select the microphone's text file.
 
 | Key | Operation |
@@ -204,9 +206,9 @@ The volume on the left integrates light along each viewing ray. Two narrow bands
 
 | Control | Operation |
 |---|---|
-| Drag the volume, wheel | Orbit, magnify |
-| D, 0 | Look down the diagonal, return to an oblique view |
-| Right drag, wheel on section, Up or Down | Move the section in height |
+| Left drag, right drag, wheel on volume | Orbit, pan, magnify |
+| D, 0 or double-click volume | Look down the diagonal, restore the camera |
+| Right drag or wheel on section, Up or Down | Move the section in height |
 | Click or drag on section | Pin a probe at that horizontal position |
 | F or double-click the section | Follow the diagonal |
 | 1, 2, 3, 4 | Instantaneous absolute pressure, pressure amplitude, velocity magnitude, mean energy density |
@@ -243,14 +245,15 @@ The volume integrates light through the magnitude of the instantaneous pressure.
 
 | Control | Operation |
 |---|---|
-| Drag volume, wheel, 0 | Orbit, magnify, restore camera |
+| Left drag, right drag, wheel on volume | Orbit, pan, magnify |
+| 0 or double-click volume | Restore camera |
 | Click or drag section, right drag | Position the midpoint, aim the axis towards the right capsule |
 | Wheel over section, F | Change spacing in 10 mm steps, restore programmed pair and reset trace scale |
 | M, I | Toggle +50 mm displacement, toggle pressure, velocity and energy density at midpoint |
 | Space, comma or period | Run or hold the display, halve or double the time step |
 | Left, Right, Home, End | Step one sample, seek to start or end |
 | Click or drag traces | Scrub the field at the selected instant |
-| D | Cycle through 96, 144 and 48 display samples on the longest side |
+| D | Cycle through 96, 144 and 48 display samples on the longest side. Curved, filtered and diffracting surfaces also offer 32 |
 | `[`, `]`, G | Change display gain by 3 dB, reset |
 | R | Save a fresh stereo float32 WAV in Documents\ROOM V2 Recordings |
 | P | Start or stop one buffered stereo audition at the source rate |
@@ -272,11 +275,13 @@ POINT 4500 1100 1250 0 -1 0 0 1 C:/data/pulse.wav
 - `MIC` gives the midpoint in mm, three components of a nonzero left-to-right direction and the spacing in mm.
 - `PULSE 1500 1100 1250 0 1 120` places the default pulse source. The fields give x, y and z in mm, delay in microseconds, signed gain and duration in sample intervals. A single Hann-windowed cycle spans 120 intervals at 48 kHz. Opposite samples cancel in the time integral. A scene containing `PULSE` uses the 48 kHz clock, starts at rest and reveals the traces as time advances.
 - Each `POINT` gives x, y, z in mm, delay in microseconds, signed gain, start frame, channel (0 or 1), comma-separated causal FIR taps and a full path. A single tap of 1 passes the selected channel unchanged. A gain of 0 mutes it. Add a line for each source.
-- Use mono or stereo PCM16/24/32 or float32 WAV files at one common rate of 8–192 kHz, up to 16,777,216 frames per file. One unit of drive gives one pascal at one metre in free space. A causal cubic reconstruction adds two samples of common latency. At 48 kHz its worst fractional-delay attenuation is about 0.04 dB at 5 kHz and 8.4 dB at 20 kHz. The chamber is lossless. The end of the record is a time limit.
+- Use mono or stereo PCM16/24/32 or float32 WAV files at one common rate of 8–192 kHz, up to 16,777,216 frames per file. One unit of drive gives one pascal at one metre in free space. A causal cubic reconstruction adds two samples of common latency. At 48 kHz its worst fractional-delay attenuation is about 0.04 dB at 5 kHz and 8.4 dB at 20 kHz. The default chamber is lossless. The end of the record is a time limit.
 
 ### Voice recording
 
-The [voice study](README.md#acoustic-field-simulation) uses the source and microphone positions from `mist -Pulse`. The source plays a synthesized voice. A separate offline calculation adds uniform damping to the rigid chamber. Each path of length `r` metres contributes the source signal delayed by `r / 343` seconds and scaled by `10^(-3 r / (343 × 1.2)) / r`. The 60 dB decay time is 1.2 seconds.
+[MIST](#materials-and-stereo-recording) computes the stereo impulse response or applies it to a dry WAV. The [reference program](docs/mist-voice/) isolates the box calculation. The [path loop](docs/mist-voice/Program.cs) runs once per capsule.
+
+The [voice study](README.md#acoustic-field-simulation) uses the source and microphone positions from `mist -Pulse`. The source plays a synthesized voice. The recording adds uniform damping to the rigid chamber. Each path of length `r` metres contributes the source signal delayed by `r / 343` seconds and scaled by `10^(-3 r / (343 × 1.2)) / r`. The 60 dB decay time is 1.2 seconds.
 
 The three-second recording includes 66,490,602 paths to the left capsule and 66,490,711 to the right. The receiver calculation runs at 192 kHz. Both MP3s use 48 kHz audio, matched in RMS level from 0.30 to 1.70 seconds with one gain per recording.
 
@@ -294,6 +299,105 @@ Both takes use the same synthesized speech, damping, stereo gain and 180 mm caps
 The 6 x 4.4 x 2.6 m chamber has 4,117 nonuniform Cartesian modes through 800 Hz. At each point, multiply the three axis factors. Each factor is `cos(pi * mode index * position / side length)`. Count a mode when the absolute product of its source and capsule values exceeds `1e-12`. Both capsules give the same count. At half height the original microphones miss every odd vertical mode. A nonzero coupling can still be very weak.
 
 Each 9.5-second take uses a three-second stereo impulse response. At the cutoff, propagation loss alone is 150 dB. The section follows the microphone height.
+
+## Materials and stereo recording
+
+```powershell
+mist -Materials
+```
+
+Six polygons enclose a 6 × 4.4 × 2.6 m chamber. The ceiling has a lining. Press **F6**, change `(treated t)` to `(treated nil)` and press **F5**. The first arrival at each capsule stays put. The two responses first diverge when the ceiling reflection arrives, at 10.232 ms on the left and 10.450 ms on the right, before the common interpolation delay.
+
+The [Lisp program](samples/mist-materials.lisp) uses a 24 ms pulse view. With a dry WAV it records the same geometry twice, once for each ceiling, retaining 360 ms of arrivals per input sample. From the repository root, supply two new output names. The last argument is an optional cache directory.
+
+```powershell
+.\out\lisp\t80-lisp.exe --run .\samples\mist-materials.lisp -- dry.wav bare.wav lined.wav .\out\mist-cache
+```
+
+The two files use the same source level, position, clock and microphone. No gain matching is applied. Output is stereo float32 pressure, in pascals for a calibrated drive. The frame count is the longest input plus the response length minus one. The response horizon cuts off the impulse, including any unfinished filter tail. Extend it to check the influence of late arrivals.
+
+### One reflecting panel
+
+```lisp
+(defparameter *studio*
+  (mist:scene '(6000 4400 2600)
+    (mist:microphone '(3343 2781 1173) :axis '(96 -28 0) :spacing 180)
+    (list (mist:source '(1363 1237 1523)))
+    :horizon-ms 40
+    :faces (list (mist:face :ceiling
+                   '((0 0 2600) (6000 0 2600) (6000 4400 2600) (0 4400 2600))))))
+
+(defparameter *before* (mist:compile-scene *studio* :cache "responses"))
+(mist:set-material *studio* :ceiling
+  (mist:material (lambda (mu rate)
+                   (declare (ignore rate))
+                   (list (- 0.9d0 (* mu 0.5d0)) (* mu 0.35d0)))))
+(defparameter *after* (mist:compile-scene *studio* :cache "responses"))
+
+(mist:record *before* :impulse "panel.wav")
+(mist:record *after* :impulse "lining.wav")
+(mist:info *after*)
+```
+
+- Dimensions and coordinates are in millimetres. Silence surrounds the panel. Add polygons with either winding. A name can select a group of faces. Where coplanar faces overlap or share an edge, the first declared face owns the hit.
+- Omit the material or pass `nil` for rigid reflection. A tap list such as `'(0.4d0 -0.2d0)` gives an angle-independent signed pressure response. Zero reflection still blocks the direct path.
+- A material function receives the absolute incidence cosine `mu` and sample rate in Hz. It returns 1–256 causal FIR taps. The default knots are 0, ¼, ½, ¾ and 1, from grazing to normal. Supply `:cosines` to change them. MIST interpolates coefficients linearly between knots. The absolute tap sum at each knot may be at most one. This sufficient bound keeps the reflection magnitude at or below unity. The example lining is an illustrative filter.
+- A path multiplies its wall responses, delays the result by its total flight time and applies spherical spreading once. These are specular reflections. Filtered surfaces and distributed loss currently require edge diffraction to be off. The material view uses **I** for midpoint pressure. In a raw surface program, place `REFLECT 1 0.4 -0.2` immediately after a `FACE`, or supply 2–65 consecutive rows with strictly increasing cosines from 0 to 1.
+- `:horizon-ms` counts from emission time zero and includes source delays and propagation. For the full LISTEN waterfall include 500 ms beyond the direct arrival. For example, a 520 ms horizon leaves 500 ms after an arrival at 20 ms. A longer sweep or extra silence adds no reflections.
+- For convex reflecting panels parallel to the coordinate planes, MIST searches continuous ranges of directions from each capsule to all sources. Each edge and crossing order splits the range. MIST folds each distinct candidate path back onto the surfaces and tests its visibility. Different paths with equal travel time add at the capsule. Other planar scenes use the general image search. Both searches stop with an error if they exhaust their budget. Neither adds a statistical tail.
+- Before compiling, evaluate `(mist:estimate *studio* :cache "responses" :budget-ms 5000)` on its own. Omit `:cache` for a cold estimate. The probe checks the resolved scene at the requested horizon and rate. It writes no files and starts no recording. The probe budget is a soft time limit in milliseconds. Use `mist:compile-scene` separately to proceed.
+- `:cached` means the matching transfer passed verification. `:measured` reports a timed run. `:estimated` projects search time from a sample. `:unknown` withholds the projection if the sample is too small, uneven or suggests an excessive search. `:limit` reports a failure encountered during the probe. `:elapsed-ms` measures the probe. `:search-ms` excludes playback, convolution and file output. Read `:detail` for the timed stages.
+- Long axial probes time shuffled angular sectors, using finer subdivisions to sample more directions. General planar probes retain up to 32 randomly selected branches at each reflection depth, weighting each sampled branch by its inverse selection probability. `:completed` and `:total` count probe sectors or rounds of tree sampling. The relative standard error describes sample scatter only. Partition overhead, rare paths, machine load, final visibility checks and material filtering can change the total time. Other engines report a measured time if they finish within the probe. No sampled paths enter the transfer.
+- `mist:preview` returns the interactive pulse scene for **F5**. `mist:compile-scene` freezes one pair of impulse responses per source at 48 kHz by default. Use `:rate (mist:wave-rate "dry.wav")` for another clock. All drives must share it. `mist:response` returns a copy of one channel, with `:source 0` and `:capsule :left` as defaults.
+- Replace `:impulse` with a WAV path for channel zero. For multiple sources supply a list in source order, for example `(list (mist:drive "a.wav" :gain 0.5d0) (mist:drive "b.wav" :channel 1 :gain -1))`. Set `:delay-us` on each source. MIST writes new files only.
+- `(mist:sweep bank "Virtual.wav")` drives all sources together with the six-second LISTEN sweep at −36 dBFS per source. It writes a new stereo float WAV at the bank rate, with 0.6 s of lead-in, the full response tail and 1.1 s of trailing silence. The channels retain signed pressure. No audio device opens.
+- Changing a face leaves earlier compiled responses intact. The optional directory holds one checksummed `.mist` file per numerical scene, with double-precision samples. Compiling again looks up the resolved geometry, clock, horizon, source positions and delays, capsule positions, propagation settings and filter coefficients. The drive is independent. `mist:info` reports the key and `:reused` flag. A damaged entry raises an error naming the file.
+- Offline planar specular recordings accept 1–3000 ms. Previews, curved surfaces and diffraction accept 1–500 ms. Six full rectangular faces coincident with the view extents allow an exact image-lattice shortcut during compilation. For an implicit rectangular chamber use `:box t` without faces. Its offline horizon extends to 3000 ms. Optional `:t60` in seconds adds uniform pressure loss with distance. The [voice reference](docs/mist-voice/) uses `:t60 1.2d0`.
+
+Run a trusted, self-contained scene with `mist -Scene '.\samples\mist-vault.lisp'`. The last form returns a scene string, usually from `mist:preview`. **F6** opens the evaluated source in Vi. **F5** updates this block. The original file stays unchanged.
+
+## Curved surfaces
+
+```powershell
+mist -Vault
+```
+
+A point source fires along the axis of an open barrel vault. The display opens at 15.792 ms, as the return crosses the stereo pair. Press **Home**, then **Space** to watch from the start. Press **F6**, change `(dome nil)` to `(dome t)` in the [program](samples/mist-vault.lisp) and press **F5**. The source, microphones and radius stay fixed. Compare the pressure at the same instant.
+
+For an open-ended gallery leave `(dome nil)` and change `(gallery nil)` to `(gallery t)`. A rigid floor joins two 1 m side walls under the arch. The source and stereo midpoint move down to 850 mm to keep the side-wall reflections clear of the joint. To isolate the effect of the panels, keep that height and change `:faces faces` to `:faces (list roof)`. The gallery retains the [single curved return](#reading-curve-1) model.
+
+Drag the volume with the left button to orbit or the right button to pan. The orthographic camera keeps a fixed scale as it turns. The wheel magnifies about the panned centre. Double-click the volume or press **0** to restore the camera. The [stereo controls](#stereo-mist) still apply to the section and traces. **I** reads signed midpoint pressure.
+
+Use either surface in the `:faces` list of a `mist:scene`.
+
+```lisp
+(mist:vault :roof '(3000 2400 1000) 2100 5100 :axis '(1 0 0) :half-angle 90)
+(mist:cap   :roof '(3000 2400 1000) 2100 :half-angle 77)
+```
+
+The centre is the midpoint of the cylinder axis or the centre of the sphere. Radius and barrel length are in millimetres. The half-angle extends from the crown to the rim, up to 90 degrees. The default `:crown` points up. The component of `:axis` perpendicular to the crown sets the barrel direction. There are no end plates. Both forms take the same `:reflection` laws as [flat faces](#materials-and-stereo-recording).
+
+To record a dry WAV through the same aperture, run from the repository root. The 26 ms impulse response is compiled once per geometry, material, microphone, source and sample rate. The drive can be longer.
+
+```powershell
+.\out\lisp\t80-lisp.exe --run .\samples\mist-vault.lisp -- dry.wav vault.wav responses
+```
+
+### Reading CURVE 1
+
+MIST evaluates the direct wave, visible planar reflection paths and a single return from each smooth aperture. Each leg to and from the aperture must be unobstructed. A curved panel blocks paths even with a zero reflection coefficient. Mixed planar and curved bounces, repeated curved returns and the separate edge diffraction solver are excluded.
+
+The aperture calculation uses the [symmetric Kirchhoff integral, Vercammen, equation 2](https://dael.euracoustics.org/bin/EAA/aaua_dl?document_id=64912#page=2) with approximate boundary data. For source and receiver distances `s` and `r`, absolute normal cosines `a` and `b`, and the drive `g` delayed by the source delay and `(s+r)/c`, the rigid contribution is
+
+```text
+dp = ((a/s + b/r) g + (a + b) g' / c) dS / (4 pi s r)
+```
+
+The geometry, normals and area element are analytical. Gaussian quadrature evaluates the integral numerically, with local refinement near a source or receiver. For an angle-dependent material the model uses the mean of the two cosines. This is a reciprocal approximation away from the specular direction.
+
+The pitch beside `CURVE 1` is the nominal integration spacing. For a pulse it defaults to the shorter of 36 mm and 1/24 of the distance sound travels during the shortest pulse. WAV and compiled responses use `c / (4 × sample rate)`. To check convergence, set `:pitch-mm` on the scene and repeat at half the spacing. The cache distinguishes both calculations. Sharp shadows deserve particular attention.
+
+**D** changes only the display sampling. On first play, short pulse scenes buffer the pressure at each display point for every source sample when the buffer fits in 128 MiB. Larger displays evaluate each requested time separately. The probe and the stereo recording always evaluate their own positions.
 
 ## Finite surfaces
 
@@ -328,7 +432,7 @@ FACE 500 0 0  5500 0 0  5500 0 2600  500 0 2600"
 
 - `VIEW` specifies width, depth and height in mm from the origin, followed by duration in ms. Sides range from 200 to 100000 mm and duration from 1 to 500 ms. The display has no implicit walls. `BOX` selects the independent rectangular solver.
 - `MIC` comes second. Keep the midpoint, capsules and sources strictly inside the view and off all surfaces. A receiver must clear the sources.
-- Add 1–64 `PULSE` or `POINT` sources and up to 256 `FACE` lines in any order. Each face is a two-sided rigid sheet of zero thickness. Give 3–256 coplanar vertices as X Y Z triples in mm, in perimeter order with either winding. The last edge closes automatically. Concave outlines are valid. Use separate panels around a hole.
+- Add 1–64 `PULSE` or `POINT` sources and up to 256 `FACE` lines in any order. Each face is a two-sided sheet of zero thickness with rigid reflection by default. Give 3–256 coplanar vertices as X Y Z triples in mm, in perimeter order with either winding. The last edge closes automatically. Concave outlines are valid. Use separate panels around a hole.
 
 ### Reading a shadow
 

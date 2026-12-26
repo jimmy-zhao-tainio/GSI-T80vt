@@ -23,9 +23,9 @@ internal sealed partial class StudioView : MistDisplay
     private double traceReference, sourceLevel;
     private string message = "";
     private int frame, resolution=96, edgeResolution=32, gain;
-    private int Resolution => scene?.Field.Diffracting==true ? edgeResolution : resolution;
+    private int Resolution => scene?.Field.PointSampling==true ? edgeResolution : resolution;
     private double speed = .01;
-    private float yaw=-.48f, pitch=.48f, zoom=1;
+    private float yaw=StudioCamera.InitialYaw, pitch=StudioCamera.InitialPitch;
     private readonly Stopwatch clock = Stopwatch.StartNew();
     private WasapiOut? output;
     private RawSourceWaveStream? monitor;
@@ -69,13 +69,15 @@ internal sealed partial class StudioView : MistDisplay
         opening = null;
         scene = s;
         placement = s.Mic;
-        outline = s.Field.World is { } world ? new PlanarOutline(world.Faces.Select(f => f.Vertices)) : null;
+        outline = s.Field.World is { } world ? new PlanarOutline(world.Faces.Select(f => f.Vertices),
+            s.Field.Curves?.Surfaces.Select(c=>c.Shape)) : null;
         traceReference = sourceLevel = s.Field.Sources.Max(r => r.Drive.Data.Max(Math.Abs));
         moved = false;
-        playing = s.Sweep && !s.Field.Diffracting;
+        playing = s.Sweep && !s.Field.PointSampling;
         if (s.Sweep) speed = s.Field.World == null ? .0025 : .015;
         message = "";
-        Recompute(s.Field.Diffracting ? 710 : s.Sweep ? 0 : (int)Math.Round(s.Field.Rate*.014));
+        Recompute(s.Field.Curves!=null ? (int)Math.Round(s.Field.Rate*.0158) :
+            s.Field.PointSampling ? 710 : s.Sweep ? 0 : (int)Math.Round(s.Field.Rate*.014));
     }
 
     private void Recompute(int at)
@@ -119,7 +121,8 @@ internal sealed partial class StudioView : MistDisplay
         var token = displayJob.Token;
         int target = frame, size = Resolution;
         double height=Pair.Center.Z;
-        samplingCloud = Task.Run(()=>StudioVolume.Sample(s.Field,target,height,size,token),token);
+        bool buffer=playing && s.Sweep;
+        samplingCloud = Task.Run(()=>StudioVolume.Sample(s.Field,target,height,size,token,buffer),token);
     }
 
     // Display time advances only when the last requested field is complete.
@@ -260,12 +263,12 @@ internal sealed partial class StudioView : MistDisplay
                     gain = Math.Clamp(gain+(key==Keys.OemOpenBrackets?-3:3),-48,48); break;
                 case Keys.G: gain=0; break;
                 case Keys.D:
-                    if (scene.Field.Diffracting)
+                    if (scene.Field.PointSampling)
                         edgeResolution=edgeResolution switch {32=>48,48=>96,96=>144,_=>32};
                     else resolution=resolution switch {96=>144,144=>48,_=>96};
                     Seek(frame);
                     break;
-                case Keys.D0: yaw=-.48f; pitch=.48f; zoom=1; break;
+                case Keys.D0: yaw=StudioCamera.InitialYaw; pitch=StudioCamera.InitialPitch; Navigation.Reset(); break;
             }
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException or ArgumentException)
@@ -327,7 +330,7 @@ internal sealed partial class StudioView : MistDisplay
     internal override void Wheel(Point point, double steps)
     {
         if (section.Contains(point)) Place(Pair with {Spacing=Math.Max(0,Pair.Spacing+.01*steps)});
-        else zoom=Math.Clamp(zoom*MathF.Pow(1.12f,(float)steps),.3f,8);
+        else Navigation.Zoom(steps);
     }
     private void Scrub(Point point)
     {
@@ -335,14 +338,14 @@ internal sealed partial class StudioView : MistDisplay
         playing=false;
         Seek((int)Math.Round((scene.Field.Length-1)*(double)(point.X-graphs.X)/Math.Max(1,graphs.Width-1)));
     }
-    internal override void Press(Point point,bool twice)
+    internal override void Press(Point point,bool twice,bool right=false)
     {
         draggingTime=graphs.Contains(point);
         draggingMic=section.Contains(point);
         if (draggingMic)
         {
             if (twice) Key(Keys.F);
-            else Locate(point, (Control.MouseButtons & MouseButtons.Right)!=0);
+            else Locate(point,right);
             return;
         }
         if (draggingTime) Scrub(point);
@@ -352,6 +355,7 @@ internal sealed partial class StudioView : MistDisplay
     {
         if (draggingMic) Locate(point,right);
         else if (draggingTime) Scrub(point);
+        else if (right) Navigation.Pan(point.X-last.X,point.Y-last.Y);
         else
         {
             yaw += (point.X-last.X)*.008f;

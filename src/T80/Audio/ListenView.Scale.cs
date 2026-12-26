@@ -127,11 +127,12 @@ internal sealed partial class ListenView
     private void Status(VgaSurface font, Rectangle area, long point)
     {
         string mode = rendering != null ? "SYNTH" : playing ? (fullBand ? "A/B" : "PLAY") :
+            sweepFile!=null ? "SIM CH1" :
             listening ? (input == ListenSource.Mic ? "MIC LIVE" : "LIVE") :
             input switch { ListenSource.Mic => "MIC HOLD", ListenSource.Demo => "DEMO", _ => "HOLD" };
         string text = $"{mode}  {Rate / 1000d:0.##} kHz  FFT {Plan.Size}  {Plan.Gain:+0.#;-0.#;0} dB  {Plan.Speed:0.#}x";
         if (bandText != null)
-            text = (input == ListenSource.Mic ? mode + "  " : "") + $"BAND Hz  {bandText}" + (invalidBand ? $"   ?  0-{Nyquist:0} Hz" : "");
+            text = (input == ListenSource.Mic || sweepFile!=null ? mode + "  " : "") + $"BAND Hz  {bandText}" + (invalidBand ? $"   ?  0-{Nyquist:0} Hz" : "");
         else if (bandStart is int a && bandEnd is int b)
             text = $"{mode}  BAND  {HzAt(Math.Max(a,b)):0.#}-{HzAt(Math.Min(a,b)):0.#} Hz";
         else if (error != null) text = error;
@@ -162,7 +163,7 @@ internal sealed partial class ListenView
         font.Print(" " + text, area.Left, y, area.Width, Black, White);
         if (bandText != null)
         {
-            int x = Math.Min(area.Right - 2 * font.Scale, area.Left + (10 + bandText.Length + (input == ListenSource.Mic ? mode.Length + 2 : 0)) * font.CellWidth);
+            int x = Math.Min(area.Right - 2 * font.Scale, area.Left + (10 + bandText.Length + (input == ListenSource.Mic || sweepFile!=null ? mode.Length + 2 : 0)) * font.CellWidth);
             font.Fill(new(x, y, 2 * font.Scale, font.CellHeight), Black);
         }
     }

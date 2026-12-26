@@ -10,7 +10,10 @@ internal static class StudioAudio
     // trusting a data chunk in a user-supplied recording.
     private const int MaxFrames = 1 << 24;
 
-    internal static (double[] Samples, int Rate) Read(string path, int channel = 0)
+    internal static int Clock(string path) => ReadCore(path,0,true).Rate;
+    internal static (double[] Samples, int Rate) Read(string path, int channel = 0) => ReadCore(path,channel,false);
+
+    private static (double[] Samples, int Rate) ReadCore(string path,int channel,bool headerOnly)
     {
         using var file = File.OpenRead(path);
         using var reader = new BinaryReader(file);
@@ -70,6 +73,7 @@ internal static class StudioAudio
         if (offset == 0) throw new InvalidDataException("Missing WAV data.");
         if ((uint)channel >= channels) throw new ArgumentOutOfRangeException(nameof(channel));
 
+        if (headerOnly) return ([],rate);
         file.Position = offset;
         var samples = new double[count];
         Span<byte> block = stackalloc byte[4096];
@@ -133,8 +137,9 @@ internal static class StudioAudio
 
     // Discrete causal convolution. Kernel index zero is time zero. No window,
     // circular wrap, resampling, or additional sample-interval multiplier.
-    internal static double[] Convolve(double[] samples, double[] kernel, int length)
+    internal static double[] Convolve(double[] samples, double[] kernel, int length, CancellationToken token=default)
     {
+        token.ThrowIfCancellationRequested();
         ArgumentOutOfRangeException.ThrowIfNegative(length);
         var output = new double[length];
         if (kernel.Length > samples.Length) (samples, kernel) = (kernel, samples);
@@ -150,16 +155,17 @@ internal static class StudioAudio
         // fits in a single partition.
         const int partition = 1 << 19;
         for (int i = 0; i < h.Length; i += partition)
-            Add(x, h.Slice(i, Math.Min(partition, h.Length - i)), output.AsSpan(start + i));
+            Add(x, h.Slice(i, Math.Min(partition, h.Length - i)), output.AsSpan(start + i), token);
         return output;
     }
 
-    private static void Add(ReadOnlySpan<double> x, ReadOnlySpan<double> h, Span<double> output)
+    private static void Add(ReadOnlySpan<double> x, ReadOnlySpan<double> h, Span<double> output, CancellationToken token)
     {
         if (h.Length <= 64)
         {
             for (int j = 0; j < h.Length; j++)
             {
+                token.ThrowIfCancellationRequested();
                 if (h[j] == 0) continue;
                 int count = Math.Min(x.Length, output.Length - j);
                 for (int i = 0; i < count; i++) output[j + i] += x[i] * h[j];
@@ -179,6 +185,7 @@ internal static class StudioAudio
         int hop = n - h.Length + 1;
         for (int start = 0; start < Math.Min(x.Length, output.Length); start += hop)
         {
+            token.ThrowIfCancellationRequested();
             int frames = Math.Min(hop, Math.Min(x.Length, output.Length) - start);
             for (int i = 0; i < frames; i++) block[i] = x[start + i];
             Array.Clear(block, frames, n - frames);

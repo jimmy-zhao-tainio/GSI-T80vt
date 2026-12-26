@@ -8,11 +8,13 @@ internal sealed class PlanarDisplay(StudioField field)
     private sealed record Grid(int X,int Y,int Z,double? Height,Run[][] Rows);
     private readonly record struct Run(Beam Beam,int Source,int First,int Stop);
     private Grid? cube, section;
+    private sealed record Movie(int X,int Y,int Z,double Height,float[] Traces);
+    private Movie? movie;
     private readonly object gate=new();
     private double? level;
     private readonly PlanarWorld world=field.World!;
 
-    internal StudioVolume Sample(int frame,double height,int nx,int ny,int nz,CancellationToken token)
+    internal StudioVolume Sample(int frame,double height,int nx,int ny,int nz,CancellationToken token,bool buffer=false)
     {
         lock(gate)
         {
@@ -20,18 +22,32 @@ internal sealed class PlanarDisplay(StudioField field)
             var cloud=new float[nx*ny*nz];
             // A specular shadow has a discontinuous edge. Sample the plane
             // more densely than the cloud rather than softening the shadow.
-            int factor=field.Diffracting ? 2 : 6;
+            int factor=field.PointSampling ? 2 : 6;
             int width=factor*nx,depth=factor*ny;
             var slice=new float[width*depth];
             level??=field.Sources.Sum(s=>s.Drive.Data.Max(Math.Abs));
             double scale=level>0 ? 2/level.Value : 1;
             if (frame==0) return new(frame,nx,ny,nz,cloud,slice,scale,factor);
-            if (field.Diffracting)
+            if (field.PointSampling)
             {
                 // Both images are observations of precisely the same signed
                 // pressure as the probe. No interpolation between paths.
                 var options=new ParallelOptions { CancellationToken=token,
                     MaxDegreeOfParallelism=Math.Max(1,Environment.ProcessorCount-2) };
+                // A short pulse can amortize the filtered path search
+                // over every displayed instant. Never sample this buffer
+                // for a pressure probe or for the two recording channels.
+                if (movie!=null && (movie.X!=nx || movie.Y!=ny || movie.Z!=nz || movie.Height!=height))
+                    movie=null;
+                long total=(long)(cloud.Length+slice.Length)*field.Length;
+                if (movie!=null)
+                {
+                    int pos=frame;
+                    for(int i=0;i<cloud.Length;i++,pos+=field.Length) cloud[i]=movie.Traces[pos];
+                    for(int i=0;i<slice.Length;i++,pos+=field.Length) slice[i]=movie.Traces[pos];
+                    return new(frame,nx,ny,nz,cloud,slice,scale,factor);
+                }
+                var traces=buffer && (field.Curves!=null || field.Materials!=null) && total<=32*1024*1024 ? new float[total] : null;
                 double t=(double)frame/field.Rate;
                 Parallel.For(0,ny*nz+depth,options,row=>
                 {
@@ -44,10 +60,27 @@ internal sealed class PlanarDisplay(StudioField field)
                     for (int i=0;i<w;i++)
                     {
                         var p=new Metres(field.Box.X*(i+.5)/w,y,z);
-                        if (!world.OnSurface(p) && !field.Sources.Any(s=>s.Position==p))
-                            target[index*w+i]=(float)field.PressureAt(p,t,token);
+                        if (world.OnSurface(p) || field.Sources.Any(s=>s.Position==p)) continue;
+                        int pixel=index*w+i;
+                        if (traces==null)
+                        {
+                            target[pixel]=(float)field.PressureAt(p,t,token);
+                            continue;
+                        }
+                        int start=((cut?cloud.Length:0)+pixel)*field.Length;
+                        double[]? sum=null;
+                        foreach(var s in field.Sources)
+                        {
+                            var h=field.Kernel(s,p,token);
+                            var data=StudioAudio.Convolve(s.Drive.Data,h,field.Length,token);
+                            if (sum==null) sum=data;
+                            else for(int j=0;j<data.Length;j++) sum[j]+=data[j];
+                        }
+                        for(int j=0;j<field.Length;j++) traces[start+j]=(float)sum![j];
+                        target[pixel]=traces[start+frame];
                     }
                 });
+                if (traces!=null) movie=new(nx,ny,nz,height,traces);
                 return new(frame,nx,ny,nz,cloud,slice,scale,factor);
             }
             var plans=field.Sources.Select(s=>world.Beams(s.Position,token)).ToArray();
@@ -148,7 +181,7 @@ internal sealed class PlanarDisplay(StudioField field)
             double x=(j+.5)*dx-image.X;
             double r=Math.Sqrt(x*x+yz);
             double u=frame-field.Rate*(s.Delay+r/StudioField.C);
-            sum[j]+=s.Drive.At(u)/r;
+            sum[j]+=s.Drive.At(u)*field.Spreading(r);
         }
     }
 }

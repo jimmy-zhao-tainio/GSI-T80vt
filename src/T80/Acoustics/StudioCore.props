@@ -1,0 +1,10 @@
+<Project>
+  <!-- The worker and independent reference programs share the window's
+       acoustic calculations without depending on its Windows UI. -->
+  <ItemGroup>
+    <Using Include="System.Drawing" />
+    <Compile Include="$(MSBuildThisFileDirectory)StudioAudio.cs;$(MSBuildThisFileDirectory)StudioField.cs;$(MSBuildThisFileDirectory)StudioMaterial.cs;$(MSBuildThisFileDirectory)StudioScene.cs;$(MSBuildThisFileDirectory)StudioVolume.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)PlaneFace.cs;$(MSBuildThisFileDirectory)PlanarWorld.cs;$(MSBuildThisFileDirectory)PlanarDisplay.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Diffraction*.cs;$(MSBuildThisFileDirectory)Curved*.cs" />
+  </ItemGroup>
+</Project>

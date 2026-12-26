@@ -44,6 +44,7 @@ internal sealed class PlaneFace
     internal readonly Extent Bounds;
     private readonly Metres[] inward;
     private readonly bool convex;
+    internal bool Convex=>convex;
     private readonly Metres u,v;
 
     internal PlaneFace(Metres[] vertices)

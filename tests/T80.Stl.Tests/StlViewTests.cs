@@ -21,6 +21,25 @@ public sealed class StlViewTests : IDisposable
 
     public void Dispose() => File.Delete(path);
 
+    [Fact]
+    public void WheelKeepsModelCenterAndAcceptsFractionalSteps()
+    {
+        var navigation = new ModelNavigation();
+        navigation.Pan(24, -18);
+        navigation.Zoom(.25);
+        navigation.Zoom(.75);
+        navigation.Zoom(double.NaN);
+        Assert.Equal(Math.Exp(.10), navigation.Scale, 12);
+        Assert.Equal(new System.Numerics.Vector2(24, -18), navigation.Offset);
+        navigation.Zoom(1000);
+        Assert.Equal(64d, navigation.Scale);
+        navigation.Zoom(-1000);
+        Assert.Equal(.05, navigation.Scale);
+        navigation.Reset();
+        Assert.Equal(1d, navigation.Scale);
+        Assert.Equal(System.Numerics.Vector2.Zero, navigation.Offset);
+    }
+
     private StlView Read(string text = Triangle)
     {
         File.WriteAllText(path, text);

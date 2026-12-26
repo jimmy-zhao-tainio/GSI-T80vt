@@ -195,6 +195,14 @@ internal sealed partial class ListenView
         if (area.Width < 14 * cell || area.Height < 5 * row || disposed) return;
         setupBounds=Rectangle.Empty;
         if (ShowResponse) { DrawResponse(font,area); return; }
+        if (sweepFile!=null && Report==null)
+        {
+            int y=area.Bottom-row;
+            font.Fill(new(area.Left,y,area.Width,row),White);
+            string state=error??(readingFile!=null?"ANALYZE":"No sweep response");
+            font.Print($" SIM CH1  {state}  {sweepFile}",area.Left,y,area.Width,Black,White);
+            return;
+        }
         if (SettingUp && area.Height>=10*row)
         {
             DrawSetup(font,area);

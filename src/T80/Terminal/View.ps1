@@ -123,7 +123,24 @@ function global:Show-T80Mist {
           [Parameter(ParameterSetName='Wav')][ValidateRange(0,16777215)][int]$Start=0,
           [Parameter(ParameterSetName='Wav')][ValidateRange(1,1000000)][int]$Gain=1,
           [Parameter(ParameterSetName='Pulse', Mandatory=$true)][switch]$Pulse,
-          [Parameter(ParameterSetName='Geometry', Mandatory=$true)][switch]$Geometry)
+          [Parameter(ParameterSetName='Geometry', Mandatory=$true)][switch]$Geometry,
+          [Parameter(ParameterSetName='Materials', Mandatory=$true)][switch]$Materials,
+          [Parameter(ParameterSetName='Vault', Mandatory=$true)][switch]$Vault,
+          [Parameter(ParameterSetName='Scene', Mandatory=$true)][ValidateNotNullOrEmpty()][string]$Scene)
+    if ($PSBoundParameters.ContainsKey('Scene')) {
+        $file = Get-Item -LiteralPath $Scene -Force -ErrorAction Stop
+        if ($file -isnot [IO.FileInfo] -or $file.Extension -ne '.lisp') { throw 'Expected a Lisp scene file.' }
+        Send-T80View -Files @('scene', $file.FullName) -Action 77
+        return
+    }
+    if ($Vault) {
+        Send-T80View -Files 'vault' -Action 77
+        return
+    }
+    if ($Materials) {
+        Send-T80View -Files 'materials' -Action 77
+        return
+    }
     if ($Geometry) {
         Send-T80View -Files 'geometry' -Action 77
         return
@@ -147,8 +164,15 @@ function global:Start-T80Listen {
     param(
         [Parameter(ParameterSetName='Demo')][switch]$Demo,
         [Parameter(ParameterSetName='Mic')][switch]$Mic,
-        [Parameter(ParameterSetName='Sweep')][switch]$Sweep
+        [Parameter(ParameterSetName='Sweep')][switch]$Sweep,
+        [Parameter(ParameterSetName='SweepFile', Mandatory=$true)][ValidateNotNullOrEmpty()][string]$SweepFile
     )
+    if ($PSBoundParameters.ContainsKey('SweepFile')) {
+        $file = Get-Item -LiteralPath $SweepFile -Force -ErrorAction Stop
+        if ($file -isnot [IO.FileInfo] -or $file.Extension -ne '.wav') { throw 'Expected a sweep WAV file.' }
+        Send-T80View -Files @('sweep-file', $file.FullName) -Action 65
+        return
+    }
     $source = if ($Sweep) { 'sweep' } elseif ($Mic) { 'mic' } elseif ($Demo) { 'demo' } else { 'playback' }
     Send-T80View -Files $source -Action 65
 }

@@ -62,19 +62,21 @@ internal static class Cube
 }
 
 internal readonly record struct ViewFrame(Rectangle Volume, Rectangle Section, float Yaw, float Pitch,
-    float Zoom, Vector3 Probe, Quantity What, MistPlan Plan, float Phase, int Sense)
+    float Zoom, Vector3 Probe, Quantity What, MistPlan Plan, float Phase, int Sense, Vector2 Offset = default)
 {
+    internal Vector2 Center => new Vector2(Volume.Width * .5f, Volume.Height * .5f) + Offset;
     internal Vector3 Right => new(MathF.Cos(Yaw), MathF.Sin(Yaw), 0);
     internal Vector3 Up => new(-MathF.Sin(Yaw) * MathF.Sin(Pitch), MathF.Cos(Yaw) * MathF.Sin(Pitch), MathF.Cos(Pitch));
     internal Vector3 Eye => Vector3.Cross(Right, Up);
-    private static float Span(Vector3 v) => MathF.Abs(v.X) + MathF.Abs(v.Y) + MathF.Abs(v.Z);
-    internal float Scale => .935f * Zoom * Math.Min(Volume.Width / Span(Right), Volume.Height / Span(Up));
+    // A unit cube seen along its body diagonal spans sqrt(2) by
+    // sqrt(8/3). Keep the opening scale at every orbit angle.
+    internal float Scale => .935f * Zoom * Math.Min(Volume.Width / MathF.Sqrt(2),
+        Volume.Height / MathF.Sqrt(8f / 3));
     internal float Gain => MathF.Pow(10, Plan.Gain / 20f);
 
     internal PointF Project(Vector3 unit)
     {
         var p = unit - new Vector3(.5f);
-        return new(Volume.Width * .5f + Scale * Vector3.Dot(p, Right),
-                   Volume.Height * .5f - Scale * Vector3.Dot(p, Up));
+        return new(Center.X + Scale * Vector3.Dot(p, Right), Center.Y - Scale * Vector3.Dot(p, Up));
     }
 }

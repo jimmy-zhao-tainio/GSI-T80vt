@@ -12,7 +12,7 @@ internal sealed record ViewRequest(string[] Paths, bool Inspect, ListingEntry[]?
     bool Edit = false, bool Scratch = false, bool RunLisp = false, bool LispPrompt = false,
     InspectionData? Data = null, string? Weather = null, Audio.ListenSource? Listen = null, string? Pulse = null,
     string? Room = null, bool Setup = false, int? ReplaySubs = null, bool Flex = false, bool Mist = false,
-    Acoustics.StudioRecipe? Stereo = null);
+    Acoustics.StudioRecipe? Stereo = null, string? SweepFile = null);
 
 // File access is never triggered by escape sequences in untrusted terminal
 // output. Only a client of this session's local, current-user pipe can ask.
@@ -251,6 +251,14 @@ internal sealed class ViewPipe : IDisposable
         }
         if (kind == 'M')
         {
+            if (count == 2)
+            {
+                if (await ReadText(source,length,token) != "scene") throw new InvalidDataException();
+                string file = await ReadPath(source,length,token);
+                if (!file.EndsWith(".lisp",StringComparison.OrdinalIgnoreCase) || file.Contains('"') ||
+                    file.Any(char.IsControl)) throw new InvalidDataException("Expected a Lisp scene file");
+                return new ViewRequest([file], Inspect:false, Mist:true);
+            }
             if (count == 3)
             {
                 string file = await ReadPath(source,length,token);
@@ -267,11 +275,21 @@ internal sealed class ViewPipe : IDisposable
                 "cube" => new ViewRequest([], Inspect:false, Mist:true),
                 "pulse" => new ViewRequest([], Inspect:false, Mist:true, Stereo:Acoustics.StudioRecipe.Pulse),
                 "geometry" => new ViewRequest([], Inspect:false, Mist:true, Stereo:Acoustics.StudioRecipe.Geometry),
+                "vault" => new ViewRequest([], Inspect:false, Mist:true, Stereo:Acoustics.StudioRecipe.Vault),
+                "materials" => new ViewRequest([], Inspect:false, Mist:true, Stereo:Acoustics.StudioRecipe.Materials),
                 _ => throw new InvalidDataException()
             };
         }
         if (kind == 'A')
         {
+            if (count == 2)
+            {
+                if (await ReadText(source,length,token) != "sweep-file") throw new InvalidDataException();
+                string file = await ReadPath(source,length,token);
+                if (!file.EndsWith(".wav",StringComparison.OrdinalIgnoreCase) || file.Contains('"') ||
+                    file.Any(char.IsControl)) throw new InvalidDataException("Expected a sweep WAV file");
+                return new ViewRequest([], Inspect:false, SweepFile:file);
+            }
             if (count != 1) throw new InvalidDataException();
             string sourceName = await ReadText(source, length, token);
             return new ViewRequest([], Inspect: false, Listen: sourceName switch

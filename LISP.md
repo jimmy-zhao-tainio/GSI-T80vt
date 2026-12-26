@@ -1,6 +1,6 @@
 # Common Lisp on the Type 80
 
-Lisp has a persistent image per terminal window. PowerShell keeps its own process and prompt. Both can put working instruments in the same transcript.
+Lisp has a persistent image per terminal window. PowerShell keeps its own process and prompt. Both can put working instruments in the same transcript. [MIST](TERMINAL.md#materials-and-stereo-recording) uses the same scene definition for interactive pressure fields and stereo WAV recording. Its [curved surface study](TERMINAL.md#curved-surfaces) exchanges a barrel vault for a spherical cap with the source and microphones held in place.
 
 **Run trusted code only.** Lisp has your account's access to the machine, including .NET, files and the network. The worker process gives the window a way to interrupt or discard a computation. It provides no security boundary. Review generated source before evaluating it. The Lisp reader itself can execute code such as `#.` during evaluation.
 

@@ -11,3 +11,4 @@ TestResults/
 *.gsi-wal
 *.gsi-shm
 *.gsi-journal
+*.mist

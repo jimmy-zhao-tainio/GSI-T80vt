@@ -77,7 +77,7 @@ internal sealed class StudioGl : IDisposable
         }
         gl.Uniform3(camera, f.Right);
         gl.Uniform3(vertical, f.Up);
-        gl.Uniform3(window, (float)f.Port.Width, f.Port.Height, f.Scale);
+        gl.Uniform4(window, (float)f.Port.Width, f.Center.X, f.Center.Y, f.Scale);
         gl.Uniform4(section, (float)f.Slice.Left, f.Slice.Top, f.Slice.Width, f.Slice.Height);
         gl.Uniform3(box,f.Box);
         gl.Uniform1(exposure, f.Exposure*(float)v.Scale);
@@ -97,8 +97,8 @@ internal sealed class StudioGl : IDisposable
 
     private const string Fragment = """
         #version 330 core
-        uniform vec3 camera,vertical,windowSize,box;
-        uniform vec4 section;
+        uniform vec3 camera,vertical,box;
+        uniform vec4 section,windowSize; // port width, panned center (x,y), scale
         uniform sampler3D cloud;
         uniform sampler2D plane;
         uniform float exposure;
@@ -116,7 +116,7 @@ internal sealed class StudioGl : IDisposable
                 if (section.z<=0. || any(lessThan(uv,vec2(0))) || any(greaterThan(uv,vec2(1)))) value=0.;
                 return;
             }
-            vec2 q=(px-.5*windowSize.xy)/windowSize.z;
+            vec2 q=(px-windowSize.yz)/windowSize.w;
             vec3 o=q.x*camera-q.y*vertical, d=cross(camera,vertical);
             vec3 id=mix(vec3(-1.),vec3(1.),greaterThanEqual(d,vec3(0)))/max(vec3(1.e-7),abs(d));
             vec3 s=(-box*.5-o)*id,e=(box*.5-o)*id,lo=min(s,e),hi=max(s,e);

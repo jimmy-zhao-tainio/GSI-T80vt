@@ -6,8 +6,9 @@ namespace T80.Acoustics;
 
 internal abstract class MistDisplay(string recipe) : LiveView("mist", recipe)
 {
+    protected readonly Stl.ModelNavigation Navigation = new();
     internal abstract void Wheel(Point point, double steps);
-    internal abstract void Press(Point point, bool twice);
+    internal abstract void Press(Point point, bool twice, bool right = false);
     internal abstract void Drag(Point point, Point last, bool right);
 }
 
@@ -27,7 +28,7 @@ internal sealed class MistView : MistDisplay
     private double phase;
     private const float DiagonalYaw = -MathF.PI / 4;
     private static readonly float DiagonalPitch = -MathF.Asin(1 / MathF.Sqrt(3));
-    private float yaw = DiagonalYaw, pitch = DiagonalPitch, zoom = 1;
+    private float yaw = DiagonalYaw, pitch = DiagonalPitch;
     private FluxLines? paths;
     private bool flux = true;
     private byte[] illuminated = [];
@@ -97,7 +98,7 @@ internal sealed class MistView : MistDisplay
                 phase = (Math.Tau - phase) % Math.Tau;
                 break;
             case Keys.I: flux = !flux; break;
-            case Keys.D: yaw = DiagonalYaw; pitch = DiagonalPitch; zoom = 1; break;
+            case Keys.D: yaw = DiagonalYaw; pitch = DiagonalPitch; Navigation.Reset(); break;
             case Keys.Space: paused = !paused; break;
             case Keys.Left:
             case Keys.Right:
@@ -111,14 +112,14 @@ internal sealed class MistView : MistDisplay
                 Plan = Plan with { Gain = Math.Clamp(Plan.Gain + (key == Keys.OemOpenBrackets ? -3 : 3), -24, 24) };
                 break;
             case Keys.G: Plan = Plan with { Gain = 0 }; break;
-            case Keys.D0: yaw = .68f; pitch = .44f; zoom = 1; pinned = false; Depth(.5f); break;
+            case Keys.D0: yaw = .68f; pitch = .44f; Navigation.Reset(); break;
         }
     }
 
     internal override void Wheel(Point point, double steps)
     {
         if (section.Contains(point)) Depth(probe.Z + (float)steps * .035f);
-        else zoom = Math.Clamp(zoom * MathF.Pow(1.12f, (float)steps), .4f, 4);
+        else Navigation.Zoom(steps);
     }
 
     private void Read(Point point)
@@ -129,17 +130,21 @@ internal sealed class MistView : MistDisplay
         probe = new(x, 1 - y, probe.Z);
     }
 
-    internal override void Press(Point point, bool twice)
+    internal override void Press(Point point, bool twice, bool right = false)
     {
         inspecting = section.Contains(point);
         if (twice) Key(inspecting ? Keys.F : Keys.D0);
-        else if (inspecting) Read(point);
+        else if (inspecting && !right) Read(point);
     }
 
     internal override void Drag(Point point, Point last, bool right)
     {
-        if (right) Depth(probe.Z - (point.Y - last.Y) * .003f);
-        else if (inspecting && section.Width > 0) Read(point);
+        if (inspecting)
+        {
+            if (right) Depth(probe.Z - (point.Y - last.Y) * .003f);
+            else if (section.Width > 0) Read(point);
+        }
+        else if (right) Navigation.Pan(point.X - last.X, point.Y - last.Y);
         else
         {
             yaw += (point.X - last.X) * .008f;
@@ -160,7 +165,8 @@ internal sealed class MistView : MistDisplay
         section = slice;
         if (side > 0) section.Offset(area.Location);
         var volume = new Rectangle(0, 0, side == 0 ? w : slice.Left - inset, h);
-        var frame = new ViewFrame(volume, slice, yaw, pitch, zoom, probe, What, Plan, (float)phase, sense);
+        var frame = new ViewFrame(volume, slice, yaw, pitch, (float)Navigation.Scale, probe, What, Plan,
+            (float)phase, sense, Navigation.Offset);
         var rect = new Rectangle(area.X, area.Y, w, h);
         if (image.Length != w * h) image = new byte[checked(w * h)];
         var density = What == Quantity.Pulse ? frame : frame with { Phase = 0, Sense = 1 };

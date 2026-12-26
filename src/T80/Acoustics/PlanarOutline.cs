@@ -7,17 +7,21 @@ internal sealed class PlanarOutline
 {
     internal readonly record struct Segment(Metres A,Metres B);
     private readonly Metres[][] faces;
+    private readonly CurvedPatch[] curves;
     internal readonly Segment[] Edges;
     private double height = double.NaN;
     private Segment[] section = [];
 
-    internal PlanarOutline(IEnumerable<Metres[]> polygons)
+    internal PlanarOutline(IEnumerable<Metres[]> polygons,IEnumerable<CurvedPatch>? patches=null)
     {
+        curves=patches?.ToArray()??[];
         faces=polygons.ToArray();
         var edges=new HashSet<Segment>();
         foreach (var face in faces)
             for (int i=0;i<face.Length;i++)
                 Add(edges,face[i],face[(i+1)%face.Length]);
+        foreach(var patch in curves)
+            foreach(var edge in patch.Outline()) Add(edges,edge.A,edge.B);
         Edges=edges.ToArray();
     }
 
@@ -55,6 +59,8 @@ internal sealed class PlanarOutline
             for (int i=1;i<hits.Count;i+=2)
                 Add(edges,hits[i-1],hits[i]);
         }
+        foreach(var patch in curves)
+            foreach(var edge in patch.Outline(z)) Add(edges,edge.A,edge.B);
         height=z;
         return section=edges.ToArray();
     }

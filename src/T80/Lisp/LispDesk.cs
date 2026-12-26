@@ -41,7 +41,7 @@ internal sealed class LispDesk(Transcript transcript, Action redraw) : IDisposab
         redraw();
     }
 
-    private static string ReadSource(string path)
+    internal static string ReadSource(string path)
     {
         if (new FileInfo(path).Length > MaxSource) throw new InvalidDataException("Source exceeds 1 MiB.");
         return File.ReadAllText(path, new UTF8Encoding(false, true));
@@ -66,7 +66,7 @@ internal sealed class LispDesk(Transcript transcript, Action redraw) : IDisposab
         finally { redraw(); }
     }
 
-    private static bool FileError(Exception ex) =>
+    internal static bool FileError(Exception ex) =>
         ex is IOException or InvalidDataException or ArgumentException or UnauthorizedAccessException or NotSupportedException;
 
     private void Save(string path)

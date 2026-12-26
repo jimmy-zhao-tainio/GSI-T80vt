@@ -145,7 +145,7 @@ internal sealed partial class ListenView
         {
             status+=$"  {bin.Hz:0.#} Hz  "+Level(profile.Levels[channel][column]);
             if (combined) status+="  MIX "+Level(profile.Interaction[column]);
-            if (data.Measurement is { } m)
+            if (sweepFile==null && data.Measurement is { } m)
                 status+="  MARGIN "+Margin(m.Margins[column]);
             if (slice>=0)
             {
@@ -163,7 +163,7 @@ internal sealed partial class ListenView
         }
         font.Fill(new(area.Left,bottom,area.Width,row),White);
         font.Print(status,area.Left,bottom,area.Width,Black,White);
-        string cal=route?.Calibration is { } path?"CAL  "+Path.GetFileName(path):"UNCALIBRATED";
+        string cal=sweepFile??(route?.Calibration is { } path?"CAL  "+Path.GetFileName(path):"UNCALIBRATED");
         if (status.Length+cal.Length+3<=columns)
             font.Print(cal,area.Right-(cal.Length+1)*cell,bottom,cal.Length*cell,Black,White);
     }
@@ -196,8 +196,9 @@ internal sealed partial class ListenView
         }
         else
         {
-            Header(CombinedOnly?"L+R ONLY":data.Grade,"RESPONSE",true);
-            Text(data.Valid==data.Thirds.Length?CombinedOnly?"All bands measured":$"{data.Inside} of {data.Valid} in range":Missing(data),1);
+            Header(sweepFile!=null?"SIM CH1":CombinedOnly?"L+R ONLY":data.Grade,"RESPONSE",true);
+            string coverage=sweepFile!=null?"All bands resolved":"All bands measured";
+            Text(data.Valid==data.Thirds.Length?CombinedOnly?coverage:$"{data.Inside} of {data.Valid} in range":Missing(data),1);
         }
         for(int n=0;n<data.Regions.Length;n++)
         {

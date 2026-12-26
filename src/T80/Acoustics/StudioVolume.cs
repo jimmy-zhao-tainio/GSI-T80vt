@@ -9,7 +9,7 @@ internal sealed record StudioVolume(int Frame, int Nx, int Ny, int Nz, float[] C
     internal int SectionWidth => Nx*SectionFactor;
     internal int SectionHeight => Ny*SectionFactor;
     internal static StudioVolume Sample(StudioField field, int frame, double height, int resolution,
-        CancellationToken token = default)
+        CancellationToken token = default,bool buffer=false)
     {
         if (frame < 0 || frame >= field.Length || resolution is < 8 or > 192)
             throw new ArgumentOutOfRangeException();
@@ -17,7 +17,7 @@ internal sealed record StudioVolume(int Frame, int Nx, int Ny, int Nz, float[] C
         double pitch = Math.Max(box.X,Math.Max(box.Y,box.Z))/resolution;
         int N(double l) => Math.Max(2,(int)Math.Round(l/pitch));
         int nx=N(box.X), ny=N(box.Y), nz=N(box.Z);
-        if (field.Display is { } display) return display.Sample(frame,height,nx,ny,nz,token);
+        if (field.Display is { } display) return display.Sample(frame,height,nx,ny,nz,token,buffer);
         var cloud = new float[nx*ny*nz];
         var slice = new float[4*nx*ny];
         double t = (double)frame/field.Rate;
@@ -60,7 +60,7 @@ internal sealed record StudioVolume(int Frame, int Nx, int Ny, int Nz, float[] C
                         double x = (i+.5)*dx-p.X;
                         double r = Math.Sqrt(yz+x*x);
                         // No finite measurement exists at an ideal monopole.
-                        if (r > 1e-10) sum[i] += s.Drive.At(u-rate*r)/r;
+                        if (r > 1e-10) sum[i] += s.Drive.At(u-rate*r)*field.Spreading(r);
                     }
                 }
                 for (int i=0;i<width;i++) target[offset+i] += (float)sum[i];
@@ -71,15 +71,21 @@ internal sealed record StudioVolume(int Frame, int Nx, int Ny, int Nz, float[] C
 }
 
 internal readonly record struct StudioCamera(Rectangle Port, Rectangle Slice, Vector3 Box,
-    float Yaw, float Pitch, float Zoom, float Exposure)
+    float Yaw, float Pitch, float Zoom, float Exposure, Vector2 Offset=default)
 {
+    internal Vector2 Center => new Vector2(Port.Width*.5f,Port.Height*.5f)+Offset;
     internal Vector3 Right => new(MathF.Cos(Yaw),-MathF.Sin(Yaw),0);
     internal Vector3 Up => new(MathF.Sin(Yaw)*MathF.Sin(Pitch),MathF.Cos(Yaw)*MathF.Sin(Pitch),MathF.Cos(Pitch));
-    internal float Scale => .95f*Zoom*Math.Min(Port.Width/Vector3.Dot(Vector3.Abs(Right),Box),
-        Port.Height/Vector3.Dot(Vector3.Abs(Up),Box));
+    internal const float InitialYaw=-.48f, InitialPitch=.48f;
+    // Fit once in the opening orientation. Orbit only turns the rays,
+    // keeping the same pixel scale for the mist, outlines and markers.
+    private static readonly StudioCamera Initial=new(default,default,default,InitialYaw,InitialPitch,1,1);
+    private static readonly Vector3 FitWidth=Vector3.Abs(Initial.Right), FitHeight=Vector3.Abs(Initial.Up);
+    internal float Scale => .95f*Zoom*Math.Min(Port.Width/Vector3.Dot(FitWidth,Box),
+        Port.Height/Vector3.Dot(FitHeight,Box));
     internal PointF Project(Metres p)
     {
         var q = new Vector3((float)p.X,(float)p.Y,(float)p.Z)-Box*.5f;
-        return new(Port.Width*.5f+Scale*Vector3.Dot(Right,q),Port.Height*.5f-Scale*Vector3.Dot(Up,q));
+        return new(Center.X+Scale*Vector3.Dot(Right,q),Center.Y-Scale*Vector3.Dot(Up,q));
     }
 }

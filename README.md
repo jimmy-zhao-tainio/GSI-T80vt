@@ -224,7 +224,7 @@ On a miniDSP Flex HT, `room -Flex` fits both subwoofers together and checks the 
 
 At the listening position, the ratio of late to early bass energy was −16.5 dB with the subwoofer EQ bypassed. ROOM predicted −23.3 dB after correction. The microphone measured −23.0 dB.
 
-[Room correction](ROOM.md) · [Measurement setup](SETUP.md) · [Flex HT survey](FLEX.md) · [Simulation](samples/room-replay.lisp)
+[Room correction](ROOM.md) · [Measurement setup](SETUP.md) · [System sweep](TERMINAL.md#system-response) · [Flex HT survey](FLEX.md) · [Simulation](samples/room-replay.lisp)
 
 ### Acoustic field simulation
 
@@ -245,7 +245,7 @@ https://github.com/user-attachments/assets/c3225e2c-4d71-4ea5-9e64-30b3ddd3d024
 
 132,981,313 acoustic paths to say three words.
 
-[Dry.mp3](https://raw.githubusercontent.com/jimmy-zhao-tainio/GSI-T80vt/dedfc3b5fe87ef5abc4b934090ac302efff21738/docs/audio/Dry.mp3) · [Moderate.mp3](https://raw.githubusercontent.com/jimmy-zhao-tainio/GSI-T80vt/dedfc3b5fe87ef5abc4b934090ac302efff21738/docs/audio/Moderate.mp3) · [Download MP4](https://raw.githubusercontent.com/jimmy-zhao-tainio/GSI-T80vt/dedfc3b5fe87ef5abc4b934090ac302efff21738/docs/images/mist-voice.mp4) · [Recording notes](TERMINAL.md#voice-recording)
+[Dry.mp3](https://raw.githubusercontent.com/jimmy-zhao-tainio/GSI-T80vt/dedfc3b5fe87ef5abc4b934090ac302efff21738/docs/audio/Dry.mp3) · [Moderate.mp3](https://raw.githubusercontent.com/jimmy-zhao-tainio/GSI-T80vt/dedfc3b5fe87ef5abc4b934090ac302efff21738/docs/audio/Moderate.mp3) · [Download MP4](https://raw.githubusercontent.com/jimmy-zhao-tainio/GSI-T80vt/dedfc3b5fe87ef5abc4b934090ac302efff21738/docs/images/mist-voice.mp4) · [Recording notes](TERMINAL.md#voice-recording) · [Stereo recording code](docs/mist-voice/)
 
 The animation below shows 40 ms of “Hello” at 1/400 speed.
 

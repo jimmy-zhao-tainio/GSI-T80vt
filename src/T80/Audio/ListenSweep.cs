@@ -25,20 +25,10 @@ internal sealed class ListenSweep
 
     internal ListenSweep(int rate, MicCalibration? calibration = null)
     {
-        if (rate is < 8000 or > 192000) throw new IOException("Sweep requires an 8-192 kHz input");
         this.rate = rate;
         this.calibration = calibration;
-        High = Math.Min(20000, rate * .45);
-        Signal = new float[6 * rate];
-        double slope = Math.Log(High / 20) / 6;
-        double level = Math.Pow(10, -36 / 20d);
-        for (int i = 0; i < Signal.Length; i++)
-        {
-            double phase = Math.Tau * 20 / slope * (Math.Exp(slope * i / rate) - 1);
-            double edge = Math.Min(i, Signal.Length - 1 - i) / (.04 * rate);
-            double fade = edge < 1 ? .5 - .5 * Math.Cos(Math.PI * edge) : 1;
-            Signal[i] = (float)(level * fade * Math.Sin(phase));
-        }
+        Signal = SweepSignal.Create(rate, out double high);
+        High = high;
     }
 
     internal (double Hz, double Db)[] Analyze(float[] capture, CancellationToken token = default)

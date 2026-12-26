@@ -35,10 +35,11 @@ internal sealed class FluxLines
     {
         var right = f.Right * f.Scale;
         var down = -f.Up * f.Scale;
+        var center = f.Center;
         Vector2 Project(Vector3 p)
         {
             p -= new Vector3(.5f);
-            return new(f.Volume.Width * .5f + Vector3.Dot(p, right), f.Volume.Height * .5f + Vector3.Dot(p, down));
+            return new(center.X + Vector3.Dot(p, right), center.Y + Vector3.Dot(p, down));
         }
 
         for (int i = 0; i < Count; i++)
@@ -59,6 +60,12 @@ internal sealed class FluxLines
             for (int k = 1; k <= length; k++)
             {
                 var next = Point(head - k * f.Sense);
+                if (Math.Max(prev.X, next.X) < 0 || Math.Min(prev.X, next.X) >= f.Volume.Width ||
+                    Math.Max(prev.Y, next.Y) < 0 || Math.Min(prev.Y, next.Y) >= f.Volume.Height)
+                {
+                    prev = next;
+                    continue;
+                }
                 var delta = next - prev;
                 float distance = delta.Length();
                 int samples = Math.Max(1, (int)Math.Ceiling(distance));

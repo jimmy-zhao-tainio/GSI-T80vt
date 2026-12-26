@@ -29,6 +29,67 @@ public sealed class StudioViewTests
         Assert.Equal(recipe.Initial.Replace("\\","/").ReplaceLineEndings(),result.Value.ReplaceLineEndings());
     }
 
+    [Fact]
+    public async Task OnlyAnExplicitSceneLoadsAnEditableLispProgram()
+    {
+        static async Task<ViewRequest> Read(char kind,params string[] items)
+        {
+            using var packet=new MemoryStream();
+            using var writer=new BinaryWriter(packet);
+            writer.Write((byte)kind);
+            writer.Write(items.Length);
+            foreach(var item in items)
+            {
+                byte[] bytes=System.Text.Encoding.UTF8.GetBytes(item);
+                writer.Write(bytes.Length);
+                writer.Write(bytes);
+            }
+            packet.Position=0;
+            return await ViewPipe.ReadRequest(packet,default);
+        }
+        var dir=Directory.CreateTempSubdirectory("mist-scene-");
+        try
+        {
+            var path=Path.Combine(dir.FullName,"Alice's [a] #1.LISP");
+            string source="""
+                (mist:preview (mist:scene '(2000 2000 2000)
+                    (mist:microphone '(1000 1000 1000))
+                    (list (mist:source '(500 500 500))) :horizon-ms 5))
+                """;
+            File.WriteAllText(path,source);
+            var plain=await Read((char)0,path);
+            Assert.False(plain.Mist);
+            Assert.False(plain.RunLisp);
+            await Assert.ThrowsAsync<InvalidDataException>(()=>Read('M',path));
+            await Assert.ThrowsAsync<InvalidDataException>(()=>Read('M',"scene","test.lisp"));
+            await Assert.ThrowsAsync<InvalidDataException>(()=>Read('M',"unknown",path));
+            await Assert.ThrowsAsync<InvalidDataException>(()=>Read('M',"scene",path+".wav"));
+            await Assert.ThrowsAsync<InvalidDataException>(()=>Read('M',path,"0","1"));
+
+            var request=await Read('M',"scene",path);
+            Assert.True(request.Mist);
+            Assert.False(request.RunLisp);
+            var recipe=StudioRecipe.Script(LispDesk.ReadSource(Assert.Single(request.Paths)));
+            Assert.True(recipe.NeedsLisp);
+            File.WriteAllText(path,"(error \"not the evaluated snapshot\")");
+            using var image=new LispSession();
+            var reply=await image.Ask(new("mist",recipe.Lisp)).WaitAsync(TimeSpan.FromSeconds(45));
+            Assert.Null(reply.Error);
+            using var view=new StudioView(recipe.WithInitial(reply.Value));
+            Assert.Equal(source,view.Source);
+            WaitForView(view);
+            Assert.Equal(1,view.Microphone.Center.X);
+            var edit=source.Replace("1000 1000 1000","1300 1000 1000");
+            var changed=await image.Ask(new("mist",edit)).WaitAsync(TimeSpan.FromSeconds(45));
+            Assert.Null(changed.Error);
+            view.ApplySource(edit,changed.Value);
+            WaitForView(view);
+            Assert.Equal(1.3,view.Microphone.Center.X);
+            Assert.Equal("(error \"not the evaluated snapshot\")",File.ReadAllText(path));
+        }
+        finally { dir.Delete(true); }
+    }
+
     private static void WaitForView(StudioView view)
     {
         var timer=Stopwatch.StartNew();

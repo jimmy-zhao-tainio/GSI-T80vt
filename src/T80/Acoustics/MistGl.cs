@@ -53,7 +53,7 @@ internal sealed class MistGl : IDisposable
         }
         gl.Uniform3(camera, f.Right);
         gl.Uniform3(vertical, f.Up);
-        gl.Uniform3(window, (float)f.Volume.Width, f.Volume.Height, f.Scale);
+        gl.Uniform4(window, (float)f.Volume.Width, f.Center.X, f.Center.Y, f.Scale);
         gl.Uniform4(section, (float)f.Section.Left, f.Section.Top, f.Section.Width, f.Probe.Z);
         gl.Uniform4(wave, MathF.PI * f.Plan.Mode, MathF.Cos(f.Phase), f.Sense * MathF.Sin(f.Phase), (float)f.What);
         gl.Uniform1(exposure, f.Gain);
@@ -73,8 +73,8 @@ internal sealed class MistGl : IDisposable
 
     private const string Fragment = """
         #version 330 core
-        uniform vec3 camera, vertical, windowSize;
-        uniform vec4 wave, section;
+        uniform vec3 camera, vertical;
+        uniform vec4 wave, section, windowSize; // port width, panned center (x,y), scale
         uniform float exposure;
         out float value;
 
@@ -101,7 +101,7 @@ internal sealed class MistGl : IDisposable
                 value = .025+min(.58,.55*exposure*t)+.23*exp(-band*band*1.6);
                 return;
             }
-            vec2 offset = (px-.5*windowSize.xy)/windowSize.z;
+            vec2 offset = (px-windowSize.yz)/windowSize.w;
             vec3 o = offset.x*camera-offset.y*vertical;
             vec3 d = cross(camera,vertical);
             vec3 id = mix(vec3(-1.),vec3(1.),greaterThanEqual(d,vec3(0)))/max(vec3(1.e-7),abs(d));

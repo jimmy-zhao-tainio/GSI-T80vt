@@ -4,13 +4,9 @@
     <TargetFramework>net9.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
-    <Acoustics>../../src/T80/Acoustics</Acoustics>
   </PropertyGroup>
+  <Import Project="../../src/T80/Acoustics/StudioCore.props" />
   <ItemGroup>
-    <Using Include="System.Drawing" />
-    <Compile Include="$(Acoustics)/StudioAudio.cs;$(Acoustics)/StudioField.cs;$(Acoustics)/StudioScene.cs;$(Acoustics)/StudioVolume.cs" />
-    <Compile Include="$(Acoustics)/PlaneFace.cs;$(Acoustics)/PlanarWorld.cs;$(Acoustics)/PlanarDisplay.cs" />
-    <Compile Include="$(Acoustics)/Diffraction*.cs" />
     <EmbeddedResource Include="Display.html.in" LogicalName="display" />
     <EmbeddedResource Include="scene.txt" LogicalName="scene" />
   </ItemGroup>

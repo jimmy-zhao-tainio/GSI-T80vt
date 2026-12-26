@@ -33,6 +33,7 @@ internal sealed class StudioSignal
     private readonly record struct Cubic(double A, double B, double C, double D, double Prefix)
     {
         internal double At(double t) => A+t*(B+t*(C+t*D));
+        internal double Slope(double t) => B+t*(2*C+3*D*t);
         internal double Integral(double t) => Prefix+t*(A+t*(.5*B+t*(C/3+t*.25*D)));
     }
 
@@ -57,6 +58,13 @@ internal sealed class StudioSignal
         if (sample < 0 || sample >= pieces.Length) return 0;
         int n = (int)sample;
         return pieces[n].At(sample-n);
+    }
+
+    internal double Slope(double sample)
+    {
+        if (sample < 0 || sample >= pieces.Length) return 0;
+        int n=(int)sample;
+        return pieces[n].Slope(sample-n);
     }
 
     internal double Integral(double sample)
@@ -98,13 +106,23 @@ internal sealed class StudioField
                 throw new IOException("Place each source strictly inside and use a nonnegative delay");
     }
 
-    internal StudioField(Metres box,int rate,int length,Radiator[] sources,PlaneFace[] faces)
+    internal CurvedField? Curves { get; }
+
+    internal StudioField(Metres box,int rate,int length,Radiator[] sources,PlaneFace[] faces,
+                         CurvedSurface[]? curves=null,double pitch=0)
         : this(box,rate,length,sources)
     {
-        World=new(faces,Duration,sources);
+        World=new(faces,Duration,sources,curves?.Select(c=>c.Shape).ToArray());
+        if (curves is {Length:>0}) Curves=new(this,curves,pitch);
         Display=new(this);
         if (sources.Any(s=>World.OnSurface(s.Position))) throw new IOException("Keep sources off the surfaces");
     }
+
+    internal StudioMaterial?[]? Materials { get; init; }
+    internal double Decay { get; init; }
+    internal bool Filtered => Materials!=null || Decay>0;
+    internal bool PointSampling => Materials!=null || Diffracting || Curves!=null;
+    internal double Spreading(double r) => Decay==0 ? 1/r : Math.Exp(-Decay*(r/C))/r;
 
     internal bool Diffracting => diffraction!=null;
     private readonly DiffractionPaths? diffraction;
@@ -113,6 +131,10 @@ internal sealed class StudioField
         : this(origin.Box,origin.Rate,origin.Length,origin.Sources)
     {
         World=origin.World ?? throw new IOException("Diffraction requires VIEW");
+        if (enabled && origin.Curves!=null)
+            throw new IOException("Edge diffraction requires a planar scene");
+        if (enabled && origin.Filtered)
+            throw new IOException("Edge diffraction requires rigid faces and zero distributed loss");
         if (enabled) diffraction=new(World,Rate,Duration);
         Display=new(this);
     }
@@ -174,13 +196,13 @@ internal sealed class StudioField
     internal double PressureAt(Metres x,double t,CancellationToken token=default) =>
         Read(x,t,false,token).Pressure;
 
-    // The full probe is evaluated only on request. For the edge field
-    // differentiate the time integral of the same pressure, including the
-    // movement of visibility limits, by the linear momentum equation.
+    // The full probe is evaluated only on request. For angle-dependent laws,
+    // distributed loss or diffraction, differentiate the time integral of
+    // the same pressure, including the movement of visibility limits.
     internal StudioReading At(Metres x,double t)
     {
         var result=Read(x,t,false,default);
-        if (!Diffracting || t==0) return result;
+        if ((!Diffracting && !Filtered && Curves==null) || t==0) return result;
         double Derivative(Metres axis)
         {
             double h=Math.Min(1e-4,C/Rate*.01);
@@ -210,6 +232,22 @@ internal sealed class StudioField
         foreach (var s in Sources)
         {
             if (s.Position == x) throw new ArgumentException("Point monopole singularity");
+            if (Curves!=null) pressure+=Curves.Evaluate(s,x,t,token,integral);
+            if (Materials!=null)
+            {
+                foreach (var path in World!.SurfacePaths(s,x,t,token))
+                {
+                    double distance=(x-path.Image).Length;
+                    double u=(t-s.Delay-distance/C)*Rate;
+                    if (u<=0) continue;
+                    var taps=StudioMaterial.Cascade(Materials,path.Hits,Length);
+                    double sum=0;
+                    for(int i=0;i<taps.Length && i<u;i++)
+                        sum+=taps[i]*(integral?s.Drive.Integral(u-i)/Rate:s.Drive.At(u-i));
+                    pressure+=sum*Spreading(distance);
+                }
+                continue;
+            }
             foreach (var image in ReceiverImages(s,x,t,token))
             {
                 var delta = x-image;
@@ -217,10 +255,10 @@ internal sealed class StudioField
                 if (u <= 0) continue;
                 if (integral)
                 {
-                    pressure+=s.Drive.Integral(u)/(Rate*r);
+                    pressure+=s.Drive.Integral(u)*Spreading(r)/Rate;
                     continue;
                 }
-                double p = s.Drive.At(u)/r;
+                double p = s.Drive.At(u)*Spreading(r);
                 pressure += p;
                 v += delta * ((p/C+s.Drive.Integral(u)/(Rate*r*r))/(Rho*r));
             }
@@ -265,12 +303,22 @@ internal sealed class StudioField
     internal double[] Kernel(Radiator source, Metres x, CancellationToken token = default)
     {
         var h=new double[Length];
+        Curves?.Evaluate(source,x,Duration,token,kernel:h);
+        if (Materials!=null)
+        {
+            foreach (var path in World!.SurfacePaths(source,x,Duration,token))
+            {
+                double r=(x-path.Image).Length, d=(source.Delay+r/C)*Rate;
+                StudioMaterial.Deposit(h,d,Spreading(r),Materials,path.Hits);
+            }
+            return h;
+        }
         foreach (var image in ReceiverImages(source,x,Duration,token))
         {
             token.ThrowIfCancellationRequested();
             double r=(x-image).Length;
             if (r==0) throw new ArgumentException("Point monopole singularity");
-            Deposit(h,(source.Delay+r/C)*Rate,1/r);
+            Deposit(h,(source.Delay+r/C)*Rate,Spreading(r));
         }
         diffraction?.Evaluate(source,x,Duration,token,h);
         return h;
@@ -285,15 +333,20 @@ internal sealed class StudioField
 
 internal sealed class StudioTransfer(StudioTake[] kernels)
 {
-    internal StudioTake Render(StudioSignal[] signals)
+    internal StudioTake[] Kernels => kernels;
+
+    internal StudioTake Render(StudioSignal[] signals) =>
+        Render(signals.Select(s=>s.Data).ToArray(),kernels[0].Left.Length);
+
+    internal StudioTake Render(double[][] signals,int length,CancellationToken token=default)
     {
         if (signals.Length != kernels.Length) throw new ArgumentException("Expected one drive per source");
-        int length = kernels[0].Left.Length;
         var result = new StudioTake(new double[length],new double[length]);
         for (int i=0; i<signals.Length; i++)
         {
-            var l = StudioAudio.Convolve(signals[i].Data,kernels[i].Left,length);
-            var r = StudioAudio.Convolve(signals[i].Data,kernels[i].Right,length);
+            token.ThrowIfCancellationRequested();
+            var l = StudioAudio.Convolve(signals[i],kernels[i].Left,length,token);
+            var r = StudioAudio.Convolve(signals[i],kernels[i].Right,length,token);
             for (int j=0; j<length; j++) { result.Left[j] += l[j]; result.Right[j] += r[j]; }
         }
         return result;

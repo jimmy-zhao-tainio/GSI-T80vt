@@ -25,5 +25,11 @@
     <None Update="MathNet.Numerics.LICENSE.md" CopyToOutputDirectory="PreserveNewest" />
     <None Update="DotCL.LICENSE.txt" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
+  <Import Project="../T80/Acoustics/StudioCore.props" />
+  <ItemGroup>
+    <Compile Include="../T80/Acoustics/StudioCache.cs;../T80/Acoustics/StudioRecording.cs;../T80/Acoustics/AxialPaths.cs;../T80/Acoustics/StudioEstimate.cs" />
+    <Compile Include="../T80/Audio/SweepSignal.cs" />
+    <LispLibrary Include="mist.lisp" />
+  </ItemGroup>
   <Import Project="CompileLisp.targets" />
 </Project>

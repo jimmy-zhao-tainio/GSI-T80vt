@@ -12,7 +12,7 @@ internal sealed partial class ListenView
     private SampleTape[] takes=[];
     private int channel;
     internal bool CombinedOnly { get; private set; }
-    private string TakeName(int index)=>CombinedOnly?"L+R":Channels[index];
+    private string TakeName(int index)=>sweepFile!=null?"SIM CH1":CombinedOnly?"L+R":Channels[index];
     private bool roomTarget,showNoise,relativeDecay;
     private int smoothing;
     private static readonly string[] Widths=["1/3","1/6","1/12","1/24","VAR"];
@@ -216,15 +216,58 @@ internal sealed partial class ListenView
         FitSweep();
         phase="ANALYZE";
         var captured=tape.Slice(0,tape.End);
-        var result=await Task.Run(()=>
-        {
-            var points=sweep.Analyze(captured,token);
-            var quality=new SweepReport.Evidence(sweep.Smoothed,sweep.Margins,
-                20*Math.Log10(captured.Max(Math.Abs)),sweep.MedianDb,sweep.WaterfallDb);
-            return SweepReport.Read(points,sweep.BassTailDb,sweep.Decay,sweep.MedianDb,quality);
-        },token);
+        var result=await Task.Run(()=>AnalyzeSweep(sweep,captured,token),token);
         token.ThrowIfCancellationRequested();
         return result;
+    }
+
+    private static SweepReport AnalyzeSweep(ListenSweep sweep,float[] captured,CancellationToken token)
+    {
+        var points=sweep.Analyze(captured,token);
+        var quality=new SweepReport.Evidence(sweep.Smoothed,sweep.Margins,
+            20*Math.Log10(captured.Max(Math.Abs)),sweep.MedianDb,sweep.WaterfallDb);
+        return SweepReport.Read(points,sweep.BassTailDb,sweep.Decay,sweep.MedianDb,quality);
+    }
+
+    private string? sweepFile;
+    private CancellationTokenSource? readingFile;
+
+    // One virtual capsule. Combining the channels here could erase a real
+    // pressure difference. Neither the live routes nor mic calibration apply.
+    internal async Task OpenSweepFile(string path)
+    {
+        sweepFile=Path.GetFileName(path);
+        using var job=new CancellationTokenSource();
+        readingFile=job;
+        var token=job.Token;
+        try
+        {
+            var result=await Task.Run(()=>
+            {
+                var (samples,rate)=Acoustics.StudioAudio.Read(path,0);
+                token.ThrowIfCancellationRequested();
+                var recorded=Array.ConvertAll(samples,x=>(float)x);
+                var pass=AnalyzeSweep(new ListenSweep(rate),recorded,token);
+                var trace=new SampleTape(rate);
+                trace.Append(recorded);
+                return (trace,pass);
+            },token);
+            if (disposed) return;
+            Plan=new ListenPlan(Gain:36,Range:70);
+            Load(result.trace);
+            FitSweep();
+            ShowReport(new StereoSweepReport(result.pass));
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException)
+        {
+            error=ex.Message;
+        }
+        finally
+        {
+            readingFile=null;
+            if (!disposed) redraw();
+        }
     }
 
     private string SweepStatus()

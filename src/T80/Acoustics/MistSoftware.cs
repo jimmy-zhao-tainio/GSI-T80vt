@@ -12,6 +12,7 @@ internal static class MistSoftware
         var r = f.Right / f.Scale;
         var u = f.Up / f.Scale;
         var d = f.Eye;
+        var center = f.Center;
         float gain = f.Gain;
         float k = MathF.PI * f.Plan.Mode;
         float cp = MathF.Cos(f.Phase), sp = MathF.Sin(f.Phase) * f.Sense;
@@ -23,7 +24,7 @@ internal static class MistSoftware
             int y = j * stride;
             for (int x = 0; x < f.Volume.Width; x += stride)
             {
-                var o = .5f * ((2 * x + stride - f.Volume.Width) * r - (2 * y + stride - f.Volume.Height) * u);
+                var o = (x + .5f * stride - center.X) * r - (y + .5f * stride - center.Y) * u;
                 var a = (-new Vector3(.5f) - o) * inv;
                 var b = (new Vector3(.5f) - o) * inv;
                 var lo = Vector3.Min(a, b);

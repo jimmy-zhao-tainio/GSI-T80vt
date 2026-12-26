@@ -14,7 +14,7 @@ public sealed class StlView : IDisposable
     private Bitmap? frame;
     private int[]? pixels;
     private Quaternion rotation;
-    private double zoom, panX, panY;
+    private readonly ModelNavigation navigation = new();
     private bool dirty, disposed;
 
     public int TriangleCount => mesh.TriangleCount;
@@ -32,8 +32,7 @@ public sealed class StlView : IDisposable
     public void Reset()
     {
         rotation = Quaternion.Identity;
-        panX = panY = 0;
-        zoom = 1;
+        navigation.Reset();
         dirty = true;
     }
 
@@ -47,15 +46,13 @@ public sealed class StlView : IDisposable
 
     public void Pan(int dx, int dy)
     {
-        panX = Math.Clamp(panX + dx, -1_000_000, 1_000_000);
-        panY = Math.Clamp(panY + dy, -1_000_000, 1_000_000);
+        navigation.Pan(dx, dy);
         dirty = true;
     }
 
     public void Zoom(double wheelNotches)
     {
-        if (!double.IsFinite(wheelNotches)) return;
-        zoom = Math.Clamp(zoom * Math.Exp(.10 * wheelNotches), .05, 64);
+        navigation.Zoom(wheelNotches);
         dirty = true;
     }
 
@@ -72,10 +69,10 @@ public sealed class StlView : IDisposable
         // Rotate about the original center, not the camera.
         view.Translation = new Vector3(0, 0, -distance);
         var projection = Matrix4x4.CreatePerspectiveFieldOfView(2 * MathF.Atan(halfAngle), aspect, .005f, 50f);
-        projection.M22 = (float)zoom * Math.Min(1, aspect) / halfAngle;
+        projection.M22 = (float)navigation.Scale * Math.Min(1, aspect) / halfAngle;
         projection.M11 = projection.M22 / aspect;
-        projection.M31 = (float)(-2 * panX / size.Width);
-        projection.M32 = (float)(2 * panY / size.Height);
+        projection.M31 = -2 * navigation.Offset.X / size.Width;
+        projection.M32 = 2 * navigation.Offset.Y / size.Height;
         return (view, projection);
     }
 

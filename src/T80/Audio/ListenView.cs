@@ -196,6 +196,14 @@ internal sealed partial class ListenView(Action redraw,IListenDevice? capture=nu
     internal override void Key(Keys key)
     {
         if (EnteringBand) { BandKey(key); return; }
+        if (sweepFile!=null)
+        {
+            // A file stays an inspection, including after a failed read and
+            // in the spectrogram. Never enter setup, capture or audition.
+            if (Report==null) return;
+            if (key is Keys.F or Keys.W or Keys.T or Keys.S) { MeasurementKey(key); return; }
+            if (ShowResponse || key is Keys.Space or Keys.A or Keys.P) return;
+        }
         if (measuring && MeasurementKey(key)) return;
         switch (key)
         {
@@ -234,6 +242,7 @@ internal sealed partial class ListenView(Action redraw,IListenDevice? capture=nu
     {
         if (disposed) return;
         disposed = true;
+        readingFile?.Cancel();
         BeforeEdit();
         audio.Dispose();
         generator.Dispose();

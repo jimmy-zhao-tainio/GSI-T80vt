@@ -16,7 +16,7 @@ internal sealed partial class StudioView
         Update();
         int cell=font.CellWidth, row=font.CellHeight;
         int w=area.Width;
-        int readRows=probe && outline!=null && area.Height>=row*5 ? (scene!.Field.Diffracting || w>=128*cell?1:2) : 0;
+        int readRows=probe && outline!=null && area.Height>=row*5 ? (scene!.Field.PointSampling || w>=128*cell?1:2) : 0;
         int h=area.Height-(1+readRows)*row;
         var rect=new Rectangle(area.X,area.Y,w,h);
         font.Fill(new(area.X,area.Y,w,h+readRows*row),VgaSurface.Black);
@@ -34,7 +34,7 @@ internal sealed partial class StudioView
             var slice=panel==0 || sw<cell || sh<cell ? Rectangle.Empty : new Rectangle(w-(panel+sw)/2,row/2,sw,sh);
             if (!slice.IsEmpty) { section=slice; section.Offset(rect.Location); }
             var view=new StudioCamera(new(0,0,port,h),slice,new((float)b.X,(float)b.Y,(float)b.Z),
-                yaw,pitch,zoom,MathF.Pow(10,gain/20f));
+                yaw,pitch,(float)Navigation.Scale,MathF.Pow(10,gain/20f),Navigation.Offset);
             int at=volume?.Frame??frame;
             if (volume is { } v)
             {
@@ -77,7 +77,7 @@ internal sealed partial class StudioView
                 ? FormattableString.Invariant($"  -> {1000d*frame/field.Rate:F2} ms") : "";
             string renderer=software?"CPU":"GL";
             string head;
-            if (field.Diffracting)
+            if (field.PointSampling)
             {
                 // Long calculations should be visible even on short status lines.
                 if (sampling!=null) motion="MIC";
@@ -88,7 +88,9 @@ internal sealed partial class StudioView
                 }
                 int size=volume==null ? Resolution : Math.Max(volume.Nx,Math.Max(volume.Ny,volume.Nz));
                 string pending=samplingCloud!=null && size!=Resolution ? $"->{Resolution}" : "";
-                head=$"EDGE 1  {motion}  {size}{pending}  {time}{target}  {position}";
+                string mode=field.Curves!=null ? $"CURVE 1  {field.Curves.Pitch*1000:G3}mm" :
+                    field.Diffracting?"EDGE 1":"FIR";
+                head=$"{mode}  {motion}  {size}{pending}  {time}{target}  {position}";
             }
             else
             {
@@ -108,7 +110,7 @@ internal sealed partial class StudioView
                     status=FormattableString.Invariant($"MID  {1000d*at/field.Rate:F3} ms  P {r.Pressure:G4} Pa  V {r.Velocity.X:G3} {r.Velocity.Y:G3} {r.Velocity.Z:G3} m/s  E {r.Energy:G4} J/m3");
                 }
             }
-            if (!field.Diffracting) status+=target;
+            if (!field.PointSampling) status+=target;
             if (output!=null) status="PLAY  "+status;
         }
         font.Fill(new(area.Left,area.Bottom-row,w,row),VgaSurface.White);
@@ -120,7 +122,7 @@ internal sealed partial class StudioView
         // Evaluate the physical field at the exact midpoint. Never sample
         // the display texture or substitute the arithmetic channel average.
         var point=Pair.Center;
-        if (field.Diffracting)
+        if (field.PointSampling)
         {
             if (pressureText==null && pressureProbe==null)
             {

@@ -75,6 +75,31 @@ public sealed class ShellIntegrationTests
     }
 
     [Fact]
+    public async Task ListenSweepFilePassesOneLiteralWavWithoutADeviceRequest()
+    {
+        var requests = new ConcurrentQueue<ViewRequest>();
+        using var pipe = new ViewPipe(requests.Enqueue);
+        var shell = Shell.PowerShell(pipe.Name, noProfile: true);
+        var temp = Directory.CreateTempSubdirectory("Listen virtual ");
+        try
+        {
+            string path = Path.Combine(temp.FullName, "seat [1] $(3).wav");
+            File.WriteAllBytes(path, []);
+            await RunShell(shell, temp.FullName, pipe, new TerminalScreen(100, 30), """
+                listen -SweepFile '.\seat [1] $(3).wav'
+                try { listen -SweepFile '.\missing.wav'; exit 1 } catch {}
+                try { listen -SweepFile '.\seat [1] $(3).wav' -Sweep } catch { exit 17 }
+                exit 1
+                """);
+            var request = Assert.Single(requests);
+            Assert.Equal(path,request.SweepFile);
+            Assert.Null(request.Listen);
+            Assert.Empty(request.Paths);
+        }
+        finally { temp.Delete(true); }
+    }
+
+    [Fact]
     public async Task ListenExplicitlyChoosesPlaybackMicrophoneOrCalibration()
     {
         var requests = new ConcurrentQueue<ViewRequest>();
