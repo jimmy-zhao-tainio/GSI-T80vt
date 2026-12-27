@@ -59,7 +59,7 @@ internal sealed partial class ListenView
 
     internal void Wheel(Point point, double steps, bool horizontal, Keys modifiers)
     {
-        if (ShowResponse || SettingUp || measurement != null || field.Width < 2) return;
+        if (ShowingTone || ShowResponse || SettingUp || measurement != null || field.Width < 2) return;
         // A webview may already have converted Shift+wheel to deltaX.
         if (horizontal && (modifiers & Keys.Shift) == 0) { Freeze(); Pan(-.06 * steps, 0); return; }
         double factor = Math.Pow(2, -Math.Clamp(steps, -15, 15) / 3);
@@ -102,16 +102,30 @@ internal sealed partial class ListenView
         {
             if (setupBounds.Contains(point) && !twice)
             {
-                var key=((point.Y-setupBounds.Top)*4/setupBounds.Height) switch
+                int line=(point.Y-setupBounds.Top)*5/setupBounds.Height;
+                if (line==4)
+                {
+                    if (signalChoices.Count==0) CycleTest(right?-1:1);
+                    else foreach (var choice in signalChoices)
+                        if (choice.Bounds.Contains(point)) { SelectTest(choice.Signal); break; }
+                    return;
+                }
+                var key=line switch
                 {
                     0=>Keys.O, 1=>Keys.M, 2=>Keys.C, _=>Keys.B
                 };
+                if (RawTest && key == Keys.C)
+                {
+                    if (Signal is Stimulus.Tone or Stimulus.Burst) CycleFrequency(right ? -1 : 1);
+                    return;
+                }
+                if (RawTest && key == Keys.B && right) { driveChannel=(driveChannel+2)%3; return; }
                 if (key==Keys.B) MeasurementKey(key);
                 else if (!right || key!=Keys.C) ConfigureSweep(key,right?-1:1);
             }
             return;
         }
-        if (ShowResponse || measurement != null) return;
+        if (ShowingTone || ShowResponse || measurement != null) return;
         CancelGesture();
         if (spectrum.Contains(point))
         {
@@ -128,7 +142,7 @@ internal sealed partial class ListenView
 
     internal void Drag(Point point, Point last, bool right)
     {
-        if (ShowResponse || SettingUp || measurement != null) return;
+        if (ShowingTone || ShowResponse || SettingUp || measurement != null) return;
         if (bandStart != null) bandEnd = Math.Clamp(point.Y, field.Top, field.Bottom - 1);
         else if (right && field.Width > 0 && !listening)
             Pan((last.X - point.X) / (double)field.Width, (point.Y - last.Y) / (double)field.Height);

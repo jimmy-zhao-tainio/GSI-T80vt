@@ -72,6 +72,9 @@ internal sealed partial class ListenView
         // The output callback and capture tail end the run. Key repeat
         // must not interrupt the sweep. Leaving the view still aborts it.
         if (measurement!=null) return true;
+        if (SettingUp && key is Keys.G or Keys.Add or Keys.Subtract or Keys.OemMinus or Keys.Oemplus
+            or Keys.OemOpenBrackets or Keys.OemCloseBrackets) return false;
+        if (RawTest && key == Keys.C) return true;
         if (key==Keys.I && Report!=null)
         {
             if (ShowingInference) CloseInference();
@@ -82,14 +85,20 @@ internal sealed partial class ListenView
             CloseInference();
         switch (key)
         {
-            case Keys.L when SettingUp:
+            case Keys.L when SettingUp && !RawTest:
                 SweepStartHz=SweepStartHz==20?10:20;
+                return true;
+            case Keys.F when SettingUp && Signal is Stimulus.Burst or Stimulus.Tone:
+                CycleFrequency(1);
+                return true;
+            case Keys.B when SettingUp && RawTest:
+                driveChannel=(driveChannel+1)%3;
                 return true;
             case Keys.B when SettingUp:
                 CombinedOnly=!CombinedOnly;
                 return true;
             case Keys.R: case Keys.M: case Keys.O: case Keys.C:
-            case Keys.Delete when Report==null:
+            case Keys.Delete when Report==null && !RawTest:
                 ConfigureSweep(key);
                 return true;
             case Keys.Space:
@@ -130,7 +139,7 @@ internal sealed partial class ListenView
                 probe=null;
                 return true;
             case Keys.D0 when !ShowResponse: FitSweep(listening?9:null); return true;
-            default: return Report==null || ShowResponse;
+            default: return SettingUp || ShowResponse || ShowingTone;
         }
     }
 
@@ -140,7 +149,7 @@ internal sealed partial class ListenView
         StopSound();
         CancelGesture();
         MicCalibration? calibration;
-        try { calibration=route!.Prepare(); }
+        try { calibration=route!.Prepare(calibrate: !RawTest); }
         catch (Exception e) when (SetupError(e))
         {
             Ready(e.Message);
@@ -154,7 +163,7 @@ internal sealed partial class ListenView
         {
             // Keep each capture separate, including its quiet floor and tail.
             // Publish only after the requested sequence succeeds.
-            int count=CombinedOnly?1:3;
+            int count=RawTest || CombinedOnly ? 1 : 3;
             var tapes=new SampleTape[count];
             var reports=new SweepReport[count];
             ListenSweep? sweep=null;
@@ -167,9 +176,28 @@ internal sealed partial class ListenView
                 Start();
                 if (!listening) throw new IOException(error??"Microphone unavailable");
                 if (pass>0 && Rate!=tapes[0].Rate) throw new IOException("Microphone sample rate changed");
-                FitSweep(9);
+                FitSweep(RawTest ? 6 : 9);
+                if (RawTest)
+                {
+                    int rate = Rate;
+                    var drive = await Task.Run(() => ListenStimulus.Create(Signal, rate, TestHz), token);
+                    token.ThrowIfCancellationRequested();
+                    var take = await CapturePass(drive, driveChannel, route.Output!.Id, token);
+                    token.ThrowIfCancellationRequested();
+                    if (take.Length == 0) throw new IOException("No microphone packets");
+                    phase = "ANALYZE";
+                    var reading = await Task.Run(() => ListenReading.Measure(take, rate, emission, Signal, TestHz), token);
+                    token.ThrowIfCancellationRequested();
+                    Reading = reading;
+                    sweepPeak = reading.Peak;
+                    TestHeld = true;
+                    phase = "HOLD";
+                    return;
+                }
                 sweep??=new ListenSweep(Rate,calibration,SweepStartHz);
-                reports[pass]=await MeasurePass(sweep,CombinedOnly?2:pass,route.Output!.Id,token);
+                var captured=await CapturePass(sweep.Signal,CombinedOnly?2:pass,route.Output!.Id,token);
+                phase="ANALYZE";
+                reports[pass]=await Task.Run(()=>AnalyzeSweep(sweep,captured,token),token);
                 token.ThrowIfCancellationRequested();
                 tapes[pass]=tape;
             }
@@ -180,7 +208,7 @@ internal sealed partial class ListenView
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
         catch (Exception ex) when (ex is IOException or ArgumentException or TimeoutException)
         {
-            error=TakeName(channel)+ "  "+(ex is TimeoutException ? "Sweep output timeout" : ex.Message);
+            error=(RawTest ? Signal.Label() : TakeName(channel))+ "  "+(ex is TimeoutException ? "Output timeout" : ex.Message);
             phase="STOP";
         }
         finally
@@ -192,14 +220,33 @@ internal sealed partial class ListenView
                 generator.Stop();
                 audio.Stop();
                 FitSweep();
+                if (TestHeld) FrameCapture();
                 redraw();
             }
+        }
+    }
+
+    private void FrameCapture()
+    {
+        // Start on the transient, retaining the entire lead and tail for 0, pan and export.
+        if (Signal is Stimulus.Pulse or Stimulus.Burst && Reading?.Issue == null)
+        {
+            SetTime(capturePeak - Rate * .0625, Rate * .375);
+            if (Signal == Stimulus.Pulse) Plan = Plan with { Size = 512 };
+        }
+        if (Signal == Stimulus.Tone || Signal == Stimulus.Burst && TestHz <= 250)
+        {
+            Plan = Plan with { Size = 8192 };
+            upper = Scale(Math.Min(Nyquist, TestHz * 6));
         }
     }
 
     private void ClearMeasurement()
     {
         ClearInference();
+        TestHeld=false;
+        toneTrace=false;
+        Reading=null;
         Stereo=null;
         takes=[];
         showTrace=false;
@@ -207,7 +254,7 @@ internal sealed partial class ListenView
         channel=0;
     }
 
-    private async Task<SweepReport> MeasurePass(ListenSweep sweep,int pass,string outputId,CancellationToken token)
+    private async Task<float[]> CapturePass(float[] signal,int pass,string outputId,CancellationToken token)
     {
         var clock=Stopwatch.StartNew();
         while (tape.End<Rate*.70)
@@ -218,8 +265,9 @@ internal sealed partial class ListenView
         token.ThrowIfCancellationRequested();
         if (!tape.Slice(0,tape.End).Any(x=>x!=0)) throw new IOException("Microphone silent");
         var ended=new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
-        phase="SWEEP";
-        generator.PlaySweep(StereoSweep(sweep.Signal,pass),Rate,reason=>ended.TrySetResult(reason),outputId);
+        phase=RawTest ? "PLAY" : "SWEEP";
+        emission=checked((int)tape.End);
+        generator.PlaySweep(StereoSweep(signal,pass),Rate,reason=>ended.TrySetResult(reason),outputId);
         var failure=await ended.Task.WaitAsync(TimeSpan.FromSeconds(10),token);
         if (failure!=null) throw new IOException(failure);
         phase="TAIL";
@@ -228,11 +276,7 @@ internal sealed partial class ListenView
         audio.Stop();
         listening=false;
         FitSweep();
-        phase="ANALYZE";
-        var captured=tape.Slice(0,tape.End);
-        var result=await Task.Run(()=>AnalyzeSweep(sweep,captured,token),token);
-        token.ThrowIfCancellationRequested();
-        return result;
+        return tape.Slice(0,tape.End);
     }
 
     private static SweepReport AnalyzeSweep(ListenSweep sweep,float[] captured,CancellationToken token)
@@ -290,9 +334,13 @@ internal sealed partial class ListenView
     private string SweepStatus()
     {
         string mode=Report!=null ? "SPECTRUM" : phase;
+        string gain=$"  {Plan.Gain:+0.#;-0.#;0} dB VIEW";
         string peak=peakDb> -110 ? $"   {peakHz:0} Hz   {peakDb:0.0} dBFS" : "";
+        if (SettingUp && RawTest) return $"{Signal.Label()}  {mode}  -36 dBFS OUT{gain}";
+        if (RawTest) return $"{TestLabel}  {mode}  {Channels[driveChannel]}  -36 dBFS OUT{gain}";
         string routing=CombinedOnly?"L+R ONLY":measurement!=null?$"{channel+1}/3  {Channels[channel]}" :
             Report!=null?Channels[channel]:"L  R  L+R";
-        return $"MIC  {mode}  {routing}  {SweepStartHz}-{SweepHigh:0} Hz  -36 dBFS OUT{peak}";
+        if (SettingUp) return $"SWEEP  {mode}  {SweepStartHz}-{SweepHigh:0} Hz  -36 dBFS OUT{gain}";
+        return $"MIC  {mode}  {routing}  {SweepStartHz}-{SweepHigh:0} Hz  -36 dBFS OUT{gain}{peak}";
     }
 }

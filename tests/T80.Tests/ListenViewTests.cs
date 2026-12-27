@@ -27,6 +27,67 @@ public sealed class ListenViewTests
         Assert.Equal(new float[] { 12344, 12345, 0, 0 }, window);
     }
 
+    private sealed class TestInput(ListenSource expected) : IListenDevice
+    {
+        internal Action<float[]>? Receive;
+        public int Start(ListenSource source, Action<float[]> receive, Action<string> error, string? endpointId = null)
+        {
+            Assert.Equal(expected, source);
+            Receive = receive;
+            return 48000;
+        }
+
+        public void Stop() => Receive = null;
+        public void Dispose() => Stop();
+        public void Play(float[] mono, int rate, Action<string?> ended, string? endpointId = null) => throw new InvalidOperationException();
+        public void PlaySweep(float[] stereo, int rate, Action<string?> ended, string endpointId) => throw new InvalidOperationException();
+    }
+
+    [Theory]
+    [InlineData(960, false)]
+    [InlineData(400, false)]
+    [InlineData(960, true)]
+    [InlineData(400, true)]
+    public void LiveSpectrumStaysOnTheSignalUntilHold(int width, bool mic)
+    {
+        var source = mic ? ListenSource.Mic : ListenSource.Playback;
+        using var audio = new TestInput(source);
+        using var view = new ListenView(() => { }, audio);
+        using var screen = new VgaSurface(new Size(width, 432), 1);
+        var bounds = new Rectangle(Point.Empty, screen.Size);
+        view.Open(source);
+        view.Draw(screen, bounds);
+        var history = new Point(view.Field.Width / 2, view.Field.Top + 10);
+        view.Probe(history);
+        Assert.True(view.FrameAt(history.X) < 0);
+        // The pointer is over unrecorded history. The current 1500 Hz
+        // signal should still reach the right-hand trace.
+        var signal = Enumerable.Range(0, 24000).Select(i => (float)(.5 * Math.Sin(Math.Tau * i / 32))).ToArray();
+        audio.Receive!(signal);
+        view.Draw(screen, bounds);
+        bool Visible()
+        {
+            var trace = view.Spectrum;
+            Assert.True(trace.Width > 0);
+            for (int y = trace.Top; y < trace.Bottom; y++)
+                if (Math.Abs(view.HzAt(y) - 1500) < 100)
+                    for (int x = trace.Left + trace.Width / 2; x < trace.Right; x++)
+                        if ((screen.Pixels[y * width + x] & 255) > 90) return true;
+            return false;
+        }
+        Assert.True(Visible());
+        view.Key(Keys.Space);
+        Assert.Null(audio.Receive);
+        Render(view, screen);
+        Assert.False(Visible());
+        view.Key(Keys.Space);
+        audio.Receive!(signal);
+        view.Draw(screen, bounds);
+        Assert.True(Visible());
+        var samples = Convert.FromBase64String(view.AudioInput().Samples);
+        Assert.Equal(signal.Concat(signal), MemoryMarshal.Cast<byte, float>(samples).ToArray());
+    }
+
     private static SampleTape Tone()
     {
         var tape = new SampleTape(8192);

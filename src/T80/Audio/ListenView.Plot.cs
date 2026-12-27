@@ -26,6 +26,11 @@ internal sealed partial class ListenView
 
     private void ResetPlot()
     {
+        seen = default;
+        waveformEnd = 0;
+        waveCache = default;
+        waveformPeak = heldPeak = 0;
+        heldRms = 0;
         geometry = default;
         history = [];
         historyFrames = [];
@@ -133,8 +138,11 @@ internal sealed partial class ListenView
             if (Stopwatch.GetTimestamp() >= deadline && x > 0) { rebuilding = true; break; }
         }
 
+        // A brief impulse occupies a fraction of the window. Keep its weaker
+        // bins visible while retaining the same absolute floor and ceiling.
+        double gamma = TestHeld && Signal == Stimulus.Pulse ? .82 : 1.65;
         for (int i = 1; i < palette.Length; i++)
-            palette[i] = (byte)(255 * Math.Pow(Brightness((i - 255) * .5), 1.65));
+            palette[i] = (byte)(255 * Math.Pow(Brightness((i - 255) * .5), gamma));
         for (int x = 0; x < w; x++)
         {
             long stamp = origin + x;
@@ -147,7 +155,9 @@ internal sealed partial class ListenView
 
     private void Trace(VgaSurface font, long sample)
     {
-        Analyze(sample);
+        if (Reading?.MeanSpectrum is { } mean && mean.Length == bins.Length &&
+            probe == null && Selection == null && !playing) mean.CopyTo(bins, 0);
+        else Analyze(sample);
         fundamental = pinnedHz > 0 ? pinnedHz : Spectral.Fundamental(bins, Rate);
         peakDb = -144;
         peakHz = 0;
@@ -193,10 +203,10 @@ internal sealed partial class ListenView
         font.Fill(area, Black);
         int row = font.CellHeight, cell = font.CellWidth;
         if (area.Width < 14 * cell || area.Height < 5 * row || disposed) return;
-        if (focused && !Sweeping) area = DrawListenKeys(font, area);
         setupBounds=Rectangle.Empty;
         if (ShowingInference) { DrawInference(font,area); return; }
         if (ShowResponse) { DrawResponse(font,area); return; }
+        if (ShowingTone) { DrawTone(font,area); return; }
         if (sweepFile!=null && Report==null)
         {
             int y=area.Bottom-row;
@@ -205,15 +215,20 @@ internal sealed partial class ListenView
             font.Print($" SIM CH1  {state}  {sweepFile}",area.Left,y,area.Width,Black,White);
             return;
         }
-        if (SettingUp && area.Height>=9*row)
+        if (SettingUp && area.Height>=10*row)
         {
             DrawSetup(font,area);
             area=Rectangle.FromLTRB(area.Left,setupBounds.Bottom+row/2,area.Right,area.Bottom);
         }
         if (Span == 0) Fit(12);
         int gutter = 6 * cell;
-        int side = area.Width >= 56 * cell ? area.Width * 23 / 100 : 0;
-        int wave = Sweeping && area.Height >= 10 * row ? area.Height / 5 : 0;
+        int side = area.Width >= 36 * cell ? area.Width * 23 / 100 : 0;
+        bool held = TestHeld || (!measuring && !Sweeping && sweepFile == null && input != ListenSource.Demo &&
+            !listening && tape.End > tape.First && anchor == null);
+        int wave = Sweeping && area.Height >= 10 * row ? area.Height / 5 :
+            held && area.Height >= 12 * row ? Math.Min(area.Height / 3, (TestHeld ? 6 : 4) * row) : 0;
+        if (held && side > 0 && area.Width >= 44 * cell)
+            side = Math.Max((area.Width >= 54 * cell ? 18 : 15) * cell, side);
         field = new(area.Left, area.Top, area.Width - side - gutter, area.Height - row * 2 - wave);
         spectrum = new(area.Right - side, field.Top, side, field.Height);
         if (listening)
@@ -232,11 +247,28 @@ internal sealed partial class ListenView
             return;
         }
         long playhead = Math.Min(sounding.End, sounding.Start + (long)(playClock.Elapsed.TotalSeconds * Rate * Plan.Speed));
-        long point = playing ? playhead : probe is { } p && field.Contains(p) ? FrameAt(p.X) :
-            listening ? to : Selection is { } s ? (s.Start + s.End) / 2 : (from + to) / 2;
+        // A stationary pointer can sit over seconds of empty history at
+        // startup. Only scrub the spectrum once the capture is on hold.
+        long point = playing ? playhead : listening ? to :
+            probe is { } p && field.Contains(p) ? FrameAt(p.X) :
+            Selection is { } s ? (s.Start + s.End) / 2 :
+            TestHeld && capturePeak >= from && capturePeak < to ? capturePeak :
+            (Math.Max(tape.First,from) + to) / 2;
         Trace(font, point);
         Markers(font, playhead);
         Scales(font);
+        if (held && wave > 0)
+        {
+            if (!TestHeld) HeldLevels();
+            int bottom = area.Bottom - row;
+            DrawWavePanel(font, bottom, wave);
+            if ((playing || probe is { } pos && field.Contains(pos)) && point >= from && point <= to)
+                font.Fill(new((int)Math.Round(X(point)),bottom-wave,font.Scale,wave),Dim);
+            if (Selection is { } selected)
+                foreach (long at in new[] { selected.Start, selected.End })
+                    if (at >= from && at <= to)
+                        font.Fill(new((int)Math.Round(X(at)),bottom-wave,font.Scale,wave),White);
+        }
         Status(font, area, point);
     }
 }

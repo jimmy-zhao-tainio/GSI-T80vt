@@ -109,9 +109,8 @@ public sealed class ListenSweepFileTests
                 var plot = view.Field;
                 view.Key(Keys.F1);
                 view.Draw(screen,new(Point.Empty,screen.Size));
-                Assert.True(view.Field.Bottom < plot.Bottom);
+                Assert.Equal(plot, view.Field);
                 Assert.Same(fit, view.Inference);
-                view.Key(Keys.F1);
                 view.Key(Keys.I);
                 Assert.False(view.ShowingInference);
                 Assert.Same(report,view.Report);

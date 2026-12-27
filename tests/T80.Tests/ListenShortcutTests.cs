@@ -6,54 +6,36 @@ namespace T80.Tests;
 public sealed class ListenShortcutTests
 {
     [Fact]
-    public void StripKeepsWholePairsAndTheWayBack()
+    public void StatusUsesOnlyWholeShortcutsAndLeavesTheFullPlotInPlace()
     {
-        const string full = "I Inference  W Decay view  S Spectrogram";
-        const string compact = "I Inference  W Decay  S Sweep";
-        foreach (bool open in new[] { false, true })
-        {
-            string suffix = open ? "F1 Hide  Q Back" : "F1 Help  Q Back";
-            string[] choices = ["Q Back", suffix, "I Inference  " + suffix,
-                "I Inference  W Decay  " + suffix, compact + "  " + suffix, full + "  " + suffix];
-            for (int cols = 12; cols <= 160; cols++)
-            {
-                string line = ListenView.FitListenKeys(full, compact, cols, true, open);
-                Assert.Equal(choices.Last(s => s.Length <= cols), line);
-            }
-        }
-    }
-
-    [Theory]
-    [InlineData(Keys.F1)]
-    [InlineData(Keys.K)]
-    public void HelpCanOpenAndCloseWithoutChangingTheSelectedAudio(Keys help)
-    {
-        using var view = new ListenView(() => { }) { HelpKey = help };
+        using var view = new ListenView(() => { });
         view.Open(ListenSource.Demo);
         using var screen = new VgaSurface(new Size(960, 480), 1);
         void Paint() => view.Draw(screen, new Rectangle(Point.Empty, screen.Size));
         Paint();
+        string[] choices = ["", "Space Play", "Space Play  B Band"];
+        for (int n = 0; n <= 120; n++)
+            Assert.Equal(choices.Last(x => x.Length <= n), view.StatusKeys(n));
+
         view.Press(new Point(120, 110), false, false);
         view.Release(new Point(450, 200), false);
         var selected = view.Selection;
         Assert.NotNull(selected);
         var plot = view.Field;
-        view.Key(help);
-        Paint();
-        Assert.True(view.Field.Height < plot.Height);
-        view.Key(help);
-        Paint();
-        Assert.Equal(plot, view.Field);
-        Assert.Equal(selected, view.Selection);
-
-        // Text input owns the keyboard while the frequency band is open.
+        Assert.Equal(screen.Size.Height - 2 * screen.CellHeight, plot.Height);
+        foreach (var key in new[] { Keys.F1, Keys.K })
+        {
+            view.Key(key);
+            Paint();
+            Assert.Equal(plot, view.Field);
+            Assert.Equal(selected, view.Selection);
+        }
         view.Key(Keys.B);
-        view.Key(help);
+        Assert.Empty(view.StatusKeys(120));
         view.Key(Keys.Escape);
-        Paint();
-        Assert.Equal(plot, view.Field);
         view.SetFocus(false);
         Paint();
-        Assert.Equal(plot.Height + screen.CellHeight, view.Field.Height);
+        Assert.Empty(view.StatusKeys(120));
+        Assert.Equal(plot, view.Field);
     }
 }

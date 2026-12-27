@@ -173,8 +173,10 @@ internal sealed partial class ListenView
         font.Fill(new(area.Left,bottom,area.Width,row),White);
         font.Print(status,area.Left,bottom,area.Width,Black,White);
         string cal=sweepFile??(route?.Calibration is { } path?"CAL  "+Path.GetFileName(path):"UNCALIBRATED");
-        if (status.Length+cal.Length+3<=columns)
+        bool showCalibration=status.Length+cal.Length+3<=columns;
+        if (showCalibration)
             font.Print(cal,area.Right-(cal.Length+1)*cell,bottom,cal.Length*cell,Black,White);
+        DrawStatusKeys(font,area,status.Length,showCalibration ? cal.Length+3 : 0);
     }
 
     private static string Level(double db) => double.IsFinite(db)?$"{db:+0.0;-0.0;0.0} dB":"--";

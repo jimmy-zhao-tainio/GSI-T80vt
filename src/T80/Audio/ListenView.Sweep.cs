@@ -12,6 +12,7 @@ internal sealed partial class ListenView
     private bool Sweeping => sweepLabel != null;
     private float sweepPeak;
     private byte[] wavePixels = [];
+    private (long Start, long Length, long End, int W, int H, int Scale) waveCache;
 
     internal void AppendSweep(SweepFrame frame)
     {
@@ -42,18 +43,7 @@ internal sealed partial class ListenView
         long end = tape.End;
         int cell = font.CellWidth, row = font.CellHeight, bottom = area.Bottom - row;
         int cursor = (int)Math.Round(X(end));
-        if (wave > 0)
-        {
-            int middle = bottom - wave / 2;
-            Waveform(font, new Rectangle(field.X, bottom - wave, field.Width, wave));
-            if (spectrum.Width > 0)
-            {
-                int y = middle - row;
-                font.Print("PEAK", spectrum.Left, y, spectrum.Width);
-                string db = sweepPeak > 0 ? $"{20 * Math.Log10(sweepPeak):0.0} dBFS" : "-- dBFS";
-                font.Print(db, spectrum.Left, y + row, spectrum.Width, White);
-            }
-        }
+        DrawWavePanel(font, bottom, wave);
         if (end < to)
         {
             font.Fill(new(cursor, field.Top, font.Scale, field.Height), Dim);
@@ -69,7 +59,25 @@ internal sealed partial class ListenView
         font.Print(info, area.Left, bottom, area.Width, Black, White);
     }
 
-    private void Waveform(VgaSurface font, Rectangle rect)
+    private void DrawWavePanel(VgaSurface font, int bottom, int wave)
+    {
+        int row = font.CellHeight;
+        if (wave > 0)
+        {
+            int middle = bottom - wave / 2;
+            Waveform(font, new Rectangle(field.X, bottom - wave, field.Width, wave), from, Span);
+            if (!Sweeping) DrawReadings(font, bottom-wave, wave);
+            else if (spectrum.Width > 0)
+            {
+                int y = middle - row;
+                font.Print("PEAK", spectrum.Left, y, spectrum.Width);
+                string db = sweepPeak > 0 ? $"{20 * Math.Log10(sweepPeak):0.0} dBFS" : "-- dBFS";
+                font.Print(db, spectrum.Left, y + row, spectrum.Width, White);
+            }
+        }
+    }
+
+    private void Waveform(VgaSurface font, Rectangle rect, long start, long length)
     {
         // Eight subcolumns retain very short transients without turning the
         // upper end of a fast sweep into a solid block. Integrate the spans
@@ -77,22 +85,27 @@ internal sealed partial class ListenView
         const int slices = 8;
         ReadOnlySpan<byte> ink = [0, 71, 100, 122, 141, 158, 173, 187, 200];
         int w = rect.Width, h = rect.Height, mid = h / 2;
+        // A frozen minute of audio need only be reduced once per time range.
+        var cache = (start, length, tape.End, w, h, font.Scale);
+        if (!Sweeping && cache == waveCache) { font.Blit(rect, wavePixels); return; }
+        waveCache = cache;
         if (wavePixels.Length != w * h) wavePixels = new byte[w * h];
         else Array.Clear(wavePixels);
         // Leave the quiet lead-in quiet. A very low noise floor should
         // never fill the strip before the first reference arrives.
         const float minimumPeak = .003981072f; // -48 dBFS
-        float scale = (mid - 4 * font.Scale) / Math.Max(minimumPeak, sweepPeak);
-        int n = (int)((Span + w - 1) / w);
+        float peak = Sweeping || TestHeld ? sweepPeak : waveformPeak;
+        float scale = (mid - 4 * font.Scale) / Math.Max(Sweeping ? minimumPeak : 1e-8f, peak);
+        int n = (int)((length + w - 1) / w);
         Span<float> window = signal.Length >= n ? signal : new float[n];
         Span<int> edges = h <= 1024 ? stackalloc int[h + 1] : new int[h + 1];
         long end = tape.End;
         float last = 0;
         for (int x = 0; x < w; x++)
         {
-            long first = x * Span / w;
+            long first = start + x * length / w;
             if (first >= end) break;
-            int count = (int)((x + 1) * Span / w - first);
+            int count = Math.Max(1, (int)(start + (x + 1) * length / w - first));
             int size = (int)Math.Min(end - first, count);
             tape.Read(first, window[..size]);
             edges.Clear();

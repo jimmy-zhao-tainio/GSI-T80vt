@@ -100,12 +100,12 @@ internal sealed class SweepSetup(string file,Func<SweepDevices> scan)
         Save();
     }
 
-    internal MicCalibration? Prepare()
+    internal MicCalibration? Prepare(bool calibrate=true)
     {
         Refresh();
         if (!MicOnline) throw new IOException("Microphone offline");
         if (!OutputOnline) throw new IOException("Playback device offline");
-        var curve=Calibration is { } path ? MicCalibration.Read(path) : null;
+        var curve=calibrate && Calibration is { } path ? MicCalibration.Read(path) : null;
         Save();
         return curve;
     }

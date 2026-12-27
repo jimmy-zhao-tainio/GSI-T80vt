@@ -79,6 +79,7 @@ internal sealed partial class ListenView
         {
             font.Fill(new(area.Left,bottom,area.Width,row),White);
             font.Print(status+text,area.Left,bottom,area.Width,Black,White);
+            DrawStatusKeys(font,area,status.Length+text.Length);
         }
 
         field=spectrum=Rectangle.Empty;

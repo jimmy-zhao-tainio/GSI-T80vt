@@ -23,7 +23,7 @@ internal sealed record ListenPlan(int Size = 4096, double Gain = 0, double Range
 
 internal readonly record struct Passage(long Start, long End, double Low, double High);
 
-internal sealed partial class ListenView(Action redraw,IListenDevice? capture=null,IListenDevice? output=null,SweepSetup? setup=null) : LiveView("listen", Stock())
+internal sealed partial class ListenView(Action redraw,IListenDevice? capture=null,IListenDevice? output=null,SweepSetup? setup=null,ListenGains? gains=null) : LiveView("listen", Stock())
 {
     private static string Stock()
     {
@@ -32,6 +32,7 @@ internal sealed partial class ListenView(Action redraw,IListenDevice? capture=nu
         return reader.ReadToEnd().ReplaceLineEndings("\n");
     }
 
+    private readonly ListenGains displayGains = gains ?? new ListenGains(null);
     private readonly IListenDevice audio = capture??new PlaybackAudio();
     private SampleTape tape = new(48000);
     private CancellationTokenSource? rendering;
@@ -50,15 +51,13 @@ internal sealed partial class ListenView(Action redraw,IListenDevice? capture=nu
     internal void Open(ListenSource source)
     {
         Fit(12);
-        measuring = source == ListenSource.Sweep;
-        input = measuring ? ListenSource.Mic : source;
-        if (measuring)
+        if (source == ListenSource.Sweep)
         {
-            Plan = new ListenPlan(Gain: 36, Range: 70);
-            route=setup??SweepSetup.Local();
-            ConfigureSweep(Keys.R);
+            BeginTest(Stimulus.Sweep);
             return;
         }
+        input = source;
+        Plan = Plan with { Gain = displayGains.Read(input) };
         if (input == ListenSource.Demo) Load(SampleTape.Calibration());
         else Start();
     }
@@ -195,8 +194,34 @@ internal sealed partial class ListenView(Action redraw,IListenDevice? capture=nu
 
     internal override void Key(Keys key)
     {
+        if (disposed || !focused || Sweeping) return;
         if (EnteringBand) { BandKey(key); return; }
-        if (key == HelpKey) { showKeyHelp = !showKeyHelp; return; }
+        if (key == Keys.S && ToneResult)
+        {
+            StopSound();
+            toneTrace = !toneTrace;
+            probe = null;
+            CancelGesture();
+            return;
+        }
+        if (key == Keys.V && CanSave) { ChooseSave(); return; }
+        if (sweepFile == null && input != ListenSource.Demo && measurement == null)
+        {
+            if (measuring && key == Keys.Back) { ReturnToMonitor(); return; }
+            if (!measuring && key == Keys.M) { SwitchInput(); return; }
+            if (SettingUp && key is Keys.Left or Keys.Right or Keys.T)
+            {
+                CycleTest(key == Keys.Left ? -1 : 1);
+                return;
+            }
+            if ((!measuring || SettingUp || TestHeld) && key is Keys.S or Keys.T)
+            {
+                if (!measuring) beforeTest = PauseMonitor();
+                else BeforeEdit();
+                BeginTest(key == Keys.S ? Stimulus.Sweep : TestHeld ? Signal : Stimulus.Pulse);
+                return;
+            }
+        }
         if (sweepFile!=null)
         {
             // A file stays an inspection, including after a failed read and
@@ -217,13 +242,13 @@ internal sealed partial class ListenView(Action redraw,IListenDevice? capture=nu
             case Keys.P: _ = Audition(false); break;
             case Keys.A: _ = Audition(true); break;
             case Keys.H: Plan = Plan with { Harmonics = !Plan.Harmonics }; pinnedHz = 0; break;
-            case Keys.G: Plan = Plan with { Gain = 0 }; break;
+            case Keys.G: SetGain(0); break;
             case Keys.Subtract:
             case Keys.OemMinus:
-            case Keys.OemOpenBrackets: Plan = Plan with { Gain = Math.Max(-60, Plan.Gain - 3) }; break;
+            case Keys.OemOpenBrackets: SetGain(Plan.Gain - 3); break;
             case Keys.Add:
             case Keys.Oemplus:
-            case Keys.OemCloseBrackets: Plan = Plan with { Gain = Math.Min(60, Plan.Gain + 3) }; break;
+            case Keys.OemCloseBrackets: SetGain(Plan.Gain + 3); break;
             case Keys.Oemcomma:
             case Keys.OemPeriod:
                 if (!listening) StopSound();
@@ -237,6 +262,12 @@ internal sealed partial class ListenView(Action redraw,IListenDevice? capture=nu
             case Keys.D0: Fit(); break;
             case Keys.Z: ZoomSelection(); break;
         }
+    }
+
+    private void SetGain(double db)
+    {
+        Plan = Plan with { Gain = Math.Clamp(db, -60, 60) };
+        if (sweepFile == null) displayGains.Remember(measuring ? ListenSource.Sweep : input, Plan.Gain);
     }
 
     public override void Dispose()

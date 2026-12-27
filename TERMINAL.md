@@ -105,15 +105,17 @@ listen -Sweep
 listen -Demo
 ```
 
-`listen` reads the default Windows multimedia **playback** device through WASAPI loopback. It mixes the channels to mono and keeps the last 60 seconds in memory. All programs playing on that device contribute to the signal. If the shell already defines `listen`, use `Start-T80Listen`.
+Start with `listen`. **M** switches between computer playback and the default Windows microphone. **Space** holds the recording for inspection or resumes capture. **T** opens the test selector. **S** goes straight to sweep setup. **Backspace** returns from a test to the previous input, including a held selection and its zoom.
 
-The bottom row shows the shortcuts for the current view. Press **F1** to expand or hide the guide. In a VS Code tab use **K**. The tab leaves F1 with the command palette.
+`PLAYBACK LIVE` follows the default multimedia playback device through WASAPI loopback. All programs playing on that device contribute to the mono mix. `listen -Mic` starts on `MIC LIVE`. Each input keeps its own last 60 seconds in memory. If the shell already defines `listen`, use `Start-T80Listen`.
 
-`listen -Mic` selects the default Windows multimedia input device. `MIC LIVE` indicates active capture. Press Space for `MIC HOLD` or Q to return to the prompt. The source stays with that block. Starting `listen` again uses playback audio. T80 keeps the record in memory and writes no audio file.
+On hold, the lower strip shows the waveform and full-band peak, RMS and crest factor for the take or the selected time interval. **V** saves that interval, or the whole take, as a new mono float32 WAV at the original rate. The saved samples retain the recorded level and polarity. The frequency selection applies during audition.
+
+LISTEN remembers display gain separately for playback, microphone and tests. `[` and `]` adjust it in 3 dB steps. **G** restores 0 dB. Display gain leaves playback, analysis and the WAV unchanged.
 
 `listen -Demo` opens a twelve-second calibration recording generated in memory. Two sweeps cross a sequence of notes and short broadband pulses. It uses no input device. Draw a rectangle around part of the upper sweep, press **P**, then compare with **A** over the same time interval.
 
-Time runs to the right, with zero at the end of the record. Frequency increases upwards in Hz. The two displays share the frequency scale. Brightness on the left and distance to the right measure the level of a Fourier component. The right trace follows the pointer, playback cursor or live input. A fading contour retains recent peaks during capture. At 48 kHz a 4,096-sample Hann window spans about 85 ms, with 11.72 Hz between bins.
+Time runs to the right, with zero at the end of the record. Frequency increases upwards in Hz. The two displays share the frequency scale. Brightness on the left and distance to the right measure the level of a Fourier component. The right trace follows live input while capturing. Press Space to hold and inspect earlier spectra with the pointer. During audition it follows the playback cursor. A fading contour retains recent peaks during capture. At 48 kHz a 4,096-sample Hann window spans about 85 ms, with 11.72 Hz between bins.
 
 | Control | Operation |
 | --- | --- |
@@ -135,6 +137,26 @@ Time runs to the right, with zero at the end of the record. Frequency increases 
 Wheel up magnifies and wheel down zooms out. When the scale starts at 0 Hz, zoom anywhere in the first 100 Hz to keep zero at the bottom. Frequency adjustments keep live capture running and preserve the time window and any playback selection. Zoom changes the scale. For finer frequency resolution, press F6, increase the FFT `:size` and press F5. The status line shows Hz per bin at high magnification.
 
 A held block remains available in scrollback. Click it to resume inspection. Space appends new samples to the held record, omitting the time spent on hold. Changing sample rate starts a new record. The selected band is resolved to the nearest FFT bins. Short events can extend past a drawn boundary by part of a window.
+
+### Test signals
+
+Press **T**, then click a signal or use Left and Right. Choose the output and microphone with **O** and **M**. **B** cycles both channels, left and right for a single test or switches the sweep pass count. **F** cycles the tone or burst frequency from 63 Hz to 2 kHz. Click a setting to advance or right-click to go back.
+
+**Space** starts the selected test once at −36 dBFS peak per active channel. Check the playback device and amplifier level first. Each test records a quiet lead, the signal and a tail. **Space** on a result repeats the test. **Q** or **Esc** interrupts a run. Use **T** to choose another signal after a single test, **R** from a sweep report or **Backspace** to return to the monitor.
+
+| Signal | Reading |
+| --- | --- |
+| SWEEP | [System response](#system-response), waterfall and inference |
+| PULSE | A 20 ms windowed pulse. The waveform opens on the strongest early event. |
+| BURST | Six cycles under a raised cosine. **F** selects frequency. |
+| WHITE, PINK | Three seconds of repeatable noise. The right trace averages power over two seconds until you point at a time. The readings give RMS levels in three bands and across the full recording bandwidth. |
+| TONE | Two seconds of steady sine with tapered ends. The spectrum shows the captured tone in white and the preceding quiet interval in grey. **S** switches to the raw spectrogram and back. |
+
+Single tests use raw microphone channel 1. **V** saves the take. **0** in the spectrogram fits the complete recording. For a pulse or burst, zero milliseconds marks the largest sample in the first half second after playback was requested. Each RMS reading covers 50 ms from that reference. QUIET measures the preceding half second. A burst can still be playing in the early intervals.
+
+The tone plot marks the one-second analysis interval on the waveform. LISTEN fits the fundamental near the requested frequency and measures harmonics two through five relative to it in dBc. THD is the root sum of their squared amplitudes divided by the fundamental, as a percentage. The spectrum includes the entire playback and recording chain at this level and microphone position. The microphone calibration file applies to sweeps only.
+
+The harmonic check compares each line with the quiet interval, nearby frequencies and disagreement between the two halves of the record. A dash marks an unresolved line. UNRESOLVED withholds THD when the combined harmonic amplitude fails to clear four times the combined uncertainty estimate. Clipping, poor signal margin, insufficient bandwidth or an unstable tone also prevent a reading. The recording remains available for inspection.
 
 ### System response
 
@@ -158,7 +180,7 @@ Place the mic at ear height at the listening position. Stop other playback and s
 
 Click **PASSES** or press **B** in setup to switch between three passes (left, right, then both) and a single L+R pass. The latter shows measured response and decay without individual grades or stereo interference estimates. The choice lasts for the current LISTEN block.
 
-Press **Space** once. LISTEN measures the selected passes. Each pass has a quiet lead-in, a six-second logarithmic sweep at −36 dBFS peak per active channel and a capture tail. Keep the volume, preset and microphone fixed throughout. The sweep starts at 20 Hz by default and ends at 20 kHz or 45% of the input sample rate, whichever is lower. **L** in setup selects a 10 Hz start for this block. This sends an additional octave to the active outputs. Check the range in the status line before pressing Space. Both modes display from 20 Hz. Leave the room quiet through the tail. A reported capture gap or suspected playback underrun stops the sequence. The sweep stops automatically and the result stays on screen. Extra Space presses during the run have no effect. **Q** or **Esc** leaves the view and interrupts a running measurement. Space on a result takes a fresh measurement. **S** switches between the report and the captured spectrogram. Nothing is written to disk.
+Press **Space** once. LISTEN measures the selected passes. Each pass has a quiet lead-in, a six-second logarithmic sweep at −36 dBFS peak per active channel and a capture tail. Keep the volume, preset and microphone fixed throughout. The sweep starts at 20 Hz by default and ends at 20 kHz or 45% of the input sample rate, whichever is lower. **L** in setup selects a 10 Hz start for this block. This sends an additional octave to the active outputs. Check the range in the status line before pressing Space. Both modes display from 20 Hz. Leave the room quiet through the tail. A reported capture gap or suspected playback underrun stops the sequence. The sweep stops automatically and the result stays on screen. Extra Space presses during the run have no effect. **Q** or **Esc** leaves the view and interrupts a running measurement. Space on a result takes a fresh measurement. **S** switches between the report and the captured spectrogram. The recording stays in memory. In the captured spectrogram, **V** saves the current pass or selection.
 
 In a three-pass report press **1** for left, **2** for right or **3** for the stereo comparison. These keys also select the capture in spectrogram view. The default comparison uses a common level reference. Left is solid grey, right dashed and measured L+R white. The waterfall follows the selected pass.
 
