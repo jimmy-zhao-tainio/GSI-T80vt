@@ -240,7 +240,7 @@ internal sealed partial class TerminalWindow : Form
         {
             if (lisp?.Visible == true || vi?.Visible == true) return false;
             canvas.Deselect();
-            var listener = new Audio.ListenView(Invalidate);
+            var listener = new Audio.ListenView(Invalidate) { HelpKey = tab == null ? Keys.F1 : Keys.K };
             canvas.Transcript.InsertLive(listener);
             if (request.SweepFile is { } file) _ = listener.OpenSweepFile(file);
             else if (request.Listen is { } source) listener.Open(source);
@@ -636,7 +636,7 @@ internal sealed partial class TerminalWindow : Form
         {
             if (tile.Live is { } live && key is not (Keys.Enter or Keys.Tab))
             {
-                if (live is Audio.ListenView && key is Keys.Space or Keys.P or Keys.A or Keys.H &&
+                if (live is Audio.ListenView listen && (key == listen.HelpKey || key is Keys.Space or Keys.P or Keys.A or Keys.H or Keys.I) &&
                     (msg.LParam.ToInt64() & (1L << 30)) != 0) return true;
                 if (live is Acoustics.MistDisplay && key is Keys.Space or Keys.R or Keys.F or Keys.I or Keys.M or Keys.P or Keys.E &&
                     (msg.LParam.ToInt64() & (1L << 30)) != 0) return true;

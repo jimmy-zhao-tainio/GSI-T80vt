@@ -23,6 +23,11 @@ public sealed class ListenSweepFileTests
         public void Dispose() { }
     }
 
+    private static async Task WaitForFit(ListenView view)
+    {
+        while(view.Inferring) await Task.Delay(10);
+    }
+
     [Theory]
     [InlineData("sweep-file","relative.wav")]
     [InlineData("sweep-file",@"C:\room\script.lisp")]
@@ -71,7 +76,7 @@ public sealed class ListenSweepFileTests
             using var screen=new VgaSurface(new Size(960,480),1);
             void Exercise()
             {
-                foreach(var k in new[]{Keys.Space,Keys.P,Keys.A,Keys.L,Keys.M,Keys.O,Keys.C,Keys.R,Keys.Delete,Keys.D2})
+                foreach(var k in new[]{Keys.Space,Keys.P,Keys.A,Keys.I,Keys.I,Keys.L,Keys.M,Keys.O,Keys.C,Keys.R,Keys.Delete,Keys.D2})
                     view.Key(k);
                 view.Draw(screen,new(Point.Empty,screen.Size));
                 view.Press(new(75,90),false,false);
@@ -93,7 +98,27 @@ public sealed class ListenSweepFileTests
                 Assert.Equal(61,m.Waterfall.Length);
                 int bin=Enumerable.Range(0,report.Fine.Length).MinBy(i=>Math.Abs(report.Fine[i].Hz-1000));
                 Assert.InRange(m.Waterfall[^1][bin]+m.MedianDb,20*Math.Log10(.02)-.4,20*Math.Log10(.02)+.4);
+                view.Key(Keys.I);
+                Assert.True(view.ShowingInference);
+                await WaitForFit(view).WaitAsync(TimeSpan.FromSeconds(15));
+                var fit=Assert.IsType<ModeFit>(view.Inference);
+                Assert.False(fit.Conclusive); // Discrete echo, outside the oscillator model.
+                Assert.Empty(fit.Modes);
+                Assert.NotEmpty(fit.Bins);
+                view.Draw(screen,new(Point.Empty,screen.Size));
+                var plot = view.Field;
+                view.Key(Keys.F1);
+                view.Draw(screen,new(Point.Empty,screen.Size));
+                Assert.True(view.Field.Bottom < plot.Bottom);
+                Assert.Same(fit, view.Inference);
+                view.Key(Keys.F1);
+                view.Key(Keys.I);
+                Assert.False(view.ShowingInference);
+                Assert.Same(report,view.Report);
+                view.Key(Keys.I);
+                Assert.Same(fit,view.Inference);
                 view.Key(Keys.F);
+                Assert.False(view.ShowingInference);
                 view.Key(Keys.W);
                 view.Key(Keys.T);
                 Assert.True(view.Report!.RoomTarget);

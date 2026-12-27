@@ -223,7 +223,7 @@ internal sealed class Image
         LispLibrary.Load("vi-history");
         vi.Install();
         LispLibrary.Load("weather-api");
-        listening.Install();
+        listening.Install(() => cancellation);
         LispLibrary.Load("listen-api");
     }
 

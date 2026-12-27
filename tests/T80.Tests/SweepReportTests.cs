@@ -236,8 +236,9 @@ public sealed class SweepReportTests : IDisposable
         Assert.Equal(startHz,v.SweepStartHz);
         var readings=v.Report!.Measurement!.Waterfall;
         double drop=readings[20][0]-readings[0][0];
-        if (startHz==10) Assert.InRange(drop,-31,-27);
-        else Assert.InRange(drop,-8,-6);
+        // Both chirps now support the same guarded inverse in a clean loopback.
+        Assert.False(v.Report.Measurement.LimitedDecay);
+        Assert.InRange(drop,-28.57,-28.55);
         Assert.Single(v.Stereo!.Channels);
         Assert.Empty(v.Stereo.Interaction);
         Assert.Empty(v.Stereo.ThirdInteraction);

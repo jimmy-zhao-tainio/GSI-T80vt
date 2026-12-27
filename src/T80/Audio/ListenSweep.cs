@@ -7,6 +7,14 @@ namespace T80.Audio;
 // of the usable bands. The microphone and room are both in the signal path.
 internal sealed class ListenSweep
 {
+    internal enum Inversion { Regularized, ReferenceV1 }
+
+    // Acquisition (startHz) is independent of the inverse transition and
+    // of the bands presented to the operator. Never change the excitation
+    // to get more bandwidth during analysis of an existing recording.
+    private const int GuardLow = 10, GuardHigh = 18, DisplayLow = 20;
+    internal const int LimitedLow = 50;
+    internal bool LimitedDecay { get; private set; }
     private readonly int rate, startHz;
     private readonly MicCalibration? calibration;
     internal double High { get; }
@@ -39,8 +47,11 @@ internal sealed class ListenSweep
         ReadOnlySpan<Complex> spectrum);
 
     internal (double Hz, double Db)[] Analyze(float[] capture, CancellationToken token = default,
-        InspectRow? inspect = null)
+        InspectRow? inspect = null, Inversion inversion = Inversion.Regularized)
     {
+        bool regularized = inversion == Inversion.Regularized;
+        int inverseLow = regularized ? GuardLow : startHz;
+        LimitedDecay = false;
         MedianDb = double.NaN;
         BassTailDb = null;
         Decay = [];
@@ -71,8 +82,8 @@ internal sealed class ListenSweep
         for (int i = 0; i < quiet; i++)
             xform[i] = (float)(capture[i] * (.5 - .5 * Math.Cos(Math.Tau * i / quiet)));
         Forward(xform);
-        calibration?.Correct(xform, rate, token, startHz);
-        int steps = (int)Math.Ceiling(24 * Math.Log2(High / 20));
+        calibration?.Correct(xform, rate, token, inverseLow);
+        int steps = (int)Math.Ceiling(24 * Math.Log2(High / DisplayLow));
         var result = new (double Hz, double Db)[steps + 1];
         var noise = new double[1 + (int)Math.Floor(High * n / rate)];
         for (int k = 0; k < noise.Length; k++) noise[k] = Power(xform[k]);
@@ -84,14 +95,14 @@ internal sealed class ListenSweep
         Forward(yform);
         // Compensate both noise and measurement before summing band powers.
         // Leave the generated reference and the raw recording alone.
-        calibration?.Correct(yform, rate, token, startHz);
+        calibration?.Correct(yform, rate, token, inverseLow);
         var levels = new List<double>();
         var margins = new double[result.Length];
         int bassBands = 0, usableBass = 0;
         for (int i = 0; i <= steps; i++)
         {
-            double hz = 20 * Math.Pow(High / 20, (double)i / steps);
-            double db = Band(hz, 1d / 12, 20, High, out margins[i]);
+            double hz = DisplayLow * Math.Pow(High / DisplayLow, (double)i / steps);
+            double db = Band(hz, 1d / 12, DisplayLow, High, out margins[i]);
             result[i] = (hz, db);
             bool bass = hz is >= 25 and <= 200;
             if (bass) bassBands++;
@@ -117,7 +128,7 @@ internal sealed class ListenSweep
             if (!double.IsFinite(result[first].Db)) continue;
             int last = first;
             while (last < steps && double.IsFinite(result[last + 1].Db)) last++;
-            double lo = first == 0 ? 20 : Math.Sqrt(result[first - 1].Hz * result[first].Hz);
+            double lo = first == 0 ? DisplayLow : Math.Sqrt(result[first - 1].Hz * result[first].Hz);
             double hi = last == steps ? High : Math.Sqrt(result[last].Hz * result[last + 1].Hz);
             for (int i = first; i <= last; i++)
             {
@@ -134,6 +145,34 @@ internal sealed class ListenSweep
             first = last;
         }
 
+        double lambda = 0;
+        if (regularized)
+        {
+            // Tikhonov inverse X*/(|X|^2 + lambda). Scale the penalty to
+            // excitation power, independent of drive level and FFT length.
+            double peakPower = 0;
+            for (int k = 0; k < noise.Length; k++)
+                peakPower = Math.Max(peakPower, Power(xform[k]));
+            lambda = 1e-6 * peakPower;
+
+            // The finite 20 Hz chirp contains energy below its nominal
+            // start. Compare the pressure and expected noise AFTER the
+            // inverse there. A strong 20 Hz response alone cannot clear
+            // this check. On failure keep rumble out of the inverse and
+            // withhold the lower decay readings affected by the new edge.
+            double measured = 0, background = 0;
+            for (int k = (int)Math.Ceiling(GuardLow * (double)n / rate); k * (double)rate / n < DisplayLow; k++)
+            {
+                double power = Power(xform[k]);
+                double weight = Guard(k * (double)rate / n) / (power + lambda);
+                double gain = power * weight * weight;
+                measured += gain * Power(yform[k]);
+                background += gain * noise[k];
+            }
+            LimitedDecay = measured <= 10 * background * capture.Length / (.375 * quiet);
+            if (LimitedDecay) inverseLow = DisplayLow;
+        }
+
         // A loud unrelated sound can pass the noise gate. Require a clear
         // arrival during the available latency interval. Whitening the
         // reference gives bass and treble the same weight per FFT bin.
@@ -142,23 +181,23 @@ internal sealed class ListenSweep
             double hz = Math.Min(k, n - k) * (double)rate / n;
             var x = xform[k]; var y = yform[k];
             xform[k] = default;
-            if (hz < startHz || hz > High) { yform[k] = default; continue; }
-            double norm = Math.Sqrt(Power(x));
+            if (hz < Math.Min(startHz, inverseLow) || hz > High) { yform[k] = default; continue; }
+            double power = Power(x);
+            double norm = Math.Sqrt(power);
             if (norm == 0) { yform[k] = default; continue; }
-            // Conjugating before the forward FFT gives the inverse up to
-            // an overall factor, which cancels in the peak-to-RMS ratio.
-            yform[k] = x * Complex.Conjugate(y) / norm;
-            // Pack two Hermitian spectra H=conj(Y/X) into one transform.
-            // Its real output is the full impulse, its imaginary output
-            // the 25-200 Hz impulse. Taper both at the sweep boundaries.
-            static double Fade(double fraction) => .5 - .5 * Math.Cos(Math.PI * Math.Clamp(fraction, 0, 1));
-            // With a 10 Hz drive, finish the lower taper before the first
-            // displayed band. Keep the 25-200 Hz bass-tail metric unchanged.
+            // Arrival detection always uses the emitted range. Conjugate
+            // for the forward FFT used as an unnormalized inverse.
+            var aligned = x * Complex.Conjugate(y) / norm;
+            yform[k] = hz >= startHz ? aligned : default;
+            // Pack two Hermitian spectra into one transform. Only the
+            // full impulse uses regularization. Preserve the independent
+            // bass-tail filter and the original response/grade calculation.
             double low = Fade((hz - 20) / 5);
-            double edge = startHz == 10 ? Fade((hz - 10) / 8) : low;
+            double edge = inverseLow == GuardLow ? Guard(hz) : low;
             double full = edge * Fade((High - hz) / (.04 * High));
+            if (regularized) full *= power / (power + lambda);
             double bass = low * Fade((230 - hz) / 30);
-            xform[k] = yform[k] * new Complex(full / norm, bass / norm);
+            xform[k] = aligned * new Complex(full / norm, bass / norm);
         }
         Forward(yform);
         double energy = 0, peak = 0;
@@ -178,9 +217,15 @@ internal sealed class ListenSweep
 
         Forward(xform);
         int tail = capture.Length - Signal.Length - arrival;
-        var decay = LocalDecay(xform, arrival, tail, result, token);
-        WaterfallDb = TrailingSpectra(xform, arrival, tail, result, token, inspect);
-        Decay = decay;
+        var decayBands = result;
+        if (LimitedDecay)
+        {
+            decayBands = result.ToArray();
+            for (int i = 0; i < decayBands.Length && decayBands[i].Hz < LimitedLow; i++)
+                decayBands[i].Db = double.NaN;
+        }
+        Decay = LocalDecay(xform, arrival, tail, decayBands, token);
+        WaterfallDb = TrailingSpectra(xform, arrival, tail, decayBands, token, inspect);
 
         // A band-limited impulse rings on both sides. Require the late
         // energy to clear its mirrored pre-arrival floor by at least 6 dB.
@@ -209,7 +254,7 @@ internal sealed class ListenSweep
         {
             margin = double.NaN;
             double side = Math.Pow(2, octaves / 2);
-            double left = Math.Max(20, hz / side), right = Math.Min(High, hz * side);
+            double left = Math.Max(DisplayLow, hz / side), right = Math.Min(High, hz * side);
             double from = Math.Max(lo, left), to = Math.Min(hi, right);
             // Require at least half the available logarithmic width.
             if (to / from < Math.Sqrt(right / left)) return double.NaN;
@@ -274,7 +319,7 @@ internal sealed class ListenSweep
                 if (!double.IsFinite(level)) continue;
                 // Fractional bin overlap avoids empty narrow bands. Weight
                 // by 1/f as the log sweep has equal energy per octave.
-                double lo = Math.Max(20, hz / side) * n / rate;
+                double lo = Math.Max(DisplayLow, hz / side) * n / rate;
                 double hi = Math.Min(High, hz * side) * n / rate;
                 double power = 0;
                 for (int k = (int)(lo + .5); k < hi + .5; k++)
@@ -360,5 +405,7 @@ internal sealed class ListenSweep
         return db;
     }
 
+    private static double Fade(double fraction) => .5 - .5 * Math.Cos(Math.PI * Math.Clamp(fraction, 0, 1));
+    private static double Guard(double hz) => Fade((hz - GuardLow) / (GuardHigh - GuardLow));
     private static double Power(Complex v) => v.Real * v.Real + v.Imaginary * v.Imaginary;
 }

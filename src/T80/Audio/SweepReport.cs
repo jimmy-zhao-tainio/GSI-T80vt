@@ -32,7 +32,7 @@ internal sealed class SweepReport
     internal required int Inside { get; init; }
     internal required int Valid { get; init; }
     internal required double Range { get; init; }
-    internal sealed record Evidence(double[][] Curves, double[] Margins, double PeakDb, double MedianDb, double[][] Waterfall);
+    internal sealed record Evidence(double[][] Curves, double[] Margins, double PeakDb, double MedianDb, double[][] Waterfall, bool LimitedDecay=false);
     internal Evidence? Measurement { get; private init; }
     internal double ReferenceDb { get; init; }
     internal double? BassTailDb { get; init; }

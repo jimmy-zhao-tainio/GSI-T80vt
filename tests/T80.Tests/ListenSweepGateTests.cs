@@ -98,7 +98,7 @@ public sealed class ListenSweepGateTests(ITestOutputHelper output)
             if (ms is 0 or 55 or 60 or 200)
                 output.WriteLine($"sign {sign,2}  {ms,3} ms  signed error {delta:G9}  |e| {Math.Sqrt(error):G9}  |FIELD| {Math.Sqrt(norm):G9}");
         }
-        sweep.Analyze(capture, inspect: Inspect);
+        sweep.Analyze(capture, inspect: Inspect, inversion: ListenSweep.Inversion.ReferenceV1);
         Assert.Equal(61, rows.Count);
         return rows;
     }

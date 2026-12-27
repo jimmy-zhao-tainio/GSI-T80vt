@@ -193,7 +193,9 @@ internal sealed partial class ListenView
         font.Fill(area, Black);
         int row = font.CellHeight, cell = font.CellWidth;
         if (area.Width < 14 * cell || area.Height < 5 * row || disposed) return;
+        if (focused && !Sweeping) area = DrawListenKeys(font, area);
         setupBounds=Rectangle.Empty;
+        if (ShowingInference) { DrawInference(font,area); return; }
         if (ShowResponse) { DrawResponse(font,area); return; }
         if (sweepFile!=null && Report==null)
         {
@@ -203,7 +205,7 @@ internal sealed partial class ListenView
             font.Print($" SIM CH1  {state}  {sweepFile}",area.Left,y,area.Width,Black,White);
             return;
         }
-        if (SettingUp && area.Height>=10*row)
+        if (SettingUp && area.Height>=9*row)
         {
             DrawSetup(font,area);
             area=Rectangle.FromLTRB(area.Left,setupBounds.Bottom+row/2,area.Right,area.Bottom);

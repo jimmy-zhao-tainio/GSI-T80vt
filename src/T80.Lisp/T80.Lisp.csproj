@@ -29,6 +29,7 @@
   <ItemGroup>
     <Compile Include="../T80/Acoustics/StudioCache.cs;../T80/Acoustics/StudioRecording.cs;../T80/Acoustics/AxialPaths.cs;../T80/Acoustics/StudioEstimate.cs" />
     <Compile Include="../T80/Audio/SweepSignal.cs" />
+    <Compile Include="../T80/Audio/ModeInference.cs;../T80/Audio/MicCalibration.cs;../T80/Audio/Spectral.cs" />
     <LispLibrary Include="mist.lisp" />
   </ItemGroup>
   <Import Project="CompileLisp.targets" />

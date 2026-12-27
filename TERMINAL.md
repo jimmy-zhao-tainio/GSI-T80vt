@@ -107,6 +107,8 @@ listen -Demo
 
 `listen` reads the default Windows multimedia **playback** device through WASAPI loopback. It mixes the channels to mono and keeps the last 60 seconds in memory. All programs playing on that device contribute to the signal. If the shell already defines `listen`, use `Start-T80Listen`.
 
+The bottom row shows the shortcuts for the current view. Press **F1** to expand or hide the guide. In a VS Code tab use **K**. The tab leaves F1 with the command palette.
+
 `listen -Mic` selects the default Windows multimedia input device. `MIC LIVE` indicates active capture. Press Space for `MIC HOLD` or Q to return to the prompt. The source stays with that block. Starting `listen` again uses playback audio. T80 keeps the record in memory and writes no audio file.
 
 `listen -Demo` opens a twelve-second calibration recording generated in memory. Two sweeps cross a sequence of notes and short broadband pulses. It uses no input device. Draw a rectangle around part of the upper sweep, press **P**, then compare with **A** over the same time interval.
@@ -164,7 +166,11 @@ In a three-pass report press **1** for left, **2** for right or **3** for the st
 
 **T** switches the grading envelope between FLAT and a ROOM reference rising 3 dB from 160 Hz to 20 Hz, centered over the graded bands. The measured curves stay fixed. Only individual channels receive grades.
 
-The upper waterfall shows trailing spectra every 5 ms, with the direct arrival at the back and 300 ms at the front. Each frequency starts at the measured 1/12-octave level. The time label marks the end of the opening taper. For example, the [60 ms row](docs/listen-sweep-reference.md#the-60-ms-control) gives the signal at 30 ms half weight and reaches full weight at 60 ms. The closing taper covers the last 60 ms of the available tail, up to 500 ms after arrival. Dim late ridges can include noise. The 20 Hz start tapers the recovered impulse from 20 to 25 Hz. The 10 Hz start moves that taper down to 10–18 Hz. In a 48 kHz digital loopback with no reflections, the 20 Hz trace was 7.0 dB down after 100 ms with the default start and 28.6 dB down with the lower start. BASS TAIL retains its own filter in both modes. Point at a ridge to read the time and level. The display is relative, without absolute SPL calibration.
+The [waterfall](docs/listen-waterfall.md) shows trailing spectra every 5 ms, with the direct arrival at the back and 300 ms at the front. Each frequency starts at the measured 1/12-octave level. Point at a ridge to read the time and level. The time label marks the end of the opening taper. The 60 ms row gives the signal at 30 ms half weight and reaches full weight at 60 ms. The closing taper covers the last 60 ms of the available tail, up to 500 ms after arrival. Levels are relative. Late ridges can include noise and filter ringing.
+
+Both sweep starts use a 10–18 Hz transition in the analysis when the recording supports it. **LOW MARGIN  DECAY FROM 50 Hz** means the signal below 20 Hz was too weak relative to background. LISTEN then leaves the low end of the decay plots blank. The response curve retains its own readings. BASS TAIL has a separate filter.
+
+**I** switches between the report and [INFERENCE](docs/listen-inference.md). LISTEN fits a direct arrival and up to two damped oscillations to the signed recording. **1**, **2** and **3** select passes. Grey shows the observation, white the fit and the shaded area the unexplained component. Point at either frequency plot for magnitude and phase. A resolved fit shows the predicted decay below. **0 MODES** means the direct path sufficed. **INCONCLUSIVE** withholds the mode count.
 
 **W** switches to the earlier relative decay view. Each ridge is a measurement of the recovered impulse response, 10 ms after the preceding one, through 300 ms. Time starts at the strongest correlated arrival. Each frequency uses its own initial level as 0 dB. Move the pointer onto a ridge to read its time and relative level alongside the response at that frequency.
 
@@ -176,7 +182,7 @@ Sweep output remains fixed at −36 dBFS peak per active channel. In the capture
 
 In the individual views the lower curve shows relative gain on the same frequency axis. Dots show third-octave estimates from the mean power of the fine bands. Shading marks the reference range. A ring marks a band outside it. The readings on the right name the largest departure in each region. Frequencies below 50 Hz remain visible outside the graded range.
 
-The waterfall uses centered Hann windows of 120 ms below 160 Hz, 60 ms from 160 to 640 Hz and 40 ms above. Adjacent slices overlap. The display spans −64 to +8 dB relative to the initial window. The pointer reads the measured value. Gaps mark unavailable measurements or insufficient separation from background and pre-arrival ringing.
+The relative decay view uses centered Hann windows of 120 ms below 160 Hz, 60 ms from 160 to 640 Hz and 40 ms above. Adjacent slices overlap. The display spans −64 to +8 dB relative to the initial window. The pointer reads the measured value. Gaps mark unavailable measurements or insufficient separation from background and pre-arrival ringing.
 
 **LEFT** and **RIGHT** rate response at this seat, including the microphone, playback chain, speakers and room. T80 uses the shape of [ITU-R BS.1116-3, Fig. 2](https://www.itu.int/dms_pubrec/itu-r/rec/bs/R-REC-BS.1116-3-201502-I%21%21PDF-E.pdf#page=18). It centers the mean of the third-octave levels at 0 dB. The upper limit is +3 dB. The lower limit is −3 dB from 250 Hz to 2 kHz, falling by 2 dB/octave below 250 Hz and 1.5 dB/octave above 2 kHz.
 

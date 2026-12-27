@@ -72,6 +72,14 @@ internal sealed partial class ListenView
         // The output callback and capture tail end the run. Key repeat
         // must not interrupt the sweep. Leaving the view still aborts it.
         if (measurement!=null) return true;
+        if (key==Keys.I && Report!=null)
+        {
+            if (ShowingInference) CloseInference();
+            else if (!playing && rendering==null) OpenInference();
+            return true;
+        }
+        if (ShowingInference && key is Keys.S or Keys.F or Keys.W or Keys.T or Keys.N)
+            CloseInference();
         switch (key)
         {
             case Keys.L when SettingUp:
@@ -91,7 +99,7 @@ internal sealed partial class ListenView
                 return true;
             case >=Keys.D1 and <=Keys.D3 when Report!=null:
                 if (playing || rendering!=null) StopSound();
-                if (CombinedOnly) return true;
+                if (CombinedOnly || ShowingInference && channel==key-Keys.D1) return true;
                 channel=key-Keys.D1;
                 CancelGesture();
                 if (takes.Length!=0)
@@ -99,6 +107,7 @@ internal sealed partial class ListenView
                     Load(takes[channel]);
                     FitSweep();
                 }
+                if (ShowingInference) OpenInference();
                 return true;
             case Keys.F when ShowResponse:
                 smoothing=(smoothing+1)%Stereo!.Profiles.Length;
@@ -164,8 +173,8 @@ internal sealed partial class ListenView
                 token.ThrowIfCancellationRequested();
                 tapes[pass]=tape;
             }
-            ShowReport(CombinedOnly?new StereoSweepReport(reports[0]):new StereoSweepReport(reports[0],reports[1],reports[2]));
-            takes=tapes;
+            ShowReport(CombinedOnly?new StereoSweepReport(reports[0]):new StereoSweepReport(reports[0],reports[1],reports[2]),
+                tapes,sweep!.Signal,calibration);
             phase="HOLD";
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
@@ -190,6 +199,7 @@ internal sealed partial class ListenView
 
     private void ClearMeasurement()
     {
+        ClearInference();
         Stereo=null;
         takes=[];
         showTrace=false;
@@ -229,7 +239,7 @@ internal sealed partial class ListenView
     {
         var points=sweep.Analyze(captured,token);
         var quality=new SweepReport.Evidence(sweep.Smoothed,sweep.Margins,
-            20*Math.Log10(captured.Max(Math.Abs)),sweep.MedianDb,sweep.WaterfallDb);
+            20*Math.Log10(captured.Max(Math.Abs)),sweep.MedianDb,sweep.WaterfallDb,sweep.LimitedDecay);
         return SweepReport.Read(points,sweep.BassTailDb,sweep.Decay,sweep.MedianDb,quality);
     }
 
@@ -240,6 +250,7 @@ internal sealed partial class ListenView
     // pressure difference. Neither the live routes nor mic calibration apply.
     internal async Task OpenSweepFile(string path)
     {
+        ClearMeasurement();
         sweepFile=Path.GetFileName(path);
         using var job=new CancellationTokenSource();
         readingFile=job;
@@ -251,17 +262,18 @@ internal sealed partial class ListenView
                 var (samples,rate,startHz)=Acoustics.StudioAudio.ReadSweep(path);
                 token.ThrowIfCancellationRequested();
                 var recorded=Array.ConvertAll(samples,x=>(float)x);
-                var pass=AnalyzeSweep(new ListenSweep(rate,startHz:startHz),recorded,token);
+                var sweep=new ListenSweep(rate,startHz:startHz);
+                var pass=AnalyzeSweep(sweep,recorded,token);
                 var trace=new SampleTape(rate);
                 trace.Append(recorded);
-                return (trace,pass,startHz);
+                return (trace,pass,startHz,sweep.Signal);
             },token);
             if (disposed) return;
             Plan=new ListenPlan(Gain:36,Range:70);
             SweepStartHz=result.startHz;
             Load(result.trace);
             FitSweep();
-            ShowReport(new StereoSweepReport(result.pass));
+            ShowReport(new StereoSweepReport(result.pass),[result.trace],result.Signal,null);
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
         catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException)

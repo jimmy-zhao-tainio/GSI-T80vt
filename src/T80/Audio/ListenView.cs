@@ -45,7 +45,7 @@ internal sealed partial class ListenView(Action redraw,IListenDevice? capture=nu
     internal ListenPlan Plan { get; private set; } = new();
     internal Passage? Selection { get; private set; }
     internal override bool IsDisposed => disposed;
-    internal override bool Animating => listening || playing || rebuilding || measurement != null;
+    internal override bool Animating => listening || playing || rebuilding || measurement != null || Inferring;
 
     internal void Open(ListenSource source)
     {
@@ -196,12 +196,13 @@ internal sealed partial class ListenView(Action redraw,IListenDevice? capture=nu
     internal override void Key(Keys key)
     {
         if (EnteringBand) { BandKey(key); return; }
+        if (key == HelpKey) { showKeyHelp = !showKeyHelp; return; }
         if (sweepFile!=null)
         {
             // A file stays an inspection, including after a failed read and
             // in the spectrogram. Never enter setup, capture or audition.
             if (Report==null) return;
-            if (key is Keys.F or Keys.W or Keys.T or Keys.S) { MeasurementKey(key); return; }
+            if (key is Keys.F or Keys.W or Keys.T or Keys.S or Keys.I) { MeasurementKey(key); return; }
             if (ShowResponse || key is Keys.Space or Keys.A or Keys.P) return;
         }
         if (measuring && MeasurementKey(key)) return;
@@ -243,6 +244,7 @@ internal sealed partial class ListenView(Action redraw,IListenDevice? capture=nu
         if (disposed) return;
         disposed = true;
         readingFile?.Cancel();
+        ClearInference();
         BeforeEdit();
         audio.Dispose();
         generator.Dispose();

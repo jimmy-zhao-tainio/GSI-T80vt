@@ -6,8 +6,12 @@ namespace T80.Audio;
 
 internal sealed partial class ListenView
 {
-    internal void ShowReport(StereoSweepReport result)
+    internal void ShowReport(StereoSweepReport result,SampleTape[] recordings,float[] excitation,MicCalibration? calibration)
     {
+        ClearInference();
+        takes=recordings;
+        inferenceSignal=excitation;
+        inferenceCalibration=calibration;
         Stereo=result.WithTarget(roomTarget);
         CombinedOnly=result.CombinedOnly;
         channel=CombinedOnly?0:2;
@@ -140,6 +144,9 @@ internal sealed partial class ListenView
         }
 
         string status=$" {TakeName(channel)}  {width}";
+        bool limited=!showNoise && split>0 && data.Measurement?.LimitedDecay==true;
+        if (limited && cursor==null)
+            status+=$"  LOW MARGIN  DECAY FROM {ListenSweep.LimitedLow} Hz";
         if (SweepStartHz==10) status+="  10 Hz IN";
         if (notes==0 && !combined && !CombinedOnly) status+="  "+data.Grade;
         if (cursor is { } bin)
@@ -160,7 +167,8 @@ internal sealed partial class ListenView
             if (combined && notes==0) status+=$"  L {stereo.Channels[0].Grade}  R {stereo.Channels[1].Grade}";
             else if (showNoise) status+="  MARGIN 1/12   GATE 10 dB";
             else if (split>0) status+=surface?"  WATERFALL  300 ms":"  REL DECAY  300 ms";
-            if (columns>=65) status+=combined?"   L SOLID   R DASH   L+R WHITE":$"   RESPONSE  20 Hz - {high/1000:0.##} kHz";
+            string legend=combined?"   L SOLID   R DASH   L+R WHITE":$"   RESPONSE  20 Hz - {high/1000:0.##} kHz";
+            if (status.Length+legend.Length<columns) status+=legend;
         }
         font.Fill(new(area.Left,bottom,area.Width,row),White);
         font.Print(status,area.Left,bottom,area.Width,Black,White);
@@ -198,7 +206,8 @@ internal sealed partial class ListenView
         else
         {
             Header(sweepFile!=null?"SIM CH1":CombinedOnly?"L+R ONLY":data.Grade,"RESPONSE",true);
-            string coverage=sweepFile!=null?"All bands resolved":"All bands measured";
+            string coverage=data.Measurement?.LimitedDecay==true?$"{data.Valid} response bands":
+                sweepFile!=null?"All bands resolved":"All bands measured";
             Text(data.Valid==data.Thirds.Length?CombinedOnly?coverage:$"{data.Inside} of {data.Valid} in range":Missing(data),1);
         }
         for(int n=0;n<data.Regions.Length;n++)

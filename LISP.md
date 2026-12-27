@@ -259,6 +259,24 @@ F5 copies the selected time interval to the window's Lisp image before evaluatio
 
 This form filters the entire vector with one Fourier transform and its inverse. The audition key **P** uses overlapping Hann windows and a short fade at each end of the passage.
 
+### Inference
+
+To inspect the first capsule of a recorded MIST sweep, evaluate
+
+```lisp
+(let* ((fit (ear:infer-sweep "Virtual.wav" :bins t))
+       (modes (getf fit :modes)))
+  (list (getf fit :verdict) (getf fit :reason)
+        (getf fit :residual-db)
+        (loop for m in modes collect (list (getf m :hz) (getf m :tau-ms)))))
+```
+
+[INFERENCE](docs/listen-inference.md) works offline without an active LISTEN block. Check `:verdict` before interpreting an empty list. A conclusive fit with zero modes and an inconclusive fit both return `NIL` for `:modes`. The fit also reports `:delay-ms` from the start of the recording and signed `:direct` gain. Unavailable numbers are `NIL`.
+
+Each mode supplies `:hz`, `:alpha` in inverse seconds, `:amplitude`, `:phase-rad`, `:tau-ms`, `:db-per-second`, `:t60-ms`, `:hz-spread` and `:alpha-spread`. The spreads compare two frequency subsets of the same recording.
+
+With `:bins t`, `(getf fit :bins)` is a vector of rows `#(hz observed predicted drive-power)`. Subtract the third entry from the second to get the complex transfer error after delay removal. Both values use the same phase reference. On an inconclusive fit with data, the prediction contains only the fitted direct arrival. Omit `:bins t` for the summary alone.
+
 ## Pulse
 
 At `CL>`, type `(pulse)` to run the [burst experiment](TERMINAL.md#pulse). The [Lisp program](src/T80.Lisp/pulse.lisp) generates the input, designs the filters, places the measurement gates, compares candidates and draws the instrument. A file supplies the impulse response of the system under test.
