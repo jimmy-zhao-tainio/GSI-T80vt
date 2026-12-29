@@ -21,7 +21,7 @@ internal sealed partial class AxialPaths
     private AxialPaths(StudioField field, Sheet[][] planes)
     {
         stack = planes;
-        world = field.World!;
+        world = field.World;
         targets = field.Sources.Select(s => s.Position).ToArray();
         range = field.Duration * StudioField.C;
         // Beyond the last mirror on an axis, no other reflection can
@@ -39,7 +39,8 @@ internal sealed partial class AxialPaths
 
     internal static AxialPaths? Create(StudioField field)
     {
-        if (field.World is not { } w || field.Curves != null || field.Diffracting) return null;
+        if (field.Curves != null || field.Diffracting) return null;
+        var w = field.World;
         List<Sheet>[] axes = [[], [], []];
         foreach (var wall in w.Mirrors)
         {

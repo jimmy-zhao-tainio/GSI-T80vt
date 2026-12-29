@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using MistVoice;
 using T80.Acoustics;
 using Xunit;
 using Xunit.Abstractions;
@@ -48,7 +49,7 @@ public sealed class PlanarFieldTests(ITestOutputHelper log)
         // Two distinct images arrive at 33.763 ms. Check every signed sample.
         var s=new Radiator(Speaker,0,new([-.5,1,-.5]));
         var mic=new Capsules(new(3,2.7,1.3),new(1,0,0),.18);
-        var box=new StudioField(Room,Hz,1920,[s]);
+        var box=new ChamberReference(Room,Hz,1920,[s]);
         var clock=Stopwatch.StartNew();
         var reference=box.Compile(mic).Render([s.Drive]);
         double baseline=clock.Elapsed.TotalMilliseconds;
@@ -92,7 +93,7 @@ public sealed class PlanarFieldTests(ITestOutputHelper log)
     public void OrthogonalEdgeAndCornerEachContributeOnce()
     {
         var s=new Radiator(Speaker,0,new([1]));
-        var box=new StudioField(Room,Hz,960,[s]);
+        var box=new ChamberReference(Room,Hz,960,[s]);
         var general=new StudioField(Room,Hz,960,[s],Chamber());
         // The ray to twice the source coordinates hits the origin. All six
         // permutations of the three low planes represent the same reflection.

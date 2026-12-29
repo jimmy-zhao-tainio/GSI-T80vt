@@ -55,7 +55,7 @@ Independent integration in physical heights, with panels refined about the short
 
 ## Scope and reproduction
 
-The study is separate from the live `mist -Geometry` instrument. The section includes specular paths, first diffraction at the doorway and screen with selected incident reflections, and four vertical screen-to-jamb pairs with direct and floor-reflected illumination. Other edge pairs, reflections after diffraction, shelf diffraction and higher orders are omitted. The study tests continuity at these particular crossings. It gives no global accuracy bound for the room.
+The study is separate from the live `mist -Scene Geometry` instrument. The section includes specular paths, first diffraction at the doorway and screen with selected incident reflections, and four vertical screen-to-jamb pairs with direct and floor-reflected illumination. Other edge pairs, reflections after diffraction, shelf diffraction and higher orders are omitted. The study tests continuity at these particular crossings. It gives no global accuracy bound for the room.
 
 From the repository root with .NET 9, run the checks alone or supply a new HTML output path to compute the 350 × 550 section.
 

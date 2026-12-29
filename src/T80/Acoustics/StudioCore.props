@@ -4,7 +4,7 @@
   <ItemGroup>
     <Using Include="System.Drawing" />
     <Compile Include="$(MSBuildThisFileDirectory)StudioAudio.cs;$(MSBuildThisFileDirectory)StudioField.cs;$(MSBuildThisFileDirectory)StudioMaterial.cs;$(MSBuildThisFileDirectory)StudioScene.cs;$(MSBuildThisFileDirectory)StudioVolume.cs" />
-    <Compile Include="$(MSBuildThisFileDirectory)PlaneFace.cs;$(MSBuildThisFileDirectory)PlanarWorld.cs;$(MSBuildThisFileDirectory)PlanarDisplay.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)PlaneFace.cs;$(MSBuildThisFileDirectory)PlanarWorld.cs;$(MSBuildThisFileDirectory)AxialPaths.cs;$(MSBuildThisFileDirectory)PlanarDisplay.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Diffraction*.cs;$(MSBuildThisFileDirectory)Curved*.cs" />
   </ItemGroup>
 </Project>

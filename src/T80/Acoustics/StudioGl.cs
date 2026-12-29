@@ -1,3 +1,4 @@
+using System.Numerics;
 using Silk.NET.OpenGL;
 using T80.Stl;
 
@@ -6,16 +7,21 @@ namespace T80.Acoustics;
 internal sealed class StudioGl : IDisposable
 {
     private readonly WglContext context = new();
-    private readonly int camera, vertical, window, section, box, exposure;
+    private readonly int camera, vertical, window, section, box, exposure, eyeDistance;
     private Size size;
 
-    internal StudioGl()
+    private readonly int faceCount, bound;
+    private readonly bool pressure;
+    private PressureBody? lastBody;
+
+    internal StudioGl(bool pressure=false)
     {
         try
         {
             using var binding = context.Bind();
             var gl = context.Api;
-            uint program = Lisp.ScopeGl.Link(gl, Vertex, Fragment);
+            this.pressure=pressure;
+            uint program = Lisp.ScopeGl.Link(gl, Vertex, pressure ? PressureGl.Fragment : Fragment);
             gl.UseProgram(program);
             camera = gl.GetUniformLocation(program, "camera");
             vertical = gl.GetUniformLocation(program, "vertical");
@@ -35,6 +41,14 @@ internal sealed class StudioGl : IDisposable
             }
             Texture(TextureUnit.Texture0,TextureTarget.Texture3D);
             Texture(TextureUnit.Texture1,TextureTarget.Texture2D);
+            if (pressure)
+            {
+                Texture(TextureUnit.Texture2,TextureTarget.Texture2D);
+                gl.Uniform1(gl.GetUniformLocation(program,"faces"),2);
+                faceCount=gl.GetUniformLocation(program,"faceCount");
+                bound=gl.GetUniformLocation(program,"bound");
+            }
+            eyeDistance = gl.GetUniformLocation(program, "eyeDistance");
             exposure = gl.GetUniformLocation(program, "exposure");
             gl.BindVertexArray(gl.GenVertexArray());
             gl.BindFramebuffer(FramebufferTarget.Framebuffer, gl.GenFramebuffer());
@@ -50,8 +64,9 @@ internal sealed class StudioGl : IDisposable
 
     private StudioVolume? last;
 
-    internal unsafe void Render(StudioVolume v, StudioCamera f, Size frame, byte[] output)
+    internal unsafe void Render(StudioVolume v, StudioCamera f, Size frame, byte[] output,PressureBody? body=null)
     {
+        if (pressure!=(body!=null)) throw new InvalidOperationException("MIST GL study mode mismatch");
         using var binding = context.Bind();
         var gl = context.Api;
         uint w = (uint)frame.Width, h = (uint)frame.Height;
@@ -75,11 +90,25 @@ internal sealed class StudioGl : IDisposable
                     0,PixelFormat.Red,PixelType.Float,data);
             last=v;
         }
+        // The GL program clips rays to the true supporting planes. Geometry
+        // changes only with the experiment, never with the camera or clock.
+        if (body!=null && body!=lastBody)
+        {
+            gl.ActiveTexture(TextureUnit.Texture2);
+            Vector4[] mesh=[..body.Faces,..body.Ends];
+            fixed (Vector4* data=mesh)
+                gl.TexImage2D(TextureTarget.Texture2D,0,InternalFormat.Rgba32f,
+                    (uint)Math.Max(1,mesh.Length),1,0,PixelFormat.Rgba,PixelType.Float,data);
+            gl.Uniform1(faceCount,body.Faces.Length);
+            gl.Uniform4(bound,body.Bound.X,body.Bound.Y,body.Bound.Z,body.Bound.W);
+            lastBody=body;
+        }
         gl.Uniform3(camera, f.Right);
         gl.Uniform3(vertical, f.Up);
         gl.Uniform4(window, (float)f.Port.Width, f.Center.X, f.Center.Y, f.Scale);
         gl.Uniform4(section, (float)f.Slice.Left, f.Slice.Top, f.Slice.Width, f.Slice.Height);
         gl.Uniform3(box,f.Box);
+        gl.Uniform1(eyeDistance,f.Distance);
         gl.Uniform1(exposure, f.Exposure*(float)v.Scale);
         gl.DrawArrays(PrimitiveType.Triangles, 0, 3);
         gl.ReadPixels(0, 0, w, h, Silk.NET.OpenGL.PixelFormat.Red, PixelType.UnsignedByte, output.AsSpan());
@@ -101,7 +130,7 @@ internal sealed class StudioGl : IDisposable
         uniform vec4 section,windowSize; // port width, panned center (x,y), scale
         uniform sampler3D cloud;
         uniform sampler2D plane;
-        uniform float exposure;
+        uniform float exposure,eyeDistance;
         out float value;
 
         void main() {
@@ -117,7 +146,8 @@ internal sealed class StudioGl : IDisposable
                 return;
             }
             vec2 q=(px-windowSize.yz)/windowSize.w;
-            vec3 o=q.x*camera-q.y*vertical, d=cross(camera,vertical);
+            vec3 o=q.x*camera-q.y*vertical;
+            vec3 d=normalize(eyeDistance*cross(camera,vertical)-o);
             vec3 id=mix(vec3(-1.),vec3(1.),greaterThanEqual(d,vec3(0)))/max(vec3(1.e-7),abs(d));
             vec3 s=(-box*.5-o)*id,e=(box*.5-o)*id,lo=min(s,e),hi=max(s,e);
             float a=max(max(lo.x,lo.y),lo.z),b=min(min(hi.x,hi.y),hi.z);

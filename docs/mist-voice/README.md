@@ -24,7 +24,9 @@ The first channel drives one point source. The output follows the input sample r
 
 ## From path to sample
 
-1. [Record](Program.cs) calls [StudioField.Images](../../src/T80/Acoustics/StudioField.cs) for each capsule. Each image represents one path of length `r` metres.
+This example and the regression tests use an independent rectangular image lattice. T80 itself takes explicit polygons. The lattice is absent from both T80 and its Lisp worker. The reference shares MIST’s fractional-delay basis and WAV routines.
+
+1. [Record](Program.cs) calls [ChamberReference.Images](ChamberReference.cs) for each capsule. Each image represents one path of length `r` metres.
 2. Travel time is `r / 343` seconds. Uniform damping multiplies the spherical spreading factor `1/r` by `10^(-3 * time / 1.2)`. The time limit applies to each path independently of the duration of the voice.
 3. `StudioField.Deposit` distributes the weight across four samples for a fractional delay. The cubic basis adds two samples of common latency. The printed direct times exclude that latency.
 4. [StudioAudio.Convolve](../../src/T80/Acoustics/StudioAudio.cs) sums delayed copies of the input. `StudioAudio.Save` interleaves left and right pressure. The display is independent.
@@ -33,4 +35,4 @@ For the asymmetric recording the full kernels contain 66,490,525 and 66,490,567 
 
 ## Interactive recording
 
-In T80 run `mist -Pulse` or `mist -Geometry`. [StudioScene.Capture](../../src/T80/Acoustics/StudioScene.cs) compiles both receivers and renders the source signals. [StudioView](../../src/T80/Acoustics/StudioView.cs) saves the take with **R**. The uniform damping above belongs to the offline voice experiment.
+In T80 run `mist -Scene Pulse` or `mist -Scene Geometry`. [StudioScene.Capture](../../src/T80/Acoustics/StudioScene.cs) compiles both receivers and renders the source signals. [StudioView](../../src/T80/Acoustics/StudioView.cs) saves the take with **R**. The uniform damping above belongs to the offline voice experiment.

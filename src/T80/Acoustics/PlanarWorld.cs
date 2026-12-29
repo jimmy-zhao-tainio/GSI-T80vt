@@ -71,7 +71,7 @@ internal sealed class PlanarWorld
     private readonly Reflector[] mirrors;
     internal Reflector[] Mirrors=>mirrors;
     private readonly CurvedPatch[] curves;
-    private readonly Dictionary<Metres,Beam[]> plans=new();
+    private readonly Dictionary<Metres,(double Range,Beam[] Beams,int Planes)> plans=new();
     private readonly double radius;
     private readonly Dictionary<Metres,double> reach;
     private int beamCount, planeCount;
@@ -170,18 +170,26 @@ internal sealed class PlanarWorld
         return Clear(end,path.Image,after,last,null);
     }
 
-    // Reuse a source's reflection sequences across all receivers, clocks and
-    // display resolutions. This cache contains no audio or pressure samples.
-    internal Beam[] Beams(Metres source,CancellationToken token)
+    // Adjacent display frames and probes share 10 ms of visibility work.
+    // Avoid building a full-duration tree for an early observation.
+    // Contributions are still clipped at the requested instant.
+    internal static double Through(double seconds) =>
+        Math.Max(seconds,Math.Ceiling(seconds*100)/100);
+
+    internal Beam[] Beams(Metres source,CancellationToken token,double requested=double.PositiveInfinity)
     {
         lock(plans)
         {
-            if (plans.TryGetValue(source,out var ready)) return ready;
-            double range=reach.GetValueOrDefault(source,radius);
-            var paths=Search(source,range,token,beamCount,planeCount,out int planes);
-            beamCount+=paths.Length;
-            planeCount+=planes;
-            return plans[source]=paths;
+            double range=Math.Min(reach.GetValueOrDefault(source,radius),Math.Max(0,requested));
+            if (plans.TryGetValue(source,out var ready) && ready.Range>=range) return ready.Beams;
+            // Publish only after a successful search. Cancellation or an
+            // exhausted budget leaves the last complete prefix available.
+            int used=beamCount-(ready.Beams?.Length??0), constraints=planeCount-ready.Planes;
+            var paths=Search(source,range,token,used,constraints,out int planes);
+            beamCount=used+paths.Length;
+            planeCount=constraints+planes;
+            plans[source]=(range,paths,planes);
+            return paths;
         }
     }
 
@@ -215,7 +223,7 @@ internal sealed class PlanarWorld
     internal IEnumerable<Metres> Images(Radiator source, Metres point, double seconds, CancellationToken token) =>
         Images(source,point,seconds,token,null);
 
-    // Offline only. A single receiver does not need the display's complete
+    // A single receiver does not need the display's complete
     // tree. Keep just the active branch and test every candidate with the
     // same folded visibility and face-ownership checks as the display.
     internal const int ReceiverLimit = 10_000_000;
@@ -297,7 +305,8 @@ internal sealed class PlanarWorld
     {
         double r=(seconds-source.Delay)*StudioField.C;
         if (r<=0) yield break;
-        foreach (var beam in Beams(source.Position,token))
+        double requested=(Through(seconds)-source.Delay)*StudioField.C;
+        foreach (var beam in Beams(source.Position,token,requested))
         {
             token.ThrowIfCancellationRequested();
             var d=point-beam.Image;

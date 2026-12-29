@@ -254,7 +254,15 @@ internal sealed class ViewPipe : IDisposable
             if (count == 2)
             {
                 if (await ReadText(source,length,token) != "scene") throw new InvalidDataException();
-                string file = await ReadPath(source,length,token);
+                string file = await ReadText(source,length,token);
+                // Only explicit .lisp paths come from the shell's working directory.
+                if (!Path.IsPathFullyQualified(file))
+                {
+                    if (!char.IsAsciiLetterOrDigit(file[0]) ||
+                        file.Any(c => !char.IsAsciiLetterOrDigit(c) && c is not ('-' or '_')))
+                        throw new InvalidDataException("Expected a MIST scene name");
+                    file = Path.Combine(AppContext.BaseDirectory, "samples", $"mist-{file.ToLowerInvariant()}.lisp");
+                }
                 if (!file.EndsWith(".lisp",StringComparison.OrdinalIgnoreCase) || file.Contains('"') ||
                     file.Any(char.IsControl)) throw new InvalidDataException("Expected a Lisp scene file");
                 return new ViewRequest([file], Inspect:false, Mist:true);
@@ -269,16 +277,7 @@ internal sealed class ViewPipe : IDisposable
                     throw new InvalidDataException("Expected a WAV, start frame and gain");
                 return new ViewRequest([], Inspect:false, Mist:true, Stereo:new(file,start,gain));
             }
-            if (count != 1) throw new InvalidDataException();
-            return (await ReadText(source,length,token)) switch
-            {
-                "cube" => new ViewRequest([], Inspect:false, Mist:true),
-                "pulse" => new ViewRequest([], Inspect:false, Mist:true, Stereo:Acoustics.StudioRecipe.Pulse),
-                "geometry" => new ViewRequest([], Inspect:false, Mist:true, Stereo:Acoustics.StudioRecipe.Geometry),
-                "vault" => new ViewRequest([], Inspect:false, Mist:true, Stereo:Acoustics.StudioRecipe.Vault),
-                "materials" => new ViewRequest([], Inspect:false, Mist:true, Stereo:Acoustics.StudioRecipe.Materials),
-                _ => throw new InvalidDataException()
-            };
+            throw new InvalidDataException();
         }
         if (kind == 'A')
         {
@@ -303,6 +302,8 @@ internal sealed class ViewPipe : IDisposable
         }
         if (kind == 'W')
         {
+            // Zero locations asks the window to resume the last station.
+            if (count == 0) return new ViewRequest([], Inspect: false, Weather: "");
             if (count != 1) throw new InvalidDataException();
             var place = await ReadText(source, length, token);
             if (string.IsNullOrWhiteSpace(place) || place.Length > 160 || place.Any(char.IsControl))

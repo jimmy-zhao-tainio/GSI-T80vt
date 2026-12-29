@@ -31,7 +31,7 @@ public sealed class DiffractionViewTests
     [Fact]
     public void ToggleKeepsVisibleInstantAndPlacementAndReplacesBothResults()
     {
-        using var v=new StudioView(StudioRecipe.Pulse);
+        using var v=new StudioView(MistFixtures.Pulse);
         v.ApplySource("panel",Screen);
         v.Key(Keys.End);
         v.Key(Keys.D);
@@ -71,7 +71,7 @@ public sealed class DiffractionViewTests
     public void EdgeSceneHoldsAndProbeUsesTheActualMidpointPressure()
     {
         var source=Screen+"\nDIFFRACTION 1";
-        using var v=new StudioView(StudioRecipe.Geometry.WithInitial(source));
+        using var v=new StudioView(MistFixtures.Script("geometry").WithInitial(source));
         Wait(v);
         Assert.Equal(710,v.Cloud!.Frame);
         Assert.Equal(32,v.Cloud.Nx);
@@ -96,7 +96,7 @@ public sealed class DiffractionViewTests
     [Fact]
     public void EdgeResolutionAndRapidSwitchesLeaveTheLastRequestedField()
     {
-        using var v=new StudioView(StudioRecipe.Pulse);
+        using var v=new StudioView(MistFixtures.Pulse);
         v.ApplySource("short",Screen.Replace("1000 16","1000 1")+"\nDIFFRACTION 1");
         Wait(v);
         Assert.Equal(47,v.Cloud!.Frame);
@@ -116,13 +116,30 @@ public sealed class DiffractionViewTests
         Wait(v);
         Assert.Equal(32,v.Cloud!.Nx);
         Assert.Equal(0,v.Cloud.Frame);
-        v.ApplySource("box",StudioRecipe.Pulse.Initial);
+        v.ApplySource("pulse",MistFixtures.Pulse.Initial);
         v.Key(Keys.Home);
         Wait(v);
-        var before=v.Take;
+        var before=v.Take!;
+        var plain=v.Cloud!;
+        Assert.Equal(96,plain.Nx);
         v.Key(Keys.E);
-        Assert.False(v.Animating);
-        Assert.Same(before,v.Take);
+        Assert.Null(v.Take);
+        Assert.Null(v.Cloud);
+        Wait(v);
+        Assert.Equal(32,v.Cloud!.Nx);
+        Assert.Equal(plain.Frame,v.Cloud.Frame);
+        Assert.NotSame(before,v.Take);
+        var scene=StudioScene.Read(MistFixtures.Pulse.Initial);
+        var edge=scene with {Field=scene.Field.WithDiffraction(true)};
+        var expected=edge.Capture(edge.Mic);
+        Assert.Equal(expected.Left,v.Take!.Left);
+        Assert.Equal(expected.Right,v.Take.Right);
+        v.Key(Keys.E);
+        Wait(v);
         Assert.Equal(96,v.Cloud!.Nx);
+        Assert.Equal(plain.Frame,v.Cloud.Frame);
+        Assert.Equal(plain.Slice,v.Cloud.Slice);
+        Assert.Equal(before.Left,v.Take!.Left);
+        Assert.Equal(before.Right,v.Take.Right);
     }
 }

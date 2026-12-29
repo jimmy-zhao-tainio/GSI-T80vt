@@ -64,7 +64,7 @@ weather 'Portland, US'
 weather '59.33,18.07'
 ```
 
-`weather` opens at Stockholm. Set `$env:T80_WEATHER = 'Uppsala, SE'` to change the default. A town name goes to the Open-Meteo geocoder. Coordinates go directly to the forecast service. If the shell already defines `weather`, use `Get-T80Weather`.
+`weather` reopens at the last selected town or coordinates and zoom level. The first run starts at Stockholm. A location on the command line overrides `$env:T80_WEATHER`, which in turn overrides the saved location. The map centres on the requested station at the saved zoom. A town name goes to the Open-Meteo geocoder. Coordinates go directly to the forecast service. If the shell already defines `weather`, use `Get-T80Weather`.
 
 Read the selected hour across all four graphs. Time is local to the station. The record starts about a day before the request and extends three days ahead. Dim traces precede the current hour. The forecast service supplies model values on both sides. The cursor moves by elapsed hours, including across daylight saving changes.
 
@@ -225,39 +225,46 @@ These are T80 grades. The ITU procedure measures each speaker separately with pi
 
 ## Mist
 
-```powershell
-mist
+```text
+mist -Scene Pulse
+mist -Scene Cube
+mist -Scene Hall
+mist -Scene Gable
+mist -Scene Geometry
+mist -Scene Materials
+mist -Scene Vault
+mist -Scene Solids
 ```
 
-Three standing modes in a rigid cube share a frequency and differ in phase by 120 degrees. The view looks down the silent diagonal. At its midpoint the pressure is always zero and the air moves in a circle. Press **2** and **R**. The pressure amplitude stays fixed while energy travels the other way.
+Each name opens `samples\mist-<name>.lisp` beside T80. Names ignore case. Typing `mist` alone opens Pulse. Use `Show-T80Mist` if another command owns `mist`. For a trusted file in the current directory, use `mist -Scene .\study.lisp`. To add a name, save an interactive scene as `samples\mist-study.lisp` beside T80 and run `mist -Scene Study`. T80 reads the file again each time you open it. **F6** edits the open block's copy.
 
-The volume on the left integrates light along each viewing ray. Two narrow bands of increased opacity reveal internal levels. A line of sight can look bright through a point of complete cancellation. The square on the right is a horizontal section. Its contours are spaced by one tenth of the full scale. Select a point to read the field there. On a small display widen the window to make room for the section.
+The volumes use perspective. Flat sections stay face-on for measurement. The sampling grid varies by experiment, and shorter wavelengths need more samples across the same distance.
 
-| Control | Operation |
-|---|---|
-| Left drag, right drag, wheel on volume | Orbit, pan, magnify |
-| D, 0 or double-click volume | Look down the diagonal, restore the camera |
-| Right drag or wheel on section, Up or Down | Move the section in height |
-| Click or drag on section | Pin a probe at that horizontal position |
-| F or double-click the section | Follow the diagonal |
-| 1, 2, 3, 4 | Instantaneous absolute pressure, pressure amplitude, velocity magnitude, mean energy density |
-| R | Reverse circulation at the current pressure |
-| I | Toggle animated energy traces |
-| Space, Left or Right | Hold or resume, step by three degrees |
-| `[`, `]`, G | Adjust display gain in 3 dB steps, restore 0 dB |
-| F6, then F5 in Vi | Edit the Lisp settings and apply them to this block |
-| Q or Esc | Return to the prompt |
+### Polygons and wave functions
 
-The moving lines and section arrows show the direction of **time-mean acoustic intensity**. Their speed is for display. The small ellipse beside the probe shows the instantaneous particle velocity projected perpendicular to the diagonal. The marker traverses it in slow motion. Arrows in the section show the horizontal components only. The probe reports all three.
+[Cube](samples/mist-cube.lisp) supplies six independent polygons, a point source and a stereo pair. Each side is 3000 mm. The source emits two cycles at 800 Hz under a 2.5 ms Hann window. The field begins at rest. The same reflection search handles these faces, open panels and angled surfaces. Use **F6** to change the function or remove a face and **F5** to apply the edit.
 
-Coordinates are fractions of the side length. For one mode of peak pressure P₀, density ρ and sound speed c, the readouts use the following units. P is the pressure amplitude in P₀, V the norm of the peak velocity phasor in P₀/(ρc), E the time-mean energy density in P₀²/(4ρc²), and I the mean intensity in P₀²/(2ρc). The readouts are independent of gain and view. At the center of the fundamental the reading is P = 0, V = √3, E = 3 and I = 0.
+A wave function returns signed source pressure at one metre as a function of seconds. For example, the following program places one reflector in free space.
 
-The default side is 3000 mm. The three axial modes have order 1 and frequency 57.17 Hz at 343 m/s. One acoustic cycle takes six seconds on screen. In Vi, set `mode` to 3 to see the next odd order. The Lisp program returns four integers for common axial order (1–5), display period (300–60000 ms), side (100–100000 mm) and gain (−24 to +24 dB). Changing the side changes the frequency label at fixed normalized geometry. The cube is silent and uses no audio devices. Use `Show-T80Mist` if another command owns `mist`.
+```lisp
+(let ((scene (mist:scene '(3000 3000 3000)
+                         (mist:microphone '(1690 2200 1410))
+                         (list (mist:source '(830 710 1180)))
+                         :faces (list (mist:face :panel
+                                  '((0 0 0) (3000 0 0) (3000 0 3000) (0 0 3000))))
+                         :horizon-ms 16))
+      (wave (lambda (seconds) (sin (* 2 pi 400d0 seconds)))))
+  (mist:preview scene :wave wave :intervals 120))
+```
+
+The preview evaluates the function once per source-clock sample from index 0 through `:intervals` inclusive at 48 kHz. All sources receive the same wave with their own delays. MIST uses zero outside that interval and the usual causal cubic reconstruction. Keep the waveform below the clock’s Nyquist frequency. The preview grid controls spatial detail only.
+
+For offline recording, use `(mist:record (mist:compile-scene scene) wave "panel.wav" :intervals 120)` in place of the last form. A function is evaluated at the compiled sample rate. Supply a list of drives in source order for different waves. The default is 120 intervals and the range for a function is 1–24000. The compiled transfer is independent of the drive. The offline WAV includes the convolution tail. **R** saves the live preview through the scene horizon.
 
 ## Stereo mist
 
 ```powershell
-mist -Pulse
+mist -Scene Pulse
 ```
 
 A single point source emits a finite pressure pulse in an initially silent chamber. The microphone stays 50 mm to the right of the center plane, with its capsules 180 mm apart. The volume and section follow the same sample clock as the three recording traces. The traces show only the elapsed part of the recording. The experiment stops after 20 ms. Press **Space** to repeat or **Home** to inspect the initial state. The simulation opens no audio device on startup.
@@ -268,9 +275,9 @@ For a comparison with two mirrored sources, supply a WAV file.
 mist '.\pulse.wav'
 ```
 
-A rigid 6 × 4.4 × 2.6 m chamber. Two monopoles read the same file with opposite signs. The circles mark two pressure receivers 180 mm apart. Their midpoint lies on the pressure node. The traces show left, right and their arithmetic mean on a shared pressure scale. Read the instantaneous signed values beneath the traces. The scale expands to accommodate a larger peak and holds its range on the return journey. The status line gives the X displacement of the microphone midpoint from the chamber center plane. Press **M** to move both receivers 50 mm in +X. The third trace comes off zero. Press **I** to measure the field at the midpoint itself.
+A rigid 6 × 4.4 × 2.6 m chamber. Two monopoles read the same file with opposite signs. The circles mark two pressure receivers 180 mm apart. Their midpoint lies on the pressure node. The traces show left, right and their arithmetic mean on a shared pressure scale. Read the instantaneous signed values beneath the traces. The scale expands to accommodate a larger peak and holds its range on the return journey. The status line gives the XYZ coordinates of the microphone midpoint in mm. Press **M** to move both receivers 50 mm in +X. The third trace comes off zero. Press **I** to measure the field at the midpoint itself.
 
-The volume integrates light through the magnitude of the instantaneous pressure. The section cuts through the microphone midpoint at constant height. Crosses and circles are horizontal projections. The plots sample space for display. Each receiver uses its own continuous path delays. Every causally reachable rigid reflection contributes during the observation window.
+The volume integrates light through the magnitude of the instantaneous pressure. The section cuts through the microphone midpoint at constant height. Crosses and circles are horizontal projections. The plots sample space for display. Each receiver uses its own continuous path delays. The recording and display use independent search budgets. A late frame can exceed the display limit even when both microphone signals are complete. MIST reports the failure and keeps the previous frame.
 
 | Control | Operation |
 |---|---|
@@ -291,26 +298,51 @@ The volume integrates light through the magnitude of the instantaneous pressure.
 
 The clock in the status line gives the instant displayed. `dt` gives the number of source samples per animation frame. A pending field keeps the preceding frame visible. Audition is independent and uses a common gain of 0.1 divided by the greater of 1 and the peak numerical pressure. The file stores pascals directly. Values can exceed 1. Set playback level accordingly when using an external player.
 
-The shell options `-Start` and `-Gain` select the zero-based start frame and positive integer drive scale. The live Lisp program returns these lines. Use decimal points for fractional values.
+The shell options `-Start` and `-Gain` select the zero-based start frame and positive integer drive scale. The WAV layout lives in [stereo-input.lisp](samples/stereo-input.lisp). It is a single literal string. T80 fills `{0}` with the WAV path, `{1}` with the start frame and `{2}` with the gain. Opening a WAV does not run Lisp code. The live Lisp program returns these lines. Use decimal points for fractional values.
 
 ```text
-BOX 6000 4400 2600 100
+VIEW 6000 4400 2600 100
 MIC 3000 2700 1300 1 0 0 180
 POINT 1500 1100 1250 0 1 0 0 1 C:/data/pulse.wav
 POINT 4500 1100 1250 0 -1 0 0 1 C:/data/pulse.wav
+FACE 0 4400 0 6000 4400 0 6000 0 0 0 0 0
+FACE 0 0 2600 6000 0 2600 6000 4400 2600 0 4400 2600
+FACE 0 0 0 6000 0 0 6000 0 2600 0 0 2600
+FACE 6000 0 0 6000 4400 0 6000 4400 2600 6000 0 2600
+FACE 6000 4400 0 0 4400 0 0 4400 2600 6000 4400 2600
+FACE 0 4400 0 0 0 0 0 0 2600 0 4400 2600
 ```
 
-- `BOX` gives the interior dimensions in mm and observation length in ms (1–500). The image budget is checked before rendering.
+- `VIEW` gives the display extents in mm and observation length in ms (1–500). Only the six `FACE` lines introduce reflecting surfaces. Remove them for free space.
 - `MIC` gives the midpoint in mm, three components of a nonzero left-to-right direction and the spacing in mm.
+- `WAVE` gives x, y and z in mm, delay in microseconds, then 2–24001 signed drive samples at 48 kHz. `mist:preview` emits this row for a Lisp wave function.
 - `PULSE 1500 1100 1250 0 1 120` places the default pulse source. The fields give x, y and z in mm, delay in microseconds, signed gain and duration in sample intervals. A single Hann-windowed cycle spans 120 intervals at 48 kHz. Opposite samples cancel in the time integral. A scene containing `PULSE` uses the 48 kHz clock, starts at rest and reveals the traces as time advances.
 - Each `POINT` gives x, y, z in mm, delay in microseconds, signed gain, start frame, channel (0 or 1), comma-separated causal FIR taps and a full path. A single tap of 1 passes the selected channel unchanged. A gain of 0 mutes it. Add a line for each source.
 - Use mono or stereo PCM16/24/32 or float32 WAV files at one common rate of 8–192 kHz, up to 16,777,216 frames per file. One unit of drive gives one pascal at one metre in free space. A causal cubic reconstruction adds two samples of common latency. At 48 kHz its worst fractional-delay attenuation is about 0.04 dB at 5 kHz and 8.4 dB at 20 kHz. The default chamber is lossless. The end of the record is a time limit.
 
+### Flat and pitched ceilings
+
+```powershell
+mist -Scene Hall
+mist -Scene Gable
+```
+
+[Hall](samples/mist-hall.lisp) declares six polygons. [Gable](samples/mist-gable.lisp) declares seven. Both cover 15.5 × 24 m and have a mean ceiling height of 9.2 m. The pitched faces meet 12.2 m above the centre aisle, with eaves at 6.2 m. Both scenes use the same stage, seats and 180 mm stereo spacing. The pulse preview spans 85 ms.
+
+From the T80 installation directory, use a dry WAV and new output paths to record both seats and the rear impulse response. The final two outputs are optional.
+
+```powershell
+.\lisp\t80-lisp.exe --run .\samples\mist-hall.lisp -- dry.wav flat.wav flat-close.wav flat-ir.wav
+.\lisp\t80-lisp.exe --run .\samples\mist-gable.lisp -- dry.wav gable.wav gable-close.wav gable-ir.wav
+```
+
+Both programs retain 750 ms of specular arrivals per input sample and use uniform path loss with `:t60 2.2d0`. The impulse ends at the cutoff. The three-second gable exceeds the receiver search limit. No tail is added.
+
 ### Voice recording
 
-[MIST](#materials-and-stereo-recording) computes the stereo impulse response or applies it to a dry WAV. The [reference program](docs/mist-voice/) isolates the box calculation. The [path loop](docs/mist-voice/Program.cs) runs once per capsule.
+[MIST](#materials-and-stereo-recording) computes the stereo impulse response or applies it to a dry WAV. The [historical reference program](docs/mist-voice/) uses an independent rectangular image series outside T80. The [path loop](docs/mist-voice/Program.cs) runs once per capsule.
 
-The [voice study](README.md#acoustic-field-simulation) uses the source and microphone positions from `mist -Pulse`. The source plays a synthesized voice. The recording adds uniform damping to the rigid chamber. Each path of length `r` metres contributes the source signal delayed by `r / 343` seconds and scaled by `10^(-3 r / (343 × 1.2)) / r`. The 60 dB decay time is 1.2 seconds.
+The [voice study](README.md#acoustic-field-simulation) uses the source and microphone positions from `mist -Scene Pulse`. The source plays a synthesized voice. The recording adds uniform damping to the rigid chamber. Each path of length `r` metres contributes the source signal delayed by `r / 343` seconds and scaled by `10^(-3 r / (343 × 1.2)) / r`. The 60 dB decay time is 1.2 seconds.
 
 The three-second recording includes 66,490,602 paths to the left capsule and 66,490,711 to the right. The receiver calculation runs at 192 kHz. Both MP3s use 48 kHz audio, matched in RMS level from 0.30 to 1.70 seconds with one gain per recording.
 
@@ -332,7 +364,7 @@ Each 9.5-second take uses a three-second stereo impulse response. At the cutoff,
 ## Materials and stereo recording
 
 ```powershell
-mist -Materials
+mist -Scene Materials
 ```
 
 Six polygons enclose a 6 × 4.4 × 2.6 m chamber. The ceiling has a lining. Press **F6**, change `(treated t)` to `(treated nil)` and press **F5**. The first arrival at each capsule stays put. The two responses first diverge when the ceiling reflection arrives, at 10.232 ms on the left and 10.450 ms on the right, before the common interpolation delay.
@@ -383,21 +415,21 @@ The two files use the same source level, position, clock and microphone. No gain
 - `(mist:sweep bank "Virtual.wav")` drives all sources together with the six-second LISTEN sweep at −36 dBFS per source. It writes a new stereo float WAV at the bank rate, with 0.6 s of lead-in, the full response tail and 1.1 s of trailing silence. The channels retain signed pressure. No audio device opens.
 - `(mist:sweep bank "Low.wav" :start-hz 10)` adds the octave below the first displayed band. The default is `:start-hz 20`. `listen -SweepFile .\Low.wav` reads the reference from the WAV’s `T80S` chunk. Keep the original file for analysis. LISTEN treats untagged files, including earlier MIST sweeps, as 20 Hz starts.
 - Changing a face leaves earlier compiled responses intact. The optional directory holds one checksummed `.mist` file per numerical scene, with double-precision samples. Compiling again looks up the resolved geometry, clock, horizon, source positions and delays, capsule positions, propagation settings and filter coefficients. The drive is independent. `mist:info` reports the key and `:reused` flag. A damaged entry raises an error naming the file.
-- Offline planar specular recordings accept 1–3000 ms. Previews, curved surfaces and diffraction accept 1–500 ms. Six full rectangular faces coincident with the view extents allow an exact image-lattice shortcut during compilation. For an implicit rectangular chamber use `:box t` without faces. Its offline horizon extends to 3000 ms. Optional `:t60` in seconds adds uniform pressure loss with distance. The [voice reference](docs/mist-voice/) uses `:t60 1.2d0`.
+- Offline planar specular recordings accept 1–3000 ms. Previews, curved surfaces and diffraction accept 1–500 ms. The horizon sets a time limit. Complex searches can reach the computation limit earlier. To migrate old `:box t` programs, supply explicit polygons in `:faces` as in [Pulse](samples/mist-pulse.lisp). Optional `:t60` in seconds adds uniform pressure loss with distance. The [voice reference](docs/mist-voice/) uses `:t60 1.2d0`.
 
 Run a trusted, self-contained scene with `mist -Scene '.\samples\mist-vault.lisp'`. The last form returns a scene string, usually from `mist:preview`. **F6** opens the evaluated source in Vi. **F5** updates this block. The original file stays unchanged.
 
 ## Curved surfaces
 
 ```powershell
-mist -Vault
+mist -Scene Vault
 ```
 
 A point source fires along the axis of an open barrel vault. The display opens at 15.792 ms, as the return crosses the stereo pair. Press **Home**, then **Space** to watch from the start. Press **F6**, change `(dome nil)` to `(dome t)` in the [program](samples/mist-vault.lisp) and press **F5**. The source, microphones and radius stay fixed. Compare the pressure at the same instant.
 
 For an open-ended gallery leave `(dome nil)` and change `(gallery nil)` to `(gallery t)`. A rigid floor joins two 1 m side walls under the arch. The source and stereo midpoint move down to 850 mm to keep the side-wall reflections clear of the joint. To isolate the effect of the panels, keep that height and change `:faces faces` to `:faces (list roof)`. The gallery retains the [single curved return](#reading-curve-1) model.
 
-Drag the volume with the left button to orbit or the right button to pan. The orthographic camera keeps a fixed scale as it turns. The wheel magnifies about the panned centre. Double-click the volume or press **0** to restore the camera. The [stereo controls](#stereo-mist) still apply to the section and traces. **I** reads signed midpoint pressure.
+Drag the volume with the left button to orbit or the right button to pan. The perspective camera keeps the same focal length as it turns. The wheel magnifies about the panned centre. Double-click the volume or press **0** to restore the camera. The [stereo controls](#stereo-mist) still apply to the section and traces. **I** reads signed midpoint pressure.
 
 Use either surface in the `:faces` list of a `mist:scene`.
 
@@ -433,7 +465,7 @@ The pitch beside `CURVE 1` is the nominal integration spacing. For a pulse it de
 ## Finite surfaces
 
 ```powershell
-mist -Geometry
+mist -Scene Geometry
 ```
 
 A single pulse travels from a room with two 45° corners, a screen and a shelf into a second room. The first direct paths to the left and right capsules take 10.965 and 11.489 ms. Scrub to 14.792 ms. A section at 1.30 m cuts through the opening. The black wedges on either side are in the shadow of the divider.
@@ -461,7 +493,7 @@ PULSE 1500 1100 1250 0 1 120
 FACE 500 0 0  5500 0 0  5500 0 2600  500 0 2600"
 ```
 
-- `VIEW` specifies width, depth and height in mm from the origin, followed by duration in ms. Sides range from 200 to 100000 mm and duration from 1 to 500 ms. The display has no implicit walls. `BOX` selects the independent rectangular solver.
+- `VIEW` specifies width, depth and height in mm from the origin, followed by duration in ms. Sides range from 200 to 100000 mm and duration from 1 to 500 ms. The view has no implicit walls. Replace legacy `BOX` headers with `VIEW` and describe every reflecting panel with a `FACE` line.
 - `MIC` comes second. Keep the midpoint, capsules and sources strictly inside the view and off all surfaces. A receiver must clear the sources.
 - Add 1–64 `PULSE` or `POINT` sources and up to 256 `FACE` lines in any order. Each face is a two-sided sheet of zero thickness with rigid reflection by default. Give 3–256 coplanar vertices as X Y Z triples in mm, in perimeter order with either winding. The last edge closes automatically. Concave outlines are valid. Use separate panels around a hole.
 
@@ -488,9 +520,13 @@ Set `(diffraction 1)` in the Lisp program to open directly at sample 710 or the 
 
 Each additional path in EDGE 1 bends at one edge. The [doorway study](docs/mist-doorway/) includes selected two-edge paths. Their omission in EDGE 1 leaves some discontinuities where an edge itself passes into shadow. Neither mode models transmission, absorption or diffuse scattering.
 
+For one closed convex rigid polyhedron in free space, use `:diffraction-order 2` with `mist:compile-scene` to include successive diffraction at two edges. The [analytical model and limits](docs/mist-double-diffraction.md) and [inclined prism example](samples/mist-double-diffraction.lisp) describe this offline mode. The ordinary live volume retains the specular and EDGE 1 settings.
+
+Run `mist -Scene Solids` for the [interactive pressure volume](docs/mist-solids.md). **B** and **N** switch between free space and the five Platonic solids. **E** compares propagation through zero, one and two edge interactions. **T** changes the drive. **D** switches between 36 × 24 × 24 and 54 × 36 × 36 observations for the active solid. The monochrome view shows the volume at left and a section above the signed traces at right. A zero in deep shadow can indicate missing higher orders.
+
 ### Verification and cost
 
-The [six-panel comparison](tests/T80.Tests/PlanarFieldTests.cs) uses a 6 × 4.4 × 2.6 m rigid chamber and repeats the experiment after rotating and translating the entire scene. Against `BOX`, the maximum absolute difference over 1,920 stereo frames at 48 kHz was 5.17 × 10⁻¹³ Pa in the aligned case and 2.99 × 10⁻¹³ Pa after rotation. [Path tests](tests/T80.Tests/PlanarPropagationTests.cs) check divider seams, reciprocity and the display cache. The [Lisp test](tests/T80.Tests/PlanarSceneTests.cs) moves the doorway and then closes it.
+The [six-panel comparison](tests/T80.Tests/PlanarFieldTests.cs) uses a 6 × 4.4 × 2.6 m rigid chamber and repeats the experiment after rotating and translating the entire scene. Against the independent [image series](docs/mist-voice/ChamberReference.cs), the maximum absolute difference over 1,920 stereo frames at 48 kHz was 5.17 × 10⁻¹³ Pa in the aligned case and 2.99 × 10⁻¹³ Pa after rotation. [Path tests](tests/T80.Tests/PlanarPropagationTests.cs) check divider seams, reciprocity and the display cache. The [Lisp test](tests/T80.Tests/PlanarSceneTests.cs) moves the doorway and then closes it.
 
 The 24 ms program generated 1,752 candidate paths through order eight. Of these, 22 reached the left capsule and 17 the right. One Release run on an i7-9750H took 35 ms to build the search and 85 ms for 100 subsequent stereo captures in total. The table gives CPU time for the volume and section together, excluding drawing. Warm timings cover 95 instants at fixed height. Memory is the approximate increase in live managed storage after the first field.
 

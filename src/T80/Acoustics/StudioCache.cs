@@ -8,7 +8,7 @@ namespace T80.Acoustics;
 // The caller supplies the canonical scene and clock, never the driving audio.
 internal static class StudioCache
 {
-    private static ReadOnlySpan<byte> Version => "T80MIST1"u8;
+    private static ReadOnlySpan<byte> Version => "T80MIST2"u8;
 
     internal static string Key(byte[] spec)
     {

@@ -13,7 +13,6 @@ public sealed class StlView : IDisposable
     private GlRenderer.Model? gpu;
     private Bitmap? frame;
     private int[]? pixels;
-    private Quaternion rotation;
     private readonly ModelNavigation navigation = new();
     private bool dirty, disposed;
 
@@ -31,7 +30,6 @@ public sealed class StlView : IDisposable
 
     public void Reset()
     {
-        rotation = Quaternion.Identity;
         navigation.Reset();
         dirty = true;
     }
@@ -39,8 +37,7 @@ public sealed class StlView : IDisposable
     public void Orbit(int dx, int dy)
     {
         if (dx == 0 && dy == 0) return;
-        var drag = Quaternion.CreateFromYawPitchRoll(dx * .008f, dy * .008f, 0);
-        rotation = Quaternion.Normalize(drag * rotation);
+        navigation.Orbit(dx, dy);
         dirty = true;
     }
 
@@ -65,7 +62,7 @@ public sealed class StlView : IDisposable
         float distance = .82f / halfAngle;
         var forward = new Vector3(0, MathF.Sin(.35f), MathF.Cos(.35f));
         var view = Matrix4x4.CreateLookAt(-distance * forward, Vector3.Zero, Vector3.UnitY)
-                   * Matrix4x4.CreateFromQuaternion(rotation);
+                   * Matrix4x4.CreateFromQuaternion(navigation.Rotation);
         // Rotate about the original center, not the camera.
         view.Translation = new Vector3(0, 0, -distance);
         var projection = Matrix4x4.CreatePerspectiveFieldOfView(2 * MathF.Atan(halfAngle), aspect, .005f, 50f);

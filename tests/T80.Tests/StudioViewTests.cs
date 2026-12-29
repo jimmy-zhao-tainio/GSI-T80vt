@@ -23,6 +23,13 @@ public sealed class StudioViewTests
         var request=await ViewPipe.ReadRequest(packet, CancellationToken.None);
         Assert.True(request.Mist);
         var recipe=Assert.IsType<StudioRecipe>(request.Stereo);
+        Assert.False(recipe.NeedsLisp);
+        Assert.Equal(("""
+            VIEW 6000 4400 2600 100
+            MIC 3000 2700 1300 1 0 0 180
+            POINT 1500 1100 1250 0 2 31 0 1 C:\Alice's (IR) #1\A~b.wav
+            POINT 4500 1100 1250 0 -2 31 0 1 C:\Alice's (IR) #1\A~b.wav
+            """ + "\n" + MistFixtures.SixFaces).ReplaceLineEndings(),recipe.Initial.ReplaceLineEndings());
         using var image=new LispSession();
         var result=await image.Ask(new("mist",recipe.Lisp)).WaitAsync(TimeSpan.FromSeconds(45));
         Assert.Null(result.Error);
@@ -62,6 +69,10 @@ public sealed class StudioViewTests
             Assert.False(plain.RunLisp);
             await Assert.ThrowsAsync<InvalidDataException>(()=>Read('M',path));
             await Assert.ThrowsAsync<InvalidDataException>(()=>Read('M',"scene","test.lisp"));
+            foreach (var unsafeName in new[] { "..", @"..\other", "x/y", "x:y", "-bad", "ab*cd", "x\0y", "x\ny" })
+                await Assert.ThrowsAsync<InvalidDataException>(()=>Read('M',"scene",unsafeName));
+            var future=await Read('M',"scene","My_Study-42");
+            Assert.Equal(MistFixtures.FileName("my_study-42"),Assert.Single(future.Paths));
             await Assert.ThrowsAsync<InvalidDataException>(()=>Read('M',"unknown",path));
             await Assert.ThrowsAsync<InvalidDataException>(()=>Read('M',"scene",path+".wav"));
             await Assert.ThrowsAsync<InvalidDataException>(()=>Read('M',path,"0","1"));
@@ -135,17 +146,17 @@ public sealed class StudioViewTests
             view.Key(Keys.M);
             WaitForView(view);
             Assert.False(expected.Left.SequenceEqual(view.Take!.Left));
-            Assert.Equal(50,view.OffsetMm,8);
+            Assert.Equal(3.05,view.Microphone.Center.X,11);
             view.Key(Keys.M);
             WaitForView(view);
             Assert.Equal(original,File.ReadAllBytes(Save()));
             view.MovePair(2.6,2.7);
             WaitForView(view);
             var west=view.Take!;
-            Assert.Equal(-400,view.OffsetMm,8);
+            Assert.Equal(2.6,view.Microphone.Center.X,11);
             view.MovePair(3.4,2.7);
             WaitForView(view);
-            Assert.Equal(400,view.OffsetMm,8);
+            Assert.Equal(3.4,view.Microphone.Center.X,11);
             for (int i=0;i<west.Left.Length;i++)
                 Assert.Equal(-west.Left[i],view.Take!.Right[i],10);
             double normal=view.TraceScale;
@@ -175,7 +186,8 @@ public sealed class StudioViewTests
     public void DisplaySamplesFollowTheSameFieldAtArbitraryPoints()
     {
         var a=new Radiator(new(1,1,1),.00011,new([.1,.2,-.3]));
-        var field=new StudioField(new(3,2,2),48000,1600,[a]);
+        var size=new Metres(3,2,2);
+        var field=new StudioField(size,48000,1600,[a],MistFixtures.BoxFaces(size));
         var v=StudioVolume.Sample(field,391,1.05,48);
         int count=0;
         for (int i=0;i<v.Cloud.Length;i+=21)
@@ -190,15 +202,15 @@ public sealed class StudioViewTests
     [Fact]
     public void PulseStartsAtRestAndRevealsOnlyThePartAlreadyRecorded()
     {
-        var scene=StudioScene.Read(StudioRecipe.Pulse.Initial);
+        var scene=StudioScene.Read(MistFixtures.Pulse.Initial);
         Assert.True(scene.Sweep);
         Assert.Equal(3.05,scene.Mic.Center.X,10);
         var source=Assert.Single(scene.Field.Sources);
         Assert.Equal(1,source.Drive.At(42),10);
         Assert.Equal(0,source.Drive.At(125));
         Assert.Equal(0,source.Drive.Integral(125),10);
-        using var v=new StudioView(StudioRecipe.Pulse);
-        v.ApplySource(v.Source,StudioRecipe.Pulse.Initial);
+        using var v=new StudioView(MistFixtures.Pulse);
+        v.ApplySource(v.Source,MistFixtures.Pulse.Initial);
         v.Key(Keys.Space);
         WaitForView(v);
         Assert.Equal(0,v.Cloud!.Frame);
@@ -229,7 +241,11 @@ public sealed class StudioViewTests
         Assert.Same(take,v.Take);
         Assert.True(TracePixels()>500);
         Assert.Equal(scene.Mic,v.Microphone);
-        Assert.Throws<IOException>(()=>StudioScene.Read(StudioRecipe.Pulse.Initial.Replace("1 120","1 0")));
+        v.Key(Keys.L);
+        WaitForView(v);
+        Assert.Equal(scene.Mic.Center.X+.001,v.Microphone.Center.X,12);
+        Assert.Equal(959,v.Cloud!.Frame);
+        Assert.Throws<IOException>(()=>StudioScene.Read(MistFixtures.Pulse.Initial.Replace("1 120","1 0")));
     }
 
     [Fact]
@@ -294,6 +310,7 @@ public sealed class StudioViewTests
         File.WriteAllLines(Path.Combine(dir,"visual-cost.csv"),timings);
         var clock2=Stopwatch.StartNew();
         for (int i=0;i<30;i++) { view.Drag(new(2,0),new(0,0),false); Draw(); }
-        File.WriteAllText(Path.Combine(dir,"camera.txt"),FormattableString.Invariant($"1200x624 {(view.Software?"CPU":"GL")} 30 new angles, mean {clock2.Elapsed.TotalMilliseconds/30:F3} ms incl. overlays"));
+        Assert.True(view.GlActive);
+        File.WriteAllText(Path.Combine(dir,"camera.txt"),FormattableString.Invariant($"1200x624 GL 30 new angles, mean {clock2.Elapsed.TotalMilliseconds/30:F3} ms incl. overlays"));
     }
 }

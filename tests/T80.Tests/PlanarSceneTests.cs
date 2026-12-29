@@ -1,6 +1,5 @@
 using T80.Acoustics;
 using T80.Lisp;
-using T80.Terminal;
 using Xunit;
 
 namespace T80.Tests;
@@ -16,19 +15,11 @@ public sealed class PlanarSceneTests
     [Fact]
     public async Task GeometryCommandAndEditedLispMoveTheOpeningAcrossTheDirectPath()
     {
-        using var packet = new MemoryStream();
-        using var writer = new BinaryWriter(packet);
-        writer.Write((byte)'M');
-        writer.Write(1);
-        writer.Write(8);
-        writer.Write("geometry"u8);
-        packet.Position=0;
-        var request = await ViewPipe.ReadRequest(packet, CancellationToken.None);
-        Assert.True(request.Mist);
-        var recipe = Assert.IsType<StudioRecipe>(request.Stereo);
+        var recipe = await MistFixtures.Scene("geometry");
         Assert.True(recipe.NeedsLisp);
         Assert.Throws<IOException>(()=>recipe.Initial);
-        Assert.False(StudioRecipe.Pulse.NeedsLisp);
+        Assert.True(MistFixtures.Script("pulse").NeedsLisp);
+        Assert.False(MistFixtures.Pulse.NeedsLisp);
         Assert.False(new StudioRecipe(@"C:\data\voice.wav",0,1).NeedsLisp);
 
         using var image = new LispSession();
@@ -39,7 +30,7 @@ public sealed class PlanarSceneTests
         Assert.Equal(recipe.Lisp,ready.Lisp);
         var scene = StudioScene.Read(ready.Initial);
         Assert.True(scene.Sweep);
-        Assert.Equal(13,scene.Field.World!.Faces.Length);
+        Assert.Equal(13,scene.Field.World.Faces.Length);
         var source = Assert.Single(scene.Field.Sources);
         var point = scene.Mic.Center;
         double d = (point-source.Position).Length;
@@ -60,7 +51,7 @@ public sealed class PlanarSceneTests
             .WaitAsync(TimeSpan.FromSeconds(45));
         Assert.Null(sealedRoom.Error);
         var closed=StudioScene.Read(sealedRoom.Value);
-        Assert.Equal(11,closed.Field.World!.Faces.Length);
+        Assert.Equal(11,closed.Field.World.Faces.Length);
         Assert.Equal(0,closed.Capture(closed.Mic).Peak);
         Assert.True(scene.Capture(scene.Mic).Peak>.2);
     }
@@ -69,19 +60,20 @@ public sealed class PlanarSceneTests
     public void EmptyViewAddsNoWalls()
     {
         var scene = StudioScene.Read(Open);
-        Assert.Empty(scene.Field.World!.Faces);
-        var box = StudioScene.Read(Open.Replace("VIEW","BOX"));
-        Assert.Null(box.Field.World);
+        Assert.Empty(scene.Field.World.Faces);
+        Assert.Throws<IOException>(()=>StudioScene.Read(Open.Replace("VIEW","BOX")));
+        var wall = StudioScene.Read(Open+"\nFACE 0 0 0 0 3000 0 0 3000 3000 0 0 3000");
+        Assert.Single(wall.Field.World.Faces);
         double t=2d/343+42d/48000;
         Assert.Equal(0,scene.Field.At(scene.Mic.Center,t).Pressure,10);
-        Assert.Equal(.5,box.Field.At(scene.Mic.Center,t).Pressure,10);
+        Assert.Equal(.5,wall.Field.At(wall.Mic.Center,t).Pressure,10);
     }
 
     [Fact]
     public void FacesAndIndependentSourcesCanBeInterleaved()
     {
         var scene=StudioScene.Read(Open+"\nFACE 0 0 0 4000 0 50.5 0 3000 0\nPULSE 900 1900 900 50 -2 120");
-        var face=Assert.Single(scene.Field.World!.Faces);
+        var face=Assert.Single(scene.Field.World.Faces);
         Assert.Contains(new Metres(4,0,.0505),face.Vertices);
         Assert.Equal(2,scene.Field.Sources.Length);
         var other=scene.Field.Sources[1];

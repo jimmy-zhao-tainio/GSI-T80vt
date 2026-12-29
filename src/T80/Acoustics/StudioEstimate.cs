@@ -17,9 +17,8 @@ internal sealed record StudioEstimate(string Engine, string Status, double Elaps
         var field = scene.Field;
         var mic = scene.Mic;
         field.Check(mic);
-        var box = field.World == null || StudioRecording.BoxFaces(field) != null;
-        var axial = box ? null : AxialPaths.Create(field);
-        string engine = box ? "box" : field.Curves != null ? "curved" : field.Diffracting ? "diffraction" :
+        var axial = AxialPaths.Create(field);
+        string engine = field.Curves != null ? "curved" : field.Diffracting ? "diffraction" :
                         axial != null ? "axial" : "general";
         double Now() => clock.Elapsed.TotalMilliseconds;
         if (directory != null && StudioCache.Verified(directory, StudioRecording.Specification(scene),
@@ -78,7 +77,7 @@ internal sealed record StudioEstimate(string Engine, string Status, double Elaps
     // Count children with exactly the same pruning as ReceiverPaths.
     internal static StudioEstimate General(StudioField f, Metres[] receivers, Stopwatch clock, CancellationToken token)
     {
-        var world = f.World!;
+        var world = f.World;
         var jobs = (from r in receivers from s in f.Sources where f.Duration > s.Delay
                     select (r, s, range: (f.Duration - s.Delay) * StudioField.C,
                         walls: world.Mirrors.Where(m => !m.Silent(f.Materials))

@@ -1,5 +1,4 @@
 using System.Drawing.Drawing2D;
-using System.Numerics;
 
 namespace T80.Acoustics;
 
@@ -7,9 +6,16 @@ internal sealed partial class StudioView
 {
     private byte[] pixels = [];
     private StudioCamera? drawn;
+    private PressureBody? body;
+    private string? renderError;
     private Size lastSize;
     private StudioVolume? lastVolume;
     private (int Frame, Metres Point, StudioReading Reading)? probeCache;
+    internal StudioCamera Camera(StudioField field,Rectangle port,Rectangle slice) =>
+        StudioCamera.ForField(port,slice,field,StudioCamera.InitialYaw,StudioCamera.InitialPitch,
+            (float)Navigation.Scale,MathF.Pow(10,gain/20f),Navigation.Offset)
+            with { Rotation=Navigation.Rotation };
+
     internal override void Draw(VgaSurface font, Rectangle area)
     {
         if (disposed || area.Height<2*font.CellHeight || area.Width<8*font.CellWidth) return;
@@ -29,27 +35,39 @@ internal sealed partial class StudioView
             int panel=w>=62*cell && h>=12*row ? (int)(.345*w):0;
             int inset=panel>0 ? 2*cell:0;
             int port=w-panel-inset;
-            int sh=Math.Min(h-9*row,(int)Math.Round(panel*b.Y/b.X));
-            int sw=panel==0?0:Math.Min(panel,(int)Math.Round(sh*b.X/b.Y));
+            var axes=Study==null ? b : SectionCoordinates(b);
+            int sh=Math.Min(h-9*row,(int)Math.Round(panel*axes.Y/axes.X));
+            int sw=panel==0?0:Math.Min(panel,(int)Math.Round(sh*axes.X/axes.Y));
             var slice=panel==0 || sw<cell || sh<cell ? Rectangle.Empty : new Rectangle(w-(panel+sw)/2,row/2,sw,sh);
-            if (!slice.IsEmpty) { section=slice; section.Offset(rect.Location); }
-            var view=new StudioCamera(new(0,0,port,h),slice,new((float)b.X,(float)b.Y,(float)b.Z),
-                yaw,pitch,(float)Navigation.Scale,MathF.Pow(10,gain/20f),Navigation.Offset);
+            if (Study==null && !slice.IsEmpty) { section=slice; section.Offset(rect.Location); }
+            var view=Camera(field,new(0,0,port,h),slice);
             int at=volume?.Frame??frame;
             if (volume is { } v)
             {
                 if (v!=lastVolume || drawn!=view || lastSize!=rect.Size)
                 {
                     if (pixels.Length!=w*h) pixels=new byte[checked(w*h)];
-                    if (!software)
+                    if (renderError==null)
                     {
-                        try { (gl??=new()).Render(v,view,rect.Size,pixels); }
+                        try
+                        {
+                            (gl??=new(Study!=null)).Render(v,view,rect.Size,pixels,body);
+                        }
                         catch (Exception e) when (e is NotSupportedException or InvalidOperationException or
                             System.ComponentModel.Win32Exception or EntryPointNotFoundException or DllNotFoundException)
-                        { gl?.Dispose(); gl=null; software=true; }
+                        {
+                            gl?.Dispose();
+                            gl=null;
+                            renderError="GL ERROR  "+e.GetBaseException().Message.ReplaceLineEndings(" ");
+                        }
                     }
-                    if (software) ProjectSoftware(v,view,w,pixels);
                     lastVolume=v; drawn=view; lastSize=rect.Size;
+                }
+                if (renderError!=null)
+                {
+                    font.Fill(new(area.Left,area.Bottom-row,w,row),VgaSurface.White);
+                    font.Print(" "+renderError,area.Left,area.Bottom-row,w,VgaSurface.Black,VgaSurface.White);
+                    return;
                 }
                 font.Blit(rect,pixels);
             }
@@ -67,50 +85,43 @@ internal sealed partial class StudioView
                 graphs=new(area.X+w-panel+3*cell,area.Y+top,panel-3*cell,h-top-row);
                 Traces(font,take,at,s.Sweep);
             }
-            string motion=sampling!=null?"RECEIVERS":samplingCloud!=null?"CALC":playing?"RUN":"HOLD";
-            string place=Math.Round(OffsetMm).ToString("+0;-0;0",System.Globalization.CultureInfo.InvariantCulture);
-            string position=outline==null ? $"X {place,5} mm" : FormattableString.Invariant(
-                $"XYZ {Pair.Center.X*1000:F1} {Pair.Center.Y*1000:F1} {Pair.Center.Z*1000:F1} mm");
-            int advance=Math.Max(1,(int)Math.Round(field.Rate*speed/60));
-            string time=FormattableString.Invariant($"{1000d*at/field.Rate:F3} ms");
-            string target=samplingCloud!=null && frame!=at
-                ? FormattableString.Invariant($"  -> {1000d*frame/field.Rate:F2} ms") : "";
-            string renderer=software?"CPU":"GL";
-            string head;
-            if (field.PointSampling)
-            {
-                // Long calculations should be visible even on short status lines.
-                if (sampling!=null) motion="MIC";
-                if (sampling!=null || samplingCloud!=null)
-                {
-                    char tick="|/-\\"[(int)((Environment.TickCount64/140)&3)];
-                    motion+=$" {tick}";
-                }
-                int size=volume==null ? Resolution : Math.Max(volume.Nx,Math.Max(volume.Ny,volume.Nz));
-                string pending=samplingCloud!=null && size!=Resolution ? $"->{Resolution}" : "";
-                string mode=field.Curves!=null ? $"CURVE 1  {field.Curves.Pitch*1000:G3}mm" :
-                    field.Diffracting?"EDGE 1":"FIR";
-                head=$"{mode}  {motion}  {size}{pending}  {time}{target}  {position}";
-            }
+            if (Study!=null) status=StudyStatus(Study);
             else
             {
-                head=$"STEREO  {time}  {position}  {motion}";
-                renderer=$"{volume?.Nx??Resolution} {renderer}";
-            }
-            status=FormattableString.Invariant($"{head}  {Pair.Spacing*1000:F0} mm  {gain:+0;-0;0} dB  {renderer}  dt {advance} smp  {field.Rate} Hz  +/-{TraceScale:G3} Pa");
-            if (readRows>0 && volume!=null && Take!=null)
-                ProbeReadout(font,field,at,new(area.X,rect.Bottom,w,row*readRows));
-            if (probe && outline==null && samplingCloud==null)
-            {
-                var point=Pair.Center;
-                if (field.Sources.Any(s=>s.Position==point)) status="POINT MONOPOLE";
+                string motion=sampling!=null?"RECEIVERS":samplingCloud!=null?"CALC":playing?"RUN":"HOLD";
+                string position=FormattableString.Invariant(
+                    $"XYZ {Pair.Center.X*1000:F1} {Pair.Center.Y*1000:F1} {Pair.Center.Z*1000:F1} mm");
+                int advance=Math.Max(1,(int)Math.Round(field.Rate*speed/60));
+                string time=FormattableString.Invariant($"{1000d*at/field.Rate:F3} ms");
+                string target=samplingCloud!=null && frame!=at
+                    ? FormattableString.Invariant($"  -> {1000d*frame/field.Rate:F2} ms") : "";
+                string renderer="GL";
+                int size=volume==null ? Resolution : Math.Max(volume.Nx,Math.Max(volume.Ny,volume.Nz));
+                string head;
+                if (field.PointSampling)
+                {
+                    // Long calculations should be visible even on short status lines.
+                    if (sampling!=null) motion="MIC";
+                    if (sampling!=null || samplingCloud!=null)
+                    {
+                        char tick="|/-\\"[(int)((Environment.TickCount64/140)&3)];
+                        motion+=$" {tick}";
+                    }
+                    string pending=samplingCloud!=null && size!=Resolution ? $"->{Resolution}" : "";
+                    string mode=field.Curves!=null ? $"CURVE 1  {field.Curves.Pitch*1000:G3}mm" :
+                        field.Diffracting?"EDGE 1":"FIR";
+                    head=$"{mode}  {motion}  {size}{pending}  {time}{target}  {position}";
+                }
                 else
                 {
-                    var r=field.At(point,(double)at/field.Rate);
-                    status=FormattableString.Invariant($"MID  {1000d*at/field.Rate:F3} ms  P {r.Pressure:G4} Pa  V {r.Velocity.X:G3} {r.Velocity.Y:G3} {r.Velocity.Z:G3} m/s  E {r.Energy:G4} J/m3");
+                    head=$"STEREO  {time}  {position}  {motion}";
+                    renderer=$"{size} {renderer}";
                 }
+                status=FormattableString.Invariant($"{head}  {Pair.Spacing*1000:F0} mm  {gain:+0;-0;0} dB  {renderer}  dt {advance} smp  {field.Rate} Hz  +/-{TraceScale:G3} Pa");
+                if (readRows>0 && volume!=null && Take!=null)
+                    ProbeReadout(font,field,at,new(area.X,rect.Bottom,w,row*readRows));
+                if (!field.PointSampling) status+=target;
             }
-            if (!field.PointSampling) status+=target;
             if (output!=null) status="PLAY  "+status;
         }
         font.Fill(new(area.Left,area.Bottom-row,w,row),VgaSurface.White);
@@ -156,9 +167,19 @@ internal sealed partial class StudioView
         // In a pulse experiment the clock is also the acquisition head.
         // Never include a future sample in the last visible min/max bin.
         int available=sweep ? at+1 : n;
-        int cursor=x+(int)((long)at*w/n);
-        double Value(int channel,int i)=>channel switch
-        {0=>take.Left[i],1=>take.Right[i],_=>(take.Left[i]+take.Right[i])*.5};
+        // For short records draw the actual samples with straight segments,
+        // aligning the first and last sample with the scrub range.
+        bool spread=Study!=null && n<=w;
+        float X(int i)=>x+(float)i*(w-1)/(n-1);
+        int cursor=spread?(int)Math.Round(X(at)):x+(int)((long)at*w/n);
+        // Coincident capsules give three identical L/R/M traces. Use
+        // incident, scattered and total pressure at that point instead.
+        var incident=Study?.Current.Incident;
+        string labels=incident==null ? "LRM" : "IST";
+        double Value(int channel,int i)=>incident!=null
+            ? channel switch {0=>incident[i],1=>take.Left[i]-incident[i],_=>take.Left[i]}
+            : channel switch {0=>take.Left[i],1=>take.Right[i],_=>(take.Left[i]+take.Right[i])*.5};
+        float Height(double p) => (float)(Study==null ? p*scale : Math.Clamp(p*scale,-.45*h,.45*h));
         using (var g=font.DrawingContext())
         {
             g.SetClip(graphs);
@@ -173,7 +194,12 @@ internal sealed partial class StudioView
                 // Min/max envelope at each pixel preserves both polarities
                 // of a short arrival and uses one common pressure scale.
                 PointF prior=new(x,mid);
-                for (int k=0;k<w;k++)
+                if (spread)
+                {
+                    for (int i=1;i<available;i++)
+                        g.DrawLine(Pens.White,X(i-1),mid-Height(Value(j,i-1)),X(i),mid-Height(Value(j,i)));
+                }
+                else for (int k=0;k<w;k++)
                 {
                     if (sweep && x+k>cursor) break;
                     int a=(int)((long)k*n/w);
@@ -185,21 +211,21 @@ internal sealed partial class StudioView
                         double u=Value(j,i);
                         low=Math.Min(low,u); high=Math.Max(high,u);
                     }
-                    var first=new PointF(x+k,mid-(float)(Value(j,a)*scale));
+                    var first=new PointF(x+k,mid-Height(Value(j,a)));
                     if (k>0) g.DrawLine(Pens.White,prior,first);
-                    if (low<high) g.DrawLine(Pens.White,x+k,mid-(float)(low*scale),x+k,mid-(float)(high*scale));
-                    prior=new(x+k,mid-(float)(Value(j,end-1)*scale));
+                    if (low<high) g.DrawLine(Pens.White,x+k,mid-Height(low),x+k,mid-Height(high));
+                    prior=new(x+k,mid-Height(Value(j,end-1)));
                 }
-                float y=mid-(float)(Value(j,at)*scale);
+                float y=mid-Height(Value(j,at));
                 g.FillEllipse(Brushes.Black,cursor-3,y-3,6,6);
                 g.DrawEllipse(Pens.White,cursor-3,y-3,6,6);
             }
         }
         for (int i=0;i<3;i++)
-            font.Print("LRM"[i].ToString(),x-3*cell,graphs.Y+i*h+h/2-font.CellHeight/2,cell,VgaSurface.White);
+            font.Print(labels[i].ToString(),x-3*cell,graphs.Y+i*h+h/2-font.CellHeight/2,cell,VgaSurface.White);
         int digits=w<cell*36 ? 2:4;
         string Read(int channel) => Value(channel,at).ToString("G"+digits,System.Globalization.CultureInfo.InvariantCulture);
-        var reading=$"L {Read(0)}  R {Read(1)}  M {Read(2)} Pa";
+        var reading=$"{labels[0]} {Read(0)}  {labels[1]} {Read(1)}  {labels[2]} {Read(2)} Pa";
         font.Print(reading,x-3*cell,graphs.Bottom,w+3*cell);
     }
 
@@ -215,10 +241,12 @@ internal sealed partial class StudioView
             g.DrawEllipse(shadow,p.X-r,p.Y-r,2*r,2*r);
             g.DrawEllipse(ink,p.X-r,p.Y-r,2*r,2*r);
         }
-        void Mark(Func<Metres,PointF> project)
+        void Mark(Func<Metres,PointF> project,PressurePlane? plane=null)
         {
+            bool Included(Metres p)=>plane==null || Math.Abs(SectionCoordinates(p).Z-plane.Position)<1e-10;
             foreach (var source in s.Field.Sources)
             {
+                if (!Included(source.Position)) continue;
                 var p=project(source.Position);
                 g.FillEllipse(Brushes.Black,p.X-4,p.Y-4,8,8);
                 g.DrawLine(ink,p.X-4,p.Y,p.X+4,p.Y);
@@ -226,19 +254,16 @@ internal sealed partial class StudioView
             }
             var l=project(pair.Left);
             var r=project(pair.Right);
-            g.DrawLine(shadow,l,r);
-            g.DrawLine(ink,l,r);
-            Ring(l,4); Ring(r,4);
+            if (Included(pair.Left) && Included(pair.Right))
+            {
+                g.DrawLine(shadow,l,r);
+                g.DrawLine(ink,l,r);
+            }
+            if (Included(pair.Left)) Ring(l,4);
+            if (Included(pair.Right)) Ring(r,4);
         }
         var save=g.Save();
         g.SetClip(view.Port,CombineMode.Intersect);
-        void Plane(double z, Pen pen)
-        {
-            var c=new Metres(0,0,z);
-            var x=new Metres(b.X,0,0);
-            var y=new Metres(0,b.Y,0);
-            g.DrawPolygon(pen,new PointF[]{view.Project(c),view.Project(c+x),view.Project(c+x+y),view.Project(c+y)});
-        }
         if (outline!=null)
         {
             foreach (var edge in outline.Edges)
@@ -248,7 +273,16 @@ internal sealed partial class StudioView
         }
         else
         {
-            Plane(0,wire); Plane(b.Z,wire); Plane(pair.Center.Z,faint);
+            // A study shows the sampling window around its solid.
+            void Boundary(double z)
+            {
+                var c=new Metres(0,0,z);
+                var x=new Metres(b.X,0,0);
+                var y=new Metres(0,b.Y,0);
+                g.DrawPolygon(wire,new PointF[]{view.Project(c),view.Project(c+x),view.Project(c+x+y),view.Project(c+y)});
+            }
+            Boundary(0); Boundary(b.Z);
+            if (guide) Guide(g,view,faint,b);
             foreach (var x in new[] {0,b.X})
                 foreach (var y in new[] {0,b.Y})
                     g.DrawLine(wire,view.Project(new(x,y,0)),view.Project(new(x,y,b.Z)));
@@ -259,7 +293,11 @@ internal sealed partial class StudioView
         if (slice.IsEmpty) return;
         if (outline==null)
         {
-            Mark(p=>new(slice.X+(float)(p.X/b.X*slice.Width),slice.Bottom-(float)(p.Y/b.Y*slice.Height)));
+            var axes=SectionCoordinates(b);
+            PointF InSection(Metres p)=>new(slice.X+(float)(p.X/axes.X*slice.Width),
+                slice.Bottom-(float)(p.Y/axes.Y*slice.Height));
+            SectionEdges(g,slice,InSection);
+            Mark(p=>InSection(SectionCoordinates(p)),Study!.Current.Planes[selectedAxis]);
             return;
         }
         // Keep walls exactly on the edge of the observation window visible.
@@ -276,34 +314,5 @@ internal sealed partial class StudioView
             g.DrawLine(sectionInk,a,d);
         }
         Mark(InPlane);
-    }
-
-    private static void ProjectSoftware(StudioVolume v, StudioCamera f,int w,byte[] pixels)
-    {
-        Array.Clear(pixels);
-        var sum=new float[f.Port.Width*f.Port.Height];
-        float step=Math.Max(1,f.Scale*f.Box.X/v.Nx);
-        for (int k=0;k<v.Nz;k++)
-            for (int j=0;j<v.Ny;j++)
-                for (int i=0;i<v.Nx;i++)
-                {
-                    float p=(float)(v.Cloud[(k*v.Ny+j)*v.Nx+i]*v.Scale*f.Exposure);
-                    if (p==0) continue;
-                    var pt=f.Project(new((i+.5)*f.Box.X/v.Nx,(j+.5)*f.Box.Y/v.Ny,(k+.5)*f.Box.Z/v.Nz));
-                    float intensity=p*p*f.Box.X/v.Nx;
-                    for (int y=Math.Max(0,(int)(pt.Y-step));y<Math.Min(f.Port.Height,pt.Y+step);y++)
-                        for (int x=Math.Max(0,(int)(pt.X-step));x<Math.Min(f.Port.Width,pt.X+step);x++)
-                            sum[y*f.Port.Width+x]+=intensity*Math.Max(0,1-Math.Abs(pt.X-x)/step)*Math.Max(0,1-Math.Abs(pt.Y-y)/step);
-                }
-        for (int i=0;i<sum.Length;i++)
-            pixels[i/f.Port.Width*w+i%f.Port.Width]=(byte)(255*(1-MathF.Exp(-sum[i])));
-        var r=f.Slice;
-        for (int y=0;y<r.Height;y++)
-            for (int x=0;x<r.Width;x++)
-            {
-                int row=v.SectionHeight-1-y*v.SectionHeight/r.Height;
-                double p=v.Slice[row*v.SectionWidth+x*v.SectionWidth/r.Width]*v.Scale*f.Exposure;
-                pixels[(r.Top+y)*w+r.X+x]=(byte)(255*(1-Math.Exp(-Math.Abs(p))));
-            }
     }
 }

@@ -1,8 +1,7 @@
 namespace T80.Acoustics;
 
-// This cache belongs only to the display. Store contiguous sets of visible
-// sample positions per virtual source, not a pressure raster or a delay table.
-// A moving horizontal cut does not invalidate the volume above and below it.
+// Display only. Specular scenes cache visible runs per virtual source.
+// A moving horizontal cut leaves the surrounding volume unchanged.
 internal sealed class PlanarDisplay(StudioField field)
 {
     private sealed record Grid(int X,int Y,int Z,double? Height,Run[][] Rows);
@@ -10,16 +9,20 @@ internal sealed class PlanarDisplay(StudioField field)
     private Grid? cube, section;
     private sealed record Movie(int X,int Y,int Z,double Height,float[] Traces);
     private Movie? movie;
+    // One completed direct frame per field. Published samples stay immutable.
+    private ((int Frame,int X,int Y,int Z) Key,float[]? Samples) pointCloud;
     private readonly object gate=new();
     private double? level;
-    private readonly PlanarWorld world=field.World!;
+    private readonly PlanarWorld world=field.World;
+    private double through;
 
     internal StudioVolume Sample(int frame,double height,int nx,int ny,int nz,CancellationToken token,bool buffer=false)
     {
         lock(gate)
         {
             token.ThrowIfCancellationRequested();
-            var cloud=new float[nx*ny*nz];
+            int count=nx*ny*nz;
+            float[] cloud;
             // A specular shadow has a discontinuous edge. Sample the plane
             // more densely than the cloud rather than softening the shadow.
             int factor=field.PointSampling ? 2 : 6;
@@ -27,7 +30,7 @@ internal sealed class PlanarDisplay(StudioField field)
             var slice=new float[width*depth];
             level??=field.Sources.Sum(s=>s.Drive.Data.Max(Math.Abs));
             double scale=level>0 ? 2/level.Value : 1;
-            if (frame==0) return new(frame,nx,ny,nz,cloud,slice,scale,factor);
+            if (frame==0) return new(frame,nx,ny,nz,new float[count],slice,scale,factor);
             if (field.PointSampling)
             {
                 // Both images are observations of precisely the same signed
@@ -39,17 +42,23 @@ internal sealed class PlanarDisplay(StudioField field)
                 // for a pressure probe or for the two recording channels.
                 if (movie!=null && (movie.X!=nx || movie.Y!=ny || movie.Z!=nz || movie.Height!=height))
                     movie=null;
-                long total=(long)(cloud.Length+slice.Length)*field.Length;
+                long total=(long)(count+slice.Length)*field.Length;
                 if (movie!=null)
                 {
+                    cloud=new float[count];
                     int pos=frame;
                     for(int i=0;i<cloud.Length;i++,pos+=field.Length) cloud[i]=movie.Traces[pos];
                     for(int i=0;i<slice.Length;i++,pos+=field.Length) slice[i]=movie.Traces[pos];
                     return new(frame,nx,ny,nz,cloud,slice,scale,factor);
                 }
                 var traces=buffer && (field.Curves!=null || field.Materials!=null) && total<=32*1024*1024 ? new float[total] : null;
+                // Movie compilation needs the entire time history at every
+                // point. Only a direct observation can reuse a previous cloud.
+                var key=(frame,nx,ny,nz);
+                var saved=traces==null && pointCloud.Key==key ? pointCloud.Samples : null;
+                cloud=saved??new float[count];
                 double t=(double)frame/field.Rate;
-                Parallel.For(0,ny*nz+depth,options,row=>
+                Parallel.For(saved==null ? 0 : ny*nz,ny*nz+depth,options,row=>
                 {
                     bool cut=row>=ny*nz;
                     int w=cut?width:nx;
@@ -60,7 +69,7 @@ internal sealed class PlanarDisplay(StudioField field)
                     for (int i=0;i<w;i++)
                     {
                         var p=new Metres(field.Box.X*(i+.5)/w,y,z);
-                        if (world.OnSurface(p) || field.Sources.Any(s=>s.Position==p)) continue;
+                        if (world.OnSurface(p) || IsSource(p)) continue;
                         int pixel=index*w+i;
                         if (traces==null)
                         {
@@ -80,10 +89,24 @@ internal sealed class PlanarDisplay(StudioField field)
                         target[pixel]=traces[start+frame];
                     }
                 });
-                if (traces!=null) movie=new(nx,ny,nz,height,traces);
+                if (traces!=null)
+                {
+                    movie=new(nx,ny,nz,height,traces);
+                    pointCloud=default;
+                }
+                else pointCloud=(key,cloud);
                 return new(frame,nx,ny,nz,cloud,slice,scale,factor);
             }
-            var plans=field.Sources.Select(s=>world.Beams(s.Position,token)).ToArray();
+            cloud=new float[count];
+            double now=frame/(double)field.Rate;
+            double until=Math.Max(through,Math.Min(field.Duration,PlanarWorld.Through(now)));
+            var plans=field.Sources.Select(s=>world.Beams(s.Position,token,
+                (until-s.Delay)*StudioField.C)).ToArray();
+            if (until>through)
+            {
+                through=until;
+                cube=section=null;
+            }
             if (cube?.X!=nx || cube.Y!=ny || cube.Z!=nz)
                 cube=new(nx,ny,nz,null,new Run[ny*nz][]);
             if (section?.X!=width || section.Y!=depth || section.Height!=height)
@@ -92,6 +115,13 @@ internal sealed class PlanarDisplay(StudioField field)
             Fill(section,slice,frame,plans,1_000_000,token);
             return new(frame,nx,ny,nz,cloud,slice,scale,factor);
         }
+    }
+
+    private bool IsSource(Metres point)
+    {
+        foreach(var source in field.Sources)
+            if (source.Position==point) return true;
+        return false;
     }
 
     private void Fill(Grid grid,float[] target,int frame,Beam[][] plans,int budget,CancellationToken token)
@@ -122,7 +152,7 @@ internal sealed class PlanarDisplay(StudioField field)
                 for(int j=0;j<grid.X;j++) solid[j]=world.OnSurface(new((j+.5)*dx,y,z));
                 for (int k=0;k<plans.Length;k++)
                 {
-                    double range=StudioField.C*(field.Duration-field.Sources[k].Delay);
+                    double range=StudioField.C*(through-field.Sources[k].Delay);
                     if (range<=0) continue;
                     foreach(var beam in plans[k])
                     {

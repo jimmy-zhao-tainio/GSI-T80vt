@@ -3,10 +3,11 @@ using NAudio.Wave;
 
 namespace T80.Acoustics;
 
-internal sealed partial class StudioView : MistDisplay
+internal sealed partial class StudioView : LiveView
 {
+    private readonly Stl.ModelNavigation Navigation = new();
     private StudioScene? scene;
-    private Task<StudioScene>? opening;
+    private Task<(StudioScene Scene, PressureStudy? Study)>? opening;
     private Task<StudioTake>? sampling;
     private Task<StudioVolume>? samplingCloud;
     private Task<double>? pressureProbe;
@@ -16,7 +17,7 @@ internal sealed partial class StudioView : MistDisplay
     private StudioVolume? volume;
     private PlanarOutline? outline;
     private StudioGl? gl;
-    private bool software, moved, focused=true, playing, disposed, draggingTime;
+    private bool moved, focused=true, playing, disposed, draggingTime;
     private Rectangle graphs, section;
     private Capsules placement;
     private bool draggingMic, probe;
@@ -25,18 +26,17 @@ internal sealed partial class StudioView : MistDisplay
     private int frame, resolution=96, edgeResolution=32, gain;
     private int Resolution => scene?.Field.PointSampling==true ? edgeResolution : resolution;
     private double speed = .01;
-    private float yaw=StudioCamera.InitialYaw, pitch=StudioCamera.InitialPitch;
     private readonly Stopwatch clock = Stopwatch.StartNew();
     private WasapiOut? output;
     private RawSourceWaveStream? monitor;
     internal StudioTake? Take { get; private set; }
     internal StudioVolume? Cloud => volume;
-    internal bool Software => software;
-    internal string Status => message;
+    internal bool GlActive => gl!=null && renderError==null;
+    internal string Status => renderError??message;
     internal override bool IsDisposed => disposed;
     internal override bool Animating => focused && !disposed &&
-        (opening != null || sampling != null || samplingCloud != null || pressureProbe != null || playing || output != null);
-    internal StudioView(StudioRecipe recipe) : base(recipe.Lisp) => opening = Task.Run(() => StudioScene.Read(recipe.Initial));
+        (opening != null || preparing != null || sampling != null || samplingCloud != null || pressureProbe != null || playing || output != null);
+    internal StudioView(StudioRecipe recipe) : base("mist",recipe.Lisp) => opening = Task.Run(() => Parse(recipe.Initial));
 
     internal override void SetFocus(bool active)
     {
@@ -53,28 +53,70 @@ internal sealed partial class StudioView : MistDisplay
     private static Capsules Offset(Capsules pair) => pair with { Center=pair.Center+new Metres(.05,0,0) };
     private Capsules Pair => moved ? Offset(placement) : placement;
     internal Capsules Microphone => Pair;
-    internal double TraceScale => traceReference;
+    internal double TraceScale => Study==null ? traceReference : Math.Pow(10,-gain/20d);
     internal override void BeforeEdit() => StopMonitor();
 
     internal override void ApplySource(string source, string value)
     {
         if (disposed) throw new IOException("Mist block closed");
-        var parsed = StudioScene.Read(value);
+        var parsed = Parse(value);
         Source = source;
         Load(parsed);
     }
 
-    private void Load(StudioScene s)
+    private static (StudioScene Scene, PressureStudy? Study) Parse(string text)
+    {
+        if (text.StartsWith("PLANES ",StringComparison.Ordinal) || text.StartsWith("EXPERIMENTS ",StringComparison.Ordinal))
+        {
+            var set=PressureStudy.Read(text);
+            return (set.Current.Scene,set);
+        }
+        return (StudioScene.Read(text),null);
+    }
+
+    private void Load((StudioScene Scene, PressureStudy? Study) document)
     {
         opening = null;
+        displayJob.Cancel();
+        preparing = null;
+        samplingCloud = null;
+        section = graphs = Rectangle.Empty;
+        draggingMic = draggingTime = false;
+        if (Study!=null) { gain=0; speed=.01; }
+        grid=dense=null;
+        sectionOutline=null;
+        detail=null;
+        body=null;
+        if ((Study==null)!=(document.Study==null))
+        {
+            gl?.Dispose();
+            gl=null;
+        }
+        renderError=null;
+        Study=document.Study;
+        if (Study!=null)
+        {
+            selectedAxis=2;
+            guide=true;
+            component=0;
+            gain=-12;
+            speed=.00125;
+            var field=Study.Current.Scene.Field;
+            var source=field.Sources[0];
+            double d=(Study.Current.Scene.Mic.Center-source.Position).Length;
+            int at=(int)Math.Round((source.Delay+d/StudioField.C)*field.Rate)+(source.Drive.Data.Length-1)/3+2;
+            SelectExperiment(Study.Index,at,0);
+            return;
+        }
+        var s=document.Scene;
         scene = s;
         placement = s.Mic;
-        outline = s.Field.World is { } world ? new PlanarOutline(world.Faces.Select(f => f.Vertices),
-            s.Field.Curves?.Surfaces.Select(c=>c.Shape)) : null;
+        outline = new PlanarOutline(s.Field.World.Faces.Select(f => f.Vertices),
+            s.Field.Curves?.Surfaces.Select(c=>c.Shape));
         traceReference = sourceLevel = s.Field.Sources.Max(r => r.Drive.Data.Max(Math.Abs));
         moved = false;
         playing = s.Sweep && !s.Field.PointSampling;
-        if (s.Sweep) speed = s.Field.World == null ? .0025 : .015;
+        if (s.Sweep) speed = .015;
         message = "";
         Recompute(s.Field.Curves!=null ? (int)Math.Round(s.Field.Rate*.0158) :
             s.Field.PointSampling ? 710 : s.Sweep ? 0 : (int)Math.Round(s.Field.Rate*.014));
@@ -108,13 +150,20 @@ internal sealed partial class StudioView : MistDisplay
         audioJob = new();
         var token = audioJob.Token;
         Take = null;
-        sampling = Task.Run(()=>s.Capture(pair,token),token);
+        if (Study is { } study)
+        {
+            var experiment=study.Current;
+            var drive=experiment.Drive;
+            sampling=Task.Run(()=>experiment.Capture(drive,token),token);
+        }
+        else sampling = Task.Run(()=>s.Capture(pair,token),token);
     }
 
     private void Seek(int n)
     {
         var s = scene!;
         frame = Math.Clamp(n,0,s.Field.Length-1);
+        if (Study!=null) { clock.Restart(); return; }
         displayJob.Cancel();
         displayJob.Dispose();
         displayJob = new();
@@ -144,11 +193,17 @@ internal sealed partial class StudioView : MistDisplay
                 // Keep the same pressure scale on the way back through a null.
                 // Grow it only when a new position exceeds the current range.
                 double peak = Take.Peak;
-                if (peak > traceReference)
+                if (Study==null && peak > traceReference)
                 {
                     double step = Math.Pow(10, Math.Floor(Math.Log10(peak)));
                     traceReference = Math.Ceiling(peak/step)*step;
                 }
+            }
+            if (preparing is { IsCompleted:true } compiled)
+            {
+                preparing=null;
+                compiled.GetAwaiter().GetResult();
+                clock.Restart();
             }
             if (samplingCloud is { IsCompleted:true } render)
             {
@@ -164,11 +219,14 @@ internal sealed partial class StudioView : MistDisplay
                 catch (Exception e) { pressureText=" "+e.GetBaseException().Message; }
             }
             if (output?.PlaybackState == PlaybackState.Stopped) StopMonitor();
-            if (focused && playing && Take != null && samplingCloud == null && scene is { } s && clock.Elapsed.TotalMilliseconds >= 1000d/60)
+            if (focused && playing && Take != null && samplingCloud == null && (preparing == null || grid?.Available==true) &&
+                scene is { } s && clock.Elapsed.TotalMilliseconds >= 1000d/60)
             {
                 if (frame == s.Field.Length-1) playing=false;
                 else Seek(frame+Math.Max(1,(int)Math.Round(s.Field.Rate*speed/60)));
             }
+            if (DisplayGrid is { } display) volume=display.Snapshot(frame,component,
+                detail is { Complete:true } ? detail : display.Owner.Planes[selectedAxis]);
         }
         catch (Exception e)
         {
@@ -224,10 +282,11 @@ internal sealed partial class StudioView : MistDisplay
         message = "";
         try
         {
-            if (outline!=null && Nudge(key)) return;
+            if (Study!=null && StudyKey(key)) return;
+            if (Study==null && Nudge(key)) return;
             switch (key)
             {
-                case Keys.E when outline!=null:
+                case Keys.E when Study==null:
                     // A seek may still be pending. Compare the field on screen
                     // at the very same instant, keeping the operator's placement.
                     scene=scene with {Field=scene.Field.WithDiffraction(!scene.Field.Diffracting)};
@@ -268,7 +327,7 @@ internal sealed partial class StudioView : MistDisplay
                     else resolution=resolution switch {96=>144,144=>48,_=>96};
                     Seek(frame);
                     break;
-                case Keys.D0: yaw=StudioCamera.InitialYaw; pitch=StudioCamera.InitialPitch; Navigation.Reset(); break;
+                case Keys.D0: Navigation.Reset(); break;
             }
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException or ArgumentException)
@@ -277,7 +336,7 @@ internal sealed partial class StudioView : MistDisplay
 
     private void Place(Capsules pair, bool reset=false)
     {
-        if (scene==null) return;
+        if (scene==null || Study!=null) return;
         try { scene.Field.Check(pair); }
         catch (IOException e) { message=e.Message; return; }
         message="";
@@ -315,8 +374,6 @@ internal sealed partial class StudioView : MistDisplay
     internal void MovePair(double x, double y) =>
         Place(Pair with { Center=new Metres(x,y,Pair.Center.Z) });
 
-    internal double OffsetMm => (Pair.Center.X-scene!.Field.Box.X*.5)*1000;
-
     private void Locate(Point point,bool rotate)
     {
         if (scene==null || section.IsEmpty) return;
@@ -327,7 +384,7 @@ internal sealed partial class StudioView : MistDisplay
         else MovePair(c.X,c.Y);
     }
 
-    internal override void Wheel(Point point, double steps)
+    internal void Wheel(Point point, double steps)
     {
         if (section.Contains(point)) Place(Pair with {Spacing=Math.Max(0,Pair.Spacing+.01*steps)});
         else Navigation.Zoom(steps);
@@ -338,7 +395,7 @@ internal sealed partial class StudioView : MistDisplay
         playing=false;
         Seek((int)Math.Round((scene.Field.Length-1)*(double)(point.X-graphs.X)/Math.Max(1,graphs.Width-1)));
     }
-    internal override void Press(Point point,bool twice,bool right=false)
+    internal void Press(Point point,bool twice,bool right=false)
     {
         draggingTime=graphs.Contains(point);
         draggingMic=section.Contains(point);
@@ -351,16 +408,12 @@ internal sealed partial class StudioView : MistDisplay
         if (draggingTime) Scrub(point);
         else if (twice) Key(Keys.D0);
     }
-    internal override void Drag(Point point,Point last,bool right)
+    internal void Drag(Point point,Point last,bool right)
     {
         if (draggingMic) Locate(point,right);
         else if (draggingTime) Scrub(point);
         else if (right) Navigation.Pan(point.X-last.X,point.Y-last.Y);
-        else
-        {
-            yaw += (point.X-last.X)*.008f;
-            pitch=Math.Clamp(pitch+(point.Y-last.Y)*.008f,-1.57f,1.57f);
-        }
+        else Navigation.Orbit(point.X-last.X,point.Y-last.Y);
     }
     public override void Dispose()
     {
@@ -374,6 +427,12 @@ internal sealed partial class StudioView : MistDisplay
         displayJob.Dispose();
         volume = null; Take = null; scene = null; outline = null;
         lastVolume = null;
+        Study = null;
+        grid=dense=null;
+        sectionOutline=null;
+        detail=null;
+        body=null;
+        preparing = null;
         pixels = [];
     }
 }

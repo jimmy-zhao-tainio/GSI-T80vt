@@ -7,6 +7,12 @@ using Xunit;
 
 namespace T80.Tests;
 
+// The real shell waits for the test runner to acknowledge each ConPTY
+// marker. Keep CPU-intensive field compilations outside that timed exchange.
+[CollectionDefinition(nameof(ShellClock), DisableParallelization = true)]
+public sealed class ShellClock;
+
+[Collection(nameof(ShellClock))]
 public sealed class ShellIntegrationTests
 {
     [Fact]
@@ -75,6 +81,65 @@ public sealed class ShellIntegrationTests
     }
 
     [Fact]
+    public async Task MistResolvesNamedScenesBesideTheInstallationAndExplicitFilesInTheShell()
+    {
+        var requests = new ConcurrentQueue<ViewRequest>();
+        using var pipe = new ViewPipe(request =>
+        {
+            if (request.Paths is [var file] && !File.Exists(file)) return Task.FromResult(false);
+            requests.Enqueue(request);
+            return Task.FromResult(true);
+        });
+        var shell = Shell.PowerShell(pipe.Name, noProfile: true);
+        var temp = Directory.CreateTempSubdirectory("MIST launch ");
+        try
+        {
+            string local = Path.Combine(temp.FullName, "scene [2] $(3).LISP");
+            string wav = Path.Combine(temp.FullName, "voice [4] $(5).wav");
+            File.WriteAllText(local, MistFixtures.Script("pulse").Lisp);
+            File.WriteAllText(wav, "(error \"This WAV is data\")");
+            var shadow = temp.CreateSubdirectory("samples");
+            File.WriteAllText(Path.Combine(shadow.FullName, "mist-pulse.lisp"), "(error \"wrong default\")");
+            File.WriteAllText(Path.Combine(shadow.FullName, "mist-cube.lisp"), "(error \"wrong cube\")");
+            File.WriteAllText(Path.Combine(shadow.FullName, "mist-local-only.lisp"), "(error \"wrong root\")");
+            File.WriteAllText(Path.Combine(temp.FullName, "local-only.lisp"), "(error \"no implicit local files\")");
+            await RunShell(shell, temp.FullName, pipe, new TerminalScreen(100, 30), """
+                mist
+                mist -Scene CuBe
+                mist -Scene Pulse
+                mist -Scene Geometry
+                mist -Scene Materials
+                mist -Scene Vault
+                mist -Scene Solids
+                mist -Scene Double-Diffraction
+                mist -Scene '.\scene [2] $(3).LISP'
+                mist '.\voice [4] $(5).wav' -Start 31 -Gain 2
+                try { mist -Scene local-only; exit 1 } catch {}
+                try { mist -Scene '..\Cube'; exit 1 } catch {}
+                try { mist -Scene '.\voice [4] $(5).wav'; exit 1 } catch {}
+                try { mist -Scene Pulse -Start 3; exit 1 } catch {}
+                try { mist -Pulse; exit 1 } catch {}
+                exit 17
+                """);
+            string[] names = ["pulse", "cube", "pulse", "geometry", "materials", "vault", "solids", "double-diffraction"];
+            Assert.All(requests, r => Assert.True(r.Mist && !r.RunLisp));
+            Assert.Equal(names.Select(MistFixtures.FileName).Append(local), requests.SkipLast(1).Select(r =>
+            {
+                Assert.Null(r.Stereo);
+                return Assert.Single(r.Paths);
+            }));
+            var audio = requests.Last();
+            Assert.Empty(audio.Paths);
+            var recipe = Assert.IsType<Acoustics.StudioRecipe>(audio.Stereo);
+            Assert.Equal(wav, recipe.Path);
+            Assert.Equal(31, recipe.Start);
+            Assert.Equal(2, recipe.Gain);
+            Assert.False(recipe.NeedsLisp);
+        }
+        finally { temp.Delete(true); }
+    }
+
+    [Fact]
     public async Task ListenSweepFilePassesOneLiteralWavWithoutADeviceRequest()
     {
         var requests = new ConcurrentQueue<ViewRequest>();
@@ -137,7 +202,7 @@ public sealed class ShellIntegrationTests
             weather '59.33,18.07'
             exit 17
             """);
-        Assert.Equal(["Stockholm, SE", "New York", "Borlänge, SE", "59.33,18.07"], requests.Select(r => r.Weather));
+        Assert.Equal(["", "New York", "Borlänge, SE", "59.33,18.07"], requests.Select(r => r.Weather));
         Assert.All(requests, r => Assert.Empty(r.Paths));
     }
 

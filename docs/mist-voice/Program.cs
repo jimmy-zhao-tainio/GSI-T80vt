@@ -1,4 +1,5 @@
 using System.Globalization;
+using MistVoice;
 using T80.Acoustics;
 
 CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
@@ -26,8 +27,7 @@ if (samples.Length + length - 1 > 1 << 24) throw new ArgumentException("Recordin
 
 // Only geometry enters the path search. Apply the source waveform once per capsule.
 var source = new Radiator(position, 0, new StudioSignal([1d]));
-var room = new StudioField(new(6, 4.4, 2.6), rate, length, [source]);
-room.Check(pair);
+var room = new ChamberReference(new(6, 4.4, 2.6), rate, length, [source]);
 double sigma = Math.Log(1000) / 1.2;
 double[] Record(Metres capsule)
 {

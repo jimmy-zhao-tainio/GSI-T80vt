@@ -228,7 +228,7 @@ At the listening position, the ratio of late to early bass energy was −16.5 dB
 
 ### Acoustic field simulation
 
-The `mist -Pulse` command emits a single 2.5 ms pulse in a simulated rigid chamber. A stereo microphone sits 5 cm to the right of center.
+The `mist -Scene Pulse` command emits a single 2.5 ms pulse in a simulated rigid chamber. A stereo microphone sits 5 cm to the right of center.
 
 <picture>
   <source media="(prefers-reduced-motion: no-preference)" type="image/avif" srcset="docs/images/mist-stereo.avif">
@@ -260,7 +260,7 @@ In *Empty Room*, the same sentence is recorded twice. The second take shifts the
 
 ### Connected rooms
 
-`mist -Geometry` sends a pulse through a 1.4 m doorway. The source and microphone are in separate rooms. This offline rendering adds diffraction at the angled corners, shelf, screen and doorway to the live instrument’s specular field.
+`mist -Scene Geometry` sends a pulse through a 1.4 m doorway. The source and microphone are in separate rooms. This offline rendering adds diffraction at the angled corners, shelf, screen and doorway to the live instrument’s specular field.
 
 ![At 14.792 ms the pulse has reached both microphone capsules. The horizontal section shows the wavefronts curving into the shadows of the door jambs.](docs/images/mist-geometry.png)
 

@@ -1,6 +1,5 @@
 using T80.Acoustics;
 using T80.Lisp;
-using T80.Terminal;
 using Xunit;
 
 namespace T80.Tests;
@@ -29,23 +28,50 @@ public sealed class StudioRecordingTests
         REFLECT 1 0.1 0.25
         """;
 
-    [Fact]
-    public void SixWallProductAgreesWithIndependentFoldedPaths()
+    private static StudioTake CheckAxialRecording(StudioScene scene)
     {
-        var scene=StudioScene.Read(Room,48000);
-        Assert.NotNull(StudioRecording.BoxFaces(scene.Field));
+        Assert.NotNull(AxialPaths.Create(scene.Field));
+        Assert.Equal("axial",StudioEstimate.Run(scene,null,5000,default).Engine);
         var actual=Assert.Single(new StudioRecording(scene,null).Impulses);
-        var reference=Assert.Single(scene.Field.Compile(scene.Mic).Kernels);
-        foreach (var (a,b) in new[]{(actual.Left,reference.Left),(actual.Right,reference.Right)})
-        {
-            Assert.True(a.Count(x=>Math.Abs(x)>1e-6)>100);
-            Assert.InRange(a.Zip(b,(x,y)=>Math.Abs(x-y)).Max(),0,1e-11);
-        }
-        var bevel=Room.Replace("FACE 0 0 0 3100 0 0 3100 3400","FACE 1 0 0 3100 0 0 3100 3400");
-        var gap=StudioScene.Read(bevel,48000);
-        Assert.Null(StudioRecording.BoxFaces(gap.Field));
-        var general=new StudioRecording(gap,null);
-        Assert.Equal(gap.Field.Compile(gap.Mic).Kernels[0].Left,general.Impulses[0].Left);
+        // Independently fold the full forward beam tree at each receiver.
+        var reference=Assert.Single(scene.Field.CompileForward(scene.Mic).Kernels);
+        Assert.Equal(reference.Left,actual.Left);
+        Assert.Equal(reference.Right,actual.Right);
+        return actual;
+    }
+
+    [Fact]
+    public void CompleteWallsAndDisconnectedPanelsUseTheSamePolygonSearch()
+    {
+        var complete=CheckAxialRecording(StudioScene.Read(Room,48000));
+        Assert.True(complete.Left.Count(x=>Math.Abs(x)>1e-6)>100);
+        Assert.True(complete.Right.Count(x=>Math.Abs(x)>1e-6)>100);
+
+        // A missing strip between coplanar panels removes the first floor
+        // reflection at both capsules. Both panels retain the original law.
+        const string floor="FACE 0 0 0 3100 0 0 3100 3400 0 0 3400 0";
+        var split=Room.Replace(floor,"""
+            FACE 0 0 0 800 0 0 800 3400 0 0 3400 0
+            REFLECT 1 0.4 -0.2
+            FACE 1800 0 0 3100 0 0 3100 3400 0 1800 3400 0
+            """);
+        var open=CheckAxialRecording(StudioScene.Read(split,48000));
+        Assert.False(complete.Left.SequenceEqual(open.Left));
+        Assert.False(complete.Right.SequenceEqual(open.Right));
+
+        var bevel=Room.Replace(floor,"FACE 1 0 0 3100 0 0 3100 3400 0 0 3400 0");
+        CheckAxialRecording(StudioScene.Read(bevel,48000));
+    }
+
+    [Fact]
+    public void ViewExtentsDoNotCreateOrSelectReflectors()
+    {
+        var rigid=string.Join("\n",Room.Split('\n').Where(line=>!line.StartsWith("REFLECT ",StringComparison.Ordinal)));
+        var exact=CheckAxialRecording(StudioScene.Read(rigid,48000));
+        var larger=CheckAxialRecording(StudioScene.Read(rigid.Replace("VIEW 3100 3400 2500","VIEW 9700 8800 4100"),48000));
+        Assert.Equal(exact.Left,larger.Left);
+        Assert.Equal(exact.Right,larger.Right);
+        Assert.Throws<IOException>(()=>StudioScene.Read(Room.Replace("VIEW","BOX"),48000));
     }
 
     [Theory]
@@ -178,15 +204,7 @@ public sealed class StudioRecordingTests
     [Fact]
     public async Task MaterialsCommandUsesEditableLispAndTheRecorder()
     {
-        using var packet=new MemoryStream();
-        using var writer=new BinaryWriter(packet);
-        writer.Write((byte)'M');
-        writer.Write(1);
-        writer.Write(9);
-        writer.Write("materials"u8);
-        packet.Position=0;
-        var request=await ViewPipe.ReadRequest(packet,default);
-        var recipe=Assert.IsType<StudioRecipe>(request.Stereo);
+        var recipe=await MistFixtures.Scene("materials");
         var program=recipe.Lisp;
         using var image=new LispSession();
         async Task<string> Evaluate(string source)

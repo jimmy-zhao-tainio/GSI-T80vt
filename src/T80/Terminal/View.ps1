@@ -2,7 +2,7 @@
 # private pipe and waits for placement before resuming the PowerShell prompt.
 function global:Send-T80View {
     param([string[]]$Files, [bool]$Inspect, [switch]$Listing, [string[]]$Names, [bool[]]$Directories, [byte]$Action, [IO.MemoryStream]$Data)
-    if (!$Data -and !$Files.Count) { return }
+    if (!$Data -and !$Files.Count -and $Action -ne 87) { return }
     $pipe = [IO.Pipes.NamedPipeClientStream]::new('.', '__PIPE__', [IO.Pipes.PipeDirection]::InOut)
     try {
         $pipe.Connect(3000)
@@ -39,6 +39,7 @@ function global:Send-T80View {
         try {
             if ($pipe.ReadByte() -ne 1) {
                 if ($Data) { throw 'T80 could not inspect the pipeline.' }
+                if ($Action -eq 77 -and $Files[0] -eq 'scene') { throw "T80 could not open MIST scene '$($Files[1])'. Check the scene name or Lisp file." }
                 if ($Action -eq 70) { throw 'T80 could not run the Lisp file.' }
                 if ($Action -eq 80) { throw 'T80 could not open the Lisp prompt.' }
                 throw 'T80 could not display this batch.'
@@ -122,35 +123,16 @@ function global:Show-T80Mist {
     param([Parameter(ParameterSetName='Wav', Position=0)][string]$Wav,
           [Parameter(ParameterSetName='Wav')][ValidateRange(0,16777215)][int]$Start=0,
           [Parameter(ParameterSetName='Wav')][ValidateRange(1,1000000)][int]$Gain=1,
-          [Parameter(ParameterSetName='Pulse', Mandatory=$true)][switch]$Pulse,
-          [Parameter(ParameterSetName='Geometry', Mandatory=$true)][switch]$Geometry,
-          [Parameter(ParameterSetName='Materials', Mandatory=$true)][switch]$Materials,
-          [Parameter(ParameterSetName='Vault', Mandatory=$true)][switch]$Vault,
           [Parameter(ParameterSetName='Scene', Mandatory=$true)][ValidateNotNullOrEmpty()][string]$Scene)
-    if ($PSBoundParameters.ContainsKey('Scene')) {
-        $file = Get-Item -LiteralPath $Scene -Force -ErrorAction Stop
-        if ($file -isnot [IO.FileInfo] -or $file.Extension -ne '.lisp') { throw 'Expected a Lisp scene file.' }
-        Send-T80View -Files @('scene', $file.FullName) -Action 77
-        return
-    }
-    if ($Vault) {
-        Send-T80View -Files 'vault' -Action 77
-        return
-    }
-    if ($Materials) {
-        Send-T80View -Files 'materials' -Action 77
-        return
-    }
-    if ($Geometry) {
-        Send-T80View -Files 'geometry' -Action 77
-        return
-    }
-    if ($Pulse) {
-        Send-T80View -Files 'pulse' -Action 77
-        return
-    }
     if (!$PSBoundParameters.ContainsKey('Wav')) {
-        Send-T80View -Files 'cube' -Action 77
+        if (!$PSBoundParameters.ContainsKey('Scene')) { $Scene = 'Pulse' }
+        if ($Scene -cnotmatch '\A[A-Za-z0-9][A-Za-z0-9_-]*\z') {
+            if (!$Scene.EndsWith('.lisp', [StringComparison]::OrdinalIgnoreCase)) { throw 'Expected a scene name or a .lisp file.' }
+            $file = Get-Item -LiteralPath $Scene -Force -ErrorAction Stop
+            if ($file -isnot [IO.FileInfo] -or $file.Extension -ne '.lisp') { throw 'Expected a Lisp scene file.' }
+            $Scene = $file.FullName
+        }
+        Send-T80View -Files @('scene', $Scene) -Action 77
         return
     }
     $file = Get-Item -LiteralPath $Wav -Force -ErrorAction Stop
@@ -183,7 +165,7 @@ function global:Get-T80Weather {
     param([Parameter(Position=0, ValueFromRemainingArguments)][string[]]$Location)
     $place = ($Location -join ' ').Trim()
     if (!$place) { $place = $env:T80_WEATHER }
-    if (!$place) { $place = 'Stockholm, SE' }
+    if (!$place) { Send-T80View -Files @() -Action 87; return }
     if ($place.Length -gt 160 -or $place -match '[\p{Cc}]') { throw 'Invalid location.' }
     Send-T80View -Files $place -Action 87
 }

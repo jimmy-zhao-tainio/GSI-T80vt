@@ -1,7 +1,6 @@
 using System.Diagnostics;
 using T80.Acoustics;
 using T80.Lisp;
-using T80.Terminal;
 using Xunit;
 
 namespace T80.Tests;
@@ -11,15 +10,7 @@ public sealed class VaultWorkflowTests
     [Fact]
     public async Task EditVaultIntoCapAndMoveCameraWithoutResampling()
     {
-        using var packet=new MemoryStream();
-        using var writer=new BinaryWriter(packet);
-        writer.Write((byte)'M');
-        writer.Write(1);
-        writer.Write(5);
-        writer.Write("vault"u8);
-        packet.Position=0;
-        var request=await ViewPipe.ReadRequest(packet,default);
-        var recipe=Assert.IsType<StudioRecipe>(request.Stereo);
+        var recipe=await MistFixtures.Scene("vault");
         using var image=new LispSession();
         async Task<string> Plan(string code)
         {

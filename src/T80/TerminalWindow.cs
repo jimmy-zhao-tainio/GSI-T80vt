@@ -218,11 +218,12 @@ internal sealed partial class TerminalWindow : Form
             var recipe=request.Stereo;
             if (request.Paths is [var sceneFile])
             {
-                // Only an explicit MIST -Scene request carries a path here.
+                // Named and explicit scenes share one editable source snapshot.
                 try { recipe=Acoustics.StudioRecipe.Script(LispDesk.ReadSource(sceneFile)); }
                 catch (Exception ex) when (LispDesk.FileError(ex)) { return false; }
             }
-            if (recipe is { NeedsLisp:true })
+            if (recipe == null) return false;
+            if (recipe.NeedsLisp)
             {
                 if (lisp==null || lisp.Busy) return false;
                 var reply=await lisp.Image.Ask(new("mist",recipe.Lisp));
@@ -230,9 +231,9 @@ internal sealed partial class TerminalWindow : Form
                     return false;
                 recipe=recipe.WithInitial(reply.Value);
             }
+            var view = new Acoustics.StudioView(recipe);
             canvas.Deselect();
-            canvas.Transcript.InsertLive(recipe!=null
-                ? new Acoustics.StudioView(recipe) : new Acoustics.MistView());
+            canvas.Transcript.InsertLive(view);
             Redraw();
             return true;
         }
@@ -273,7 +274,7 @@ internal sealed partial class TerminalWindow : Form
         {
             if (lisp?.Visible == true || vi?.Visible == true) return false;
             canvas.Deselect();
-            var weather = new Weather.WeatherView(place, Redraw);
+            var weather = new Weather.WeatherView(place, Redraw, Weather.WeatherPosition.LocalPath);
             canvas.Transcript.InsertLive(weather);
             _ = weather.Load();
             Redraw();
@@ -642,7 +643,7 @@ internal sealed partial class TerminalWindow : Form
                     if ((keys & (Keys.Control | Keys.Alt)) != 0 || (msg.LParam.ToInt64() & (1L << 30)) != 0)
                         return true;
                 }
-                if (live is Acoustics.MistDisplay && key is Keys.Space or Keys.R or Keys.F or Keys.I or Keys.M or Keys.P or Keys.E &&
+                if (live is Acoustics.StudioView && key is Keys.Space or Keys.R or Keys.F or Keys.I or Keys.M or Keys.P or Keys.E &&
                     (msg.LParam.ToInt64() & (1L << 30)) != 0) return true;
                 live.Key(key);
                 Invalidate();
@@ -834,7 +835,7 @@ internal sealed partial class TerminalWindow : Form
                 Invalidate(Rectangle.Intersect(canvas.Area, placement.Body));
                 return;
             }
-            if (tile.Live is Acoustics.MistDisplay mist)
+            if (tile.Live is Acoustics.StudioView mist)
             {
                 if (!horizontal) mist.Wheel(point, zoomSteps);
             }
@@ -932,7 +933,7 @@ internal sealed partial class TerminalWindow : Form
             bool network = placement.Tile.Result?.NetworkPress(e.Location, e.Button == MouseButtons.Right, e.Clicks >= 2) == true;
             bool weather = placement.Tile.Weather?.Press(e.Location, e.Button == MouseButtons.Right, e.Clicks >= 2) == true;
             var listener = placement.Tile.Listen;
-            var mist = placement.Tile.Live as Acoustics.MistDisplay;
+            var mist = placement.Tile.Live as Acoustics.StudioView;
             flow.Press(placement.Tile, e.Button, network || weather || listener != null || mist != null ? 1 : e.Clicks);
             mist?.Press(e.Location, e.Clicks >= 2, e.Button == MouseButtons.Right);
             listener?.Press(e.Location, e.Button == MouseButtons.Right, e.Clicks >= 2);
@@ -1045,7 +1046,7 @@ internal sealed partial class TerminalWindow : Form
         {
             var placement = canvas.Transcript.Placements.FirstOrDefault(p => p.Tile == dragging);
             if (placement.Body.IsEmpty) return;
-            if (dragging.Live is Acoustics.MistDisplay mist) mist.Drag(e.Location, lastPointer, rightButton);
+            if (dragging.Live is Acoustics.StudioView mist) mist.Drag(e.Location, lastPointer, rightButton);
             dragging.Listen?.Drag(e.Location, lastPointer, rightButton);
             dragging.Weather?.Drag(e.Location, lastPointer, rightButton);
             dragging.Result?.NetworkDrag(e.Location);

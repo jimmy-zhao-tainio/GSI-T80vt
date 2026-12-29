@@ -90,28 +90,23 @@ internal sealed class StudioField
     internal readonly Metres Box;
     internal readonly int Rate, Length;
     internal readonly Radiator[] Sources;
-    internal PlanarWorld? World { get; }
-    internal PlanarDisplay? Display { get; }
+    internal PlanarWorld World { get; }
+    internal PlanarDisplay Display { get; }
+    internal CurvedField? Curves { get; }
     internal double Duration => (double)Length / Rate;
-    internal StudioField(Metres box, int rate, int length, Radiator[] sources)
+
+    internal StudioField(Metres box, int rate, int length, Radiator[] sources, PlaneFace[] faces,
+                         CurvedSurface[]? curves = null, double pitch = 0)
     {
         Box = box;
         Rate = rate;
         Length = length;
         Sources = sources;
         if (!(box.X > 0 && box.Y > 0 && box.Z > 0) || rate <= 0 || length <= 0 || sources.Length == 0)
-            throw new IOException("Invalid chamber, clock or empty source list");
+            throw new IOException("Invalid view, clock or empty source list");
         foreach (var s in sources)
             if (!Inside(s.Position) || !(s.Delay >= 0) || !double.IsFinite(s.Delay))
                 throw new IOException("Place each source strictly inside and use a nonnegative delay");
-    }
-
-    internal CurvedField? Curves { get; }
-
-    internal StudioField(Metres box,int rate,int length,Radiator[] sources,PlaneFace[] faces,
-                         CurvedSurface[]? curves=null,double pitch=0)
-        : this(box,rate,length,sources)
-    {
         World=new(faces,Duration,sources,curves?.Select(c=>c.Shape).ToArray());
         if (curves is {Length:>0}) Curves=new(this,curves,pitch);
         Display=new(this);
@@ -124,72 +119,48 @@ internal sealed class StudioField
     internal bool PointSampling => Materials!=null || Diffracting || Curves!=null;
     internal double Spreading(double r) => Decay==0 ? 1/r : Math.Exp(-Decay*(r/C))/r;
 
-    internal bool Diffracting => diffraction!=null;
+    internal bool Diffracting => DiffractionOrder!=0;
+    internal int DiffractionOrder { get; }
+    private readonly DiffractionExterior? exterior;
+    internal DiffractionExterior Exterior => exterior ?? throw new IOException("Observation planes require DIFFRACTION 2");
     private readonly DiffractionPaths? diffraction;
 
-    private StudioField(StudioField origin,bool enabled)
-        : this(origin.Box,origin.Rate,origin.Length,origin.Sources)
+    private StudioField(StudioField origin,int order)
     {
-        World=origin.World ?? throw new IOException("Diffraction requires VIEW");
-        if (enabled && origin.Curves!=null)
+        Box=origin.Box;
+        Rate=origin.Rate;
+        Length=origin.Length;
+        Sources=origin.Sources;
+        World=origin.World;
+        if (order is <0 or >2) throw new ArgumentOutOfRangeException(nameof(order));
+        if (order>0 && origin.Curves!=null)
             throw new IOException("Edge diffraction requires a planar scene");
-        if (enabled && origin.Filtered)
+        if (order>0 && origin.Filtered)
             throw new IOException("Edge diffraction requires rigid faces and zero distributed loss");
-        if (enabled) diffraction=new(World,Rate,Duration);
+        DiffractionOrder=order;
+        if (order==1) diffraction=new(World,Rate,Duration);
+        if (order==2) exterior=new(World,Rate,Duration);
         Display=new(this);
     }
 
     internal StudioField WithDiffraction(bool enable) =>
-        enable==Diffracting ? this : new(this,enable);
+        WithDiffraction(enable ? 1 : 0);
+
+    internal StudioField WithDiffraction(int order) =>
+        order==DiffractionOrder ? this : new(this,order);
 
     private bool Inside(Metres p) => p.X > 0 && p.Y > 0 && p.Z > 0 && p.X < Box.X && p.Y < Box.Y && p.Z < Box.Z;
     internal bool CanPlace(Capsules pair)
     {
         bool Clear(Metres x)=>Inside(x) && !Sources.Any(s=>(x-s.Position).Length<1e-10) &&
-            World?.OnSurface(x)!=true;
+            !World.OnSurface(x);
         return pair.Spacing>=0 && pair.Axis.Length>0 && Clear(pair.Left) && Clear(pair.Right) &&
-            (World==null || Clear(pair.Center));
+            Clear(pair.Center);
     }
 
     internal void Check(Capsules pair)
     {
-        if (!CanPlace(pair)) throw new IOException(World==null
-            ? "Keep both capsules inside and clear of point sources"
-            : "Keep the microphone inside VIEW and clear of sources and faces");
-    }
-
-    private IEnumerable<Metres> ReceiverImages(Radiator source,Metres x,double time,CancellationToken token=default) =>
-        World==null ? Images(source,time) : World.Images(source,x,time,token);
-
-
-    internal IEnumerable<Metres> Images(Radiator source, double time)
-    {
-        if (World!=null) throw new InvalidOperationException("Finite surfaces require a receiver for visibility");
-        if (time < source.Delay) yield break;
-        double radius = (time-source.Delay)*C;
-        // Cell i spans [i L,(i+1) L]. For negative odd i the image is
-        // reflected too. The product of intervals tiles the unfolded space.
-        static (double x, double gap2)[] Axis(double length, double origin, double r)
-        {
-            int m = checked(1 + (int)(r/length));
-            var a = new List<(double,double)>();
-            for (int i = -m; i <= m; i++)
-            {
-                double x = i*length + ((i&1)==0 ? origin : length-origin);
-                double gap = Math.Max(0, Math.Max(-x,x-length));
-                if (gap <= r) a.Add((x,gap*gap));
-            }
-            return a.ToArray();
-        }
-        var xs = Axis(Box.X, source.Position.X, radius);
-        var ys = Axis(Box.Y, source.Position.Y, radius);
-        var zs = Axis(Box.Z, source.Position.Z, radius);
-        double r2 = radius*radius;
-        foreach (var z in zs)
-            foreach (var y in ys)
-                if (z.gap2+y.gap2 <= r2)
-                    foreach (var x in xs)
-                        if (x.gap2+y.gap2+z.gap2 <= r2) yield return new(x.x,y.x,z.x);
+        if (!CanPlace(pair)) throw new IOException("Keep the microphone inside VIEW and clear of sources and faces");
     }
 
     // One trace, evaluated directly at any real time. a = rho Q'/(4 pi).
@@ -224,9 +195,10 @@ internal sealed class StudioField
     private StudioReading Read(Metres x,double t,bool integral,CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
+        if (exterior!=null) throw new IOException("DIFFRACTION 2 requires compiled impulse responses");
         if (!(t >= 0 && t <= Duration && x.X >= 0 && x.X <= Box.X && x.Y >= 0 && x.Y <= Box.Y &&
               x.Z >= 0 && x.Z <= Box.Z)) throw new ArgumentOutOfRangeException();
-        if (World?.OnSurface(x)==true) throw new ArgumentException("Point lies on a surface");
+        if (World.OnSurface(x)) throw new ArgumentException("Point lies on a surface");
         double pressure = 0;
         Metres v = default;
         foreach (var s in Sources)
@@ -235,7 +207,7 @@ internal sealed class StudioField
             if (Curves!=null) pressure+=Curves.Evaluate(s,x,t,token,integral);
             if (Materials!=null)
             {
-                foreach (var path in World!.SurfacePaths(s,x,t,token))
+                foreach (var path in World.SurfacePaths(s,x,t,token))
                 {
                     double distance=(x-path.Image).Length;
                     double u=(t-s.Delay-distance/C)*Rate;
@@ -248,7 +220,7 @@ internal sealed class StudioField
                 }
                 continue;
             }
-            foreach (var image in ReceiverImages(s,x,t,token))
+            foreach (var image in World.Images(s,x,t,token))
             {
                 var delta = x-image;
                 double r = delta.Length, u = (t-s.Delay-r/C)*Rate;
@@ -302,18 +274,19 @@ internal sealed class StudioField
 
     internal double[] Kernel(Radiator source, Metres x, CancellationToken token = default)
     {
+        if (exterior!=null) return exterior.Kernel(source,x,Length,token);
         var h=new double[Length];
         Curves?.Evaluate(source,x,Duration,token,kernel:h);
         if (Materials!=null)
         {
-            foreach (var path in World!.SurfacePaths(source,x,Duration,token))
+            foreach (var path in World.SurfacePaths(source,x,Duration,token))
             {
                 double r=(x-path.Image).Length, d=(source.Delay+r/C)*Rate;
                 StudioMaterial.Deposit(h,d,Spreading(r),Materials,path.Hits);
             }
             return h;
         }
-        foreach (var image in ReceiverImages(source,x,Duration,token))
+        foreach (var image in World.Images(source,x,Duration,token))
         {
             token.ThrowIfCancellationRequested();
             double r=(x-image).Length;
@@ -324,10 +297,50 @@ internal sealed class StudioField
         return h;
     }
 
+    // Live and offline takes use the same receiver search. A microphone
+    // needs no full-volume tree, even when the display is still at rest.
     internal StudioTransfer Compile(Capsules pair, CancellationToken token = default)
     {
         Check(pair);
-        return new(Sources.Select(s => new StudioTake(Kernel(s,pair.Left,token), Kernel(s,pair.Right,token))).ToArray());
+        if (Curves!=null || Diffracting) return CompileForward(pair,token);
+        var search=AxialPaths.Create(this);
+        var left=At(pair.Left);
+        var right=pair.Left==pair.Right?null:At(pair.Right);
+        return new(left.Select((h,i)=>new StudioTake(h,right==null?(double[])h.Clone():right[i])).ToArray());
+
+        double[][] At(Metres receiver)
+        {
+            var keys=search?.Search(receiver,token);
+            return Sources.Select((source,i)=>KernelAt(source,receiver,keys?[i])).ToArray();
+        }
+
+        double[] KernelAt(Radiator source,Metres receiver,HashSet<string>? keys)
+        {
+            var h=new double[Length];
+            var paths=keys!=null ? search!.Fold(keys,source,receiver,Duration,token)
+                : World.ReceiverPaths(source,receiver,Duration,Materials,token);
+            foreach(var path in paths)
+            {
+                double distance=(receiver-path.Image).Length;
+                double delay=(source.Delay+distance/StudioField.C)*Rate;
+                double strength=Spreading(distance);
+                if (Materials==null) StudioField.Deposit(h,delay,strength);
+                else StudioMaterial.Deposit(h,delay,strength,Materials,path.Hits);
+            }
+            return h;
+        }
+    }
+
+    internal StudioTransfer CompileForward(Capsules pair, CancellationToken token = default)
+    {
+        Check(pair);
+        var left=pair.Left;
+        var right=pair.Right;
+        return new(Sources.Select(s =>
+        {
+            var h=Kernel(s,left,token);
+            return new StudioTake(h,left==right ? (double[])h.Clone() : Kernel(s,right,token));
+        }).ToArray());
     }
 }
 

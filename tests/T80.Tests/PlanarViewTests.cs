@@ -40,7 +40,7 @@ public sealed class PlanarViewTests
             FACE 1000 500 0 1000 1500 0 1000 1500 2000 1000 500 2000
             PULSE 2400 1000 1000 0 1 120
             """;
-        using var v=new StudioView(StudioRecipe.Pulse);
+        using var v=new StudioView(MistFixtures.Pulse);
         void Wait()
         {
             var sw=Stopwatch.StartNew();

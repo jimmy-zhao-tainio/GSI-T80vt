@@ -93,10 +93,17 @@ internal static class Mist
             var inputs=new StudioRecording.Drive[drives.Length];
             for(int i=0;i<drives.Length;i++)
             {
-                if (drives[i] is not LispVector {Rank:1,Length:3} v || v[0] is not LispString path ||
+                if (drives[i] is not LispVector {Rank:1,Length:3} v ||
                     v[1] is not Fixnum channel || channel.Value is <0 or >1)
                     throw new ArgumentException("Expected a MIST drive with channel 0 or 1.");
-                inputs[i]=new(path.Value.Length==0?null:path.Value,(int)channel.Value,Numerics.Real(v[2]));
+                double gain=Numerics.Real(v[2]);
+                inputs[i]=v[0] switch
+                {
+                    LispString path=>new(path.Value.Length==0?null:path.Value,(int)channel.Value,gain),
+                    LispVector { Rank:1, Length:>=2 and <=24001 } wave when channel.Value==0 =>
+                        new(null,0,gain,Numerics.Samples(wave)),
+                    _=>throw new ArgumentException("Expected a WAV path, impulse or sampled wave.")
+                };
             }
             var take=ir.Record(inputs,destination,cancellation(),capsule);
             double peak=capsule==null ? take.Peak : (capsule==0 ? take.Left : take.Right).Max(x=>Math.Abs(x));
